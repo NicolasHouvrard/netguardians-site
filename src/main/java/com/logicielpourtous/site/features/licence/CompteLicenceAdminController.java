@@ -1,7 +1,10 @@
 package com.logicielpourtous.site.features.licence;
 
 import org.springframework.http.HttpStatus;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -29,19 +32,27 @@ import com.logicielpourtous.site.features.commun.ServerRoleProperties;
 @PreAuthorize("hasRole('ADMIN')")
 public class CompteLicenceAdminController {
 
+    private static final Logger log = LoggerFactory.getLogger(CompteLicenceAdminController.class);
+
     private final CompteLicenceRepository compteLicenceRepository;
     private final LicenceServeurRepository licenceServeurRepository;
     private final PasswordEncoder passwordEncoder;
     private final ServerRoleProperties serverRoleProperties;
+    private final AdministrateurFedereService administrateurFedereService;
+    private final AdministrateurFedereRepository administrateurFedereRepository;
 
     public CompteLicenceAdminController(CompteLicenceRepository compteLicenceRepository,
                                         LicenceServeurRepository licenceServeurRepository,
                                         PasswordEncoder passwordEncoder,
-                                        ServerRoleProperties serverRoleProperties) {
+                                        ServerRoleProperties serverRoleProperties,
+                                        AdministrateurFedereService administrateurFedereService,
+                                        AdministrateurFedereRepository administrateurFedereRepository) {
         this.compteLicenceRepository = compteLicenceRepository;
         this.licenceServeurRepository = licenceServeurRepository;
         this.passwordEncoder = passwordEncoder;
         this.serverRoleProperties = serverRoleProperties;
+        this.administrateurFedereService = administrateurFedereService;
+        this.administrateurFedereRepository = administrateurFedereRepository;
     }
 
     @GetMapping
@@ -116,6 +127,7 @@ public class CompteLicenceAdminController {
         model.addAttribute("frequences", CompteLicence.Frequence.values());
         model.addAttribute("detailCompte", compte);
         model.addAttribute("serveursDuCompte", licenceServeurRepository.findByCompteId(id));
+        model.addAttribute("administrateursFederes", administrateurFedereRepository.findByCompteId(id));
         return "feature/licence/comptes";
     }
 
@@ -143,6 +155,53 @@ public class CompteLicenceAdminController {
         licenceServeurRepository.save(serveur);
         ra.addFlashAttribute("successMessage", "Serveur révoqué.");
         return "redirect:/intra/licence/comptes/" + compteId;
+    }
+
+    @PostMapping("/{compteId}/administrateurs")
+    public String ajouterAdministrateurFedere(@PathVariable Long compteId, @RequestParam String email,
+                                              Authentication authentication, RedirectAttributes ra) {
+        requireMaster();
+        compteOuNotFound(compteId);
+        try {
+            administrateurFedereService.ajouter(compteId, email, authentication.getName());
+            ra.addFlashAttribute("successMessage", "Liste des administrateurs fédérés mise à jour.");
+        } catch (IllegalArgumentException e) {
+            ra.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/intra/licence/comptes/" + compteId;
+    }
+
+    @PostMapping("/{compteId}/administrateurs/{adminId}/supprimer")
+    public String retirerAdministrateurFedere(@PathVariable Long compteId, @PathVariable Long adminId,
+                                              Authentication authentication, RedirectAttributes ra) {
+        requireMaster();
+        try {
+            administrateurFedereService.retirer(compteId, adminId, authentication.getName());
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        ra.addFlashAttribute("successMessage", "Administrateur fédéré retiré.");
+        return "redirect:/intra/licence/comptes/" + compteId;
+    }
+
+    @PostMapping("/{compteId}/serveurs/{serveurId}/administrateurs-federes")
+    public String basculerAdministrateursFederes(@PathVariable Long compteId, @PathVariable Long serveurId,
+                                                 @RequestParam boolean actif, Authentication authentication,
+                                                 RedirectAttributes ra) {
+        requireMaster();
+        LicenceServeur serveur = serveurDuCompteOuNotFound(compteId, serveurId);
+        serveur.setAdministrateursFederes(actif);
+        licenceServeurRepository.save(serveur);
+        log.info("Administrateurs fédérés : auteur={} serveur={} action={}", authentication.getName(), serveurId,
+                actif ? "activation" : "désactivation");
+        ra.addFlashAttribute("successMessage", "Réglage des administrateurs fédérés mis à jour.");
+        return "redirect:/intra/licence/comptes/" + compteId;
+    }
+
+    private void compteOuNotFound(Long compteId) {
+        if (!compteLicenceRepository.existsById(compteId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
     }
 
     /**

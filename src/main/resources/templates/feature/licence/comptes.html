@@ -135,6 +135,7 @@
                     <th>Identifiant installation</th>
                     <th>Adresse déclarée</th>
                     <th class="text-center">Statut</th>
+                    <th class="text-center">Administrateurs fédérés</th>
                     <th></th>
                 </tr>
                 </thead>
@@ -155,6 +156,16 @@
                         <span class="badge" th:classappend="${serveur.statut.name() == 'ACTIF' ? 'text-bg-success' : 'text-bg-secondary'}"
                               th:text="${serveur.statut}"></span>
                     </td>
+                    <td class="text-center">
+                        <form th:action="@{/intra/licence/comptes/{compteId}/serveurs/{serveurId}/administrateurs-federes(compteId=${detailCompte.id},serveurId=${serveur.id})}"
+                              method="post" class="d-inline-flex align-items-center gap-1">
+                            <input type="hidden" name="actif" th:value="${!serveur.administrateursFederes}">
+                            <span class="badge" th:classappend="${serveur.administrateursFederes ? 'text-bg-success' : 'text-bg-secondary'}"
+                                  th:text="${serveur.administrateursFederes ? 'Reçoit la liste' : 'Ne reçoit pas la liste'}"></span>
+                            <button type="submit" class="btn btn-xs py-0 px-2 btn-outline-primary"
+                                    th:text="${serveur.administrateursFederes ? 'Désactiver' : 'Activer'}"></button>
+                        </form>
+                    </td>
                     <td class="text-end">
                         <form th:if="${serveur.statut.name() == 'ACTIF'}"
                               th:action="@{/intra/licence/comptes/{compteId}/serveurs/{serveurId}/revoquer(compteId=${detailCompte.id},serveurId=${serveur.id})}"
@@ -168,6 +179,43 @@
                 </tr>
                 </tbody>
             </table>
+        </div>
+    </div>
+
+    <div th:if="${detailCompte != null}" class="card border-0 shadow-sm mt-4">
+        <div class="card-header bg-white border-0 pt-3 pb-2">
+            <h6 class="fw-bold mb-0">
+                <i class="fas fa-user-shield me-1 text-primary"></i>Administrateurs fédérés du compte
+                <span th:text="${detailCompte.login}"></span>
+            </h6>
+            <p class="small text-muted mb-0 mt-1">
+                Ces adresses sont reconnues comme administrateurs sur les serveurs du compte dont la case est cochée.
+            </p>
+        </div>
+        <div class="card-body">
+            <div th:if="${#lists.isEmpty(administrateursFederes)}" class="text-muted mb-3">
+                Aucun administrateur fédéré pour ce compte.
+            </div>
+            <ul th:unless="${#lists.isEmpty(administrateursFederes)}" class="list-group list-group-flush mb-3">
+                <li th:each="admin : ${administrateursFederes}" class="list-group-item d-flex align-items-center gap-2 px-0">
+                    <span class="flex-grow-1" th:text="${admin.email}"></span>
+                    <form th:action="@{/intra/licence/comptes/{compteId}/administrateurs/{adminId}/supprimer(compteId=${detailCompte.id},adminId=${admin.id})}"
+                          method="post" class="d-inline"
+                          onsubmit="return confirm('Retirer cet administrateur fédéré ?')">
+                        <button type="submit" class="btn btn-xs py-0 px-2 btn-outline-danger">
+                            <i class="fas fa-trash"></i> Retirer
+                        </button>
+                    </form>
+                </li>
+            </ul>
+            <form th:action="@{/intra/licence/comptes/{compteId}/administrateurs(compteId=${detailCompte.id})}"
+                  method="post" class="d-flex gap-2">
+                <input type="email" name="email" maxlength="254" required
+                       class="form-control form-control-sm" placeholder="adresse@exemple.fr">
+                <button type="submit" class="btn btn-primary btn-sm text-nowrap">
+                    <i class="fas fa-plus me-1"></i>Ajouter
+                </button>
+            </form>
         </div>
     </div>
 
