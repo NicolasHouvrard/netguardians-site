@@ -162,6 +162,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/licence/plugins/etat").hasRole(LicenceApiKeyAuthFilter.ROLE)
                 // Connexion unique : aiguillage d'une identite Authelia vers le serveur de sa societe.
                 .requestMatchers(HttpMethod.POST, "/api/licence/aiguillage").hasRole(LicenceApiKeyAuthFilter.ROLE)
+                // Administrateurs federes : tout serveur actif relit la liste de son compte.
+                .requestMatchers(HttpMethod.GET, "/api/licence/administrateurs").hasRole(LicenceApiKeyAuthFilter.ROLE)
                 .anyRequest().denyAll()
             )
             .exceptionHandling(ex -> ex

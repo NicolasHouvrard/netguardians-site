@@ -117,6 +117,10 @@ public class LicenceServeur {
     @jakarta.persistence.Column(name = "oidc_client_id")
     private String oidcClientId;
 
+    /** Case par serveur : {@code false} = ce serveur ne recoit pas la liste des administrateurs federes. */
+    @jakarta.persistence.Column(name = "administrateurs_federes", nullable = false)
+    private boolean administrateursFederes = true;
+
     @PrePersist
     protected void onCreate() {
         if (statut == null) {
