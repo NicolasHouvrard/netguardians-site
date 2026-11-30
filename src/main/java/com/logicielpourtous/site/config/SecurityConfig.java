@@ -332,7 +332,8 @@ public class SecurityConfig {
     @Order(3)
     public SecurityFilterChain filterChain(HttpSecurity http,
             org.springframework.security.oauth2.client.registration.ClientRegistrationRepository registrations,
-            com.logicielpourtous.site.features.commun.ConfigurationCompteUnique compteUnique) throws Exception {
+            com.logicielpourtous.site.features.commun.ConfigurationCompteUnique compteUnique,
+            com.logicielpourtous.site.features.commun.ComptesAdministrateurs comptesAdministrateurs) throws Exception {
         http
             // CSRF CIBLE : exige uniquement sur les ecrans sensibles listes dans csrfCible() ; le reste de
             // l'interface web est inchange pour l'instant (extension par lots, apres audit des formulaires).
@@ -372,6 +373,9 @@ public class SecurityConfig {
             // Personne de plusieurs societes sans societe choisie : rien d'autre que le selecteur (voir le filtre).
             // Avant l'autorisation pour rediriger plutot que refuser, apres toutes les authentifications.
             .addFilterBefore(new SelectionSocieteFilter(), AuthorizationFilter.class)
+            // Administrateur federe : role et etat actif relus en base a chaque requete (session fermee sinon).
+            .addFilterBefore(new com.logicielpourtous.site.features.auth.RevalidationAdministrateurFiltre(comptesAdministrateurs),
+                AuthorizationFilter.class)
             .formLogin(form -> form
                 .loginPage("/login")
                 .successHandler(successHandler)

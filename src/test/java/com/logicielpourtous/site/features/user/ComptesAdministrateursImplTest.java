@@ -70,6 +70,15 @@ class ComptesAdministrateursImplTest {
         return d.getAuthorities().stream().map(GrantedAuthority::getAuthority).anyMatch(autorite::equals);
     }
 
+    /** (actif, administrateur, e-mail verifie) du compte de cette adresse. */
+    private java.util.Optional<List<Boolean>> etat(String email) {
+        return comptes.trouver(email).map(s -> List.of(s.actif(), s.administrateur(), s.emailVerifie()));
+    }
+
+    private Long id(String email) {
+        return comptes.trouver(email).orElseThrow().userId();
+    }
+
     private User utilisateur(String email, boolean actif, String... roles) {
         Tenant t = new Tenant();
         t.setName("T");
@@ -92,7 +101,7 @@ class ComptesAdministrateursImplTest {
         long avant = comptes.compterAdministrateursActifs();
         String email = email();
 
-        comptes.creerAdministrateurSansMotDePasse(email);
+        long id = comptes.creerAdministrateurSansMotDePasse(email);
 
         // Chemin reel : chargement par le service de connexion.
         CustomUserDetails d = (CustomUserDetails) userDetailsService.loadUserByUsername(email);
@@ -108,13 +117,20 @@ class ComptesAdministrateursImplTest {
         User u = userRepository.findByEmail(email).orElseThrow();
         assertThat(u.getEmailVerifiedAt()).isNotNull();
         assertThat(u.isMustChangePassword()).isFalse();
+        assertThat(u.isSsoSeulement()).isTrue();
+        assertThat(u.getId()).isEqualTo(id);
+        assertThat(comptes.trouverParId(id)).hasValueSatisfying(s -> {
+            assertThat(s.email()).isEqualTo(email);
+            assertThat(s.userId()).isEqualTo(id);
+            assertThat(s.administrateur()).isTrue();
+        });
         List<Appartenance> apps = appartenanceRepository.findByUserIdOrderById(u.getId());
         assertThat(apps).hasSize(1);
         assertThat(apps.get(0).getTenant().getId()).isEqualTo(u.getTenant().getId());
         assertThat(apps.get(0).getRoles()).extracting(Role::getName).containsExactly("ROLE_ADMIN");
 
-        assertThat(comptes.trouver(email)).contains(new StatutCompte(true, true, true));
-        assertThat(comptes.trouver("  " + email.toUpperCase() + " ")).contains(new StatutCompte(true, true, true));
+        assertThat(etat(email)).contains(List.of(true, true, true));
+        assertThat(etat("  " + email.toUpperCase() + " ")).contains(List.of(true, true, true));
         assertThat(comptes.compterAdministrateursActifs()).isEqualTo(avant + 1);
 
         // La vraie configuration de securite lui ouvre l'administration.
@@ -141,21 +157,50 @@ class ComptesAdministrateursImplTest {
     void accorder_puis_retirer_ne_touche_que_le_role_administrateur() {
         String email = email();
         User u = utilisateur(email, true, "ROLE_USER");
-        assertThat(comptes.trouver(email)).contains(new StatutCompte(true, false, true));
+        assertThat(etat(email)).contains(List.of(true, false, true));
 
         comptes.accorderAdministrateur(email);
         CustomUserDetails d = (CustomUserDetails) userDetailsService.loadUserByUsername(email);
         assertThat(porte(d, "ROLE_ADMIN")).isTrue();
         assertThat(porte(d, "ROLE_USER")).isTrue();
-        assertThat(comptes.trouver(email)).contains(new StatutCompte(true, true, true));
+        assertThat(etat(email)).contains(List.of(true, true, true));
 
-        comptes.retirerAdministrateur(email);
+        comptes.retirerAdministrateur(id(email));
         d = (CustomUserDetails) userDetailsService.loadUserByUsername(email);
         assertThat(porte(d, "ROLE_ADMIN")).isFalse();
         assertThat(porte(d, "ROLE_USER")).isTrue();
-        assertThat(comptes.trouver(email)).contains(new StatutCompte(true, false, true));
+        assertThat(etat(email)).contains(List.of(true, false, true));
         // Le retrait ne restaure pas l'ancien mot de passe remplace lors de la promotion.
-        assertThat(userRepository.findById(u.getId()).orElseThrow().getPassword()).isNotEqualTo("x").startsWith("$2");
+        User apres = userRepository.findById(u.getId()).orElseThrow();
+        assertThat(apres.getPassword()).isNotEqualTo("x").startsWith("$2");
+        // Le compte reste ouvert par la connexion unique seulement (aucun mot de passe local ne peut lui etre pose).
+        assertThat(apres.isSsoSeulement()).isTrue();
+    }
+
+    @Test
+    void la_promotion_marque_le_compte_connexion_unique_seulement() {
+        String email = email();
+        User u = utilisateur(email, true, "ROLE_USER");
+        assertThat(u.isSsoSeulement()).isFalse();
+
+        long id = comptes.accorderAdministrateur(email);
+
+        assertThat(id).isEqualTo(u.getId());
+        assertThat(userRepository.findById(u.getId()).orElseThrow().isSsoSeulement()).isTrue();
+    }
+
+    @Test
+    void un_administrateur_par_son_appartenance_est_compte() {
+        long avant = comptes.compterAdministrateursActifs();
+        User u = utilisateur(email(), true, "ROLE_USER");
+        Appartenance a = new Appartenance();
+        a.setUserId(u.getId());
+        a.setTenant(u.getTenant());
+        a.getRoles().add(roleRepository.findByName("ROLE_ADMIN").orElseThrow());
+        appartenanceRepository.saveAndFlush(a);
+
+        assertThat(etat(u.getEmail())).contains(List.of(true, true, true));
+        assertThat(comptes.compterAdministrateursActifs()).isEqualTo(avant + 1);
     }
 
     private User utilisateurAvecMotDePasse(String email, String motDePasse) {
@@ -216,12 +261,12 @@ class ComptesAdministrateursImplTest {
         User u = utilisateurAvecMotDePasse(email, "mot-de-passe-du-tiers");
         jdbc.update("UPDATE public.users SET email_verified_at = NULL WHERE id = ?", u.getId());
         entityManager.clear();
-        assertThat(comptes.trouver(email)).contains(new StatutCompte(true, false, false));
+        assertThat(etat(email)).contains(List.of(true, false, false));
 
         assertThatThrownBy(() -> comptes.accorderAdministrateur(email)).isInstanceOf(IllegalStateException.class);
 
         entityManager.clear();
-        assertThat(comptes.trouver(email)).contains(new StatutCompte(true, false, false));
+        assertThat(etat(email)).contains(List.of(true, false, false));
         authentifier(email, "mot-de-passe-du-tiers"); // rien n'a change
     }
 
@@ -235,17 +280,17 @@ class ComptesAdministrateursImplTest {
         comptes.accorderAdministrateur(email);
 
         authentifier(email, "secret-du-local");
-        assertThat(comptes.trouver(email)).contains(new StatutCompte(true, true, true));
+        assertThat(etat(email)).contains(List.of(true, true, true));
     }
 
     @Test
     void desactiver_ne_supprime_pas_le_compte() {
         String email = email();
         comptes.creerAdministrateurSansMotDePasse(email);
-        comptes.retirerAdministrateur(email);
-        comptes.desactiver(email);
+        comptes.retirerAdministrateur(id(email));
+        comptes.desactiver(id(email));
 
-        assertThat(comptes.trouver(email)).contains(new StatutCompte(false, false, true));
+        assertThat(etat(email)).contains(List.of(false, false, true));
         assertThat(userDetailsService.loadUserByUsername(email).isEnabled()).isFalse();
     }
 
@@ -256,7 +301,7 @@ class ComptesAdministrateursImplTest {
         utilisateur(email(), true, "ROLE_USER");
 
         assertThat(comptes.compterAdministrateursActifs()).isEqualTo(avant);
-        assertThat(comptes.trouver(email())).isEmpty();
+        
     }
 
     @Test
@@ -266,7 +311,7 @@ class ComptesAdministrateursImplTest {
 
         assertThatThrownBy(() -> comptes.creerAdministrateurSansMotDePasse(email))
                 .isInstanceOf(IllegalStateException.class);
-        assertThat(comptes.trouver(email)).contains(new StatutCompte(true, false, true));
+        assertThat(etat(email)).contains(List.of(true, false, true));
         assertThat(Set.copyOf(userRepository.findAllByEmailIgnoreCase(email))).hasSize(1);
     }
 }

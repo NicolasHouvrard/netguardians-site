@@ -25,6 +25,10 @@ public class AdministrateurFedereLocal {
     @Column(nullable = false)
     private String email;
 
+    /** Compte cree ou promu (identifiant) : le retrait le suit meme si son adresse a change depuis. */
+    @Column(name = "user_id")
+    private Long userId;
+
     @Column(name = "compte_cree_par_synchro", nullable = false)
     private boolean compteCreeParSynchro;
 

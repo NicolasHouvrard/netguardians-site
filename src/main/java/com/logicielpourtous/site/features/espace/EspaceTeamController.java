@@ -118,6 +118,14 @@ public class EspaceTeamController {
                 .filter(c -> c.getCustomer().getId().equals(customer.getId()))
                 .orElseThrow(() -> new IllegalArgumentException("Contact introuvable"));
 
+        String nouvelleAdresse = email != null && !email.isBlank() ? email : null;
+        if (contact.getUserId() != null && userRepository.findById(contact.getUserId())
+                .filter(u -> u.changementEmailInterdit(nouvelleAdresse)).isPresent()) {
+            ra.addFlashAttribute("errorMessage",
+                    "L'adresse de ce compte est gérée par la connexion unique et ne peut pas être changée ici.");
+            return "redirect:/espace/team";
+        }
+
         contact.setFirstName(firstName);
         contact.setLastName(lastName);
         contact.setEmail(email);
@@ -127,7 +135,7 @@ public class EspaceTeamController {
         if (contact.getUserId() != null) {
             userRepository.findById(contact.getUserId()).ifPresent(u -> {
                 u.setFullName(firstName + " " + lastName);
-                if (email != null && !email.isBlank()) u.setEmail(email);
+                if (nouvelleAdresse != null) u.changerEmail(nouvelleAdresse);
                 userRepository.save(u);
             });
         }

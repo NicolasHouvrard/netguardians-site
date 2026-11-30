@@ -86,9 +86,15 @@ public class ContactController {
                                 @RequestParam(required = false) Long selectedSiteId,
                                 RedirectAttributes redirectAttributes) {
         Contact contact = contactRepository.findById(contactId).orElseThrow();
+        String cleanEmail = email != null && !email.isBlank() ? email : null;
+        if (contact.getUserId() != null && userRepository.findById(contact.getUserId())
+                .filter(u -> u.changementEmailInterdit(cleanEmail)).isPresent()) {
+            redirectAttributes.addFlashAttribute("errorMessage",
+                    "L'adresse de ce compte est gérée par la connexion unique et ne peut pas être changée ici.");
+            return "redirect:/intra/customers/" + customerId;
+        }
         contact.setFirstName(firstName);
         contact.setLastName(lastName);
-        String cleanEmail = email != null && !email.isBlank() ? email : null;
         contact.setEmail(cleanEmail);
         contact.setPhone(phone != null && !phone.isBlank() ? phone : null);
         contact.setPosition(position != null && !position.isBlank() ? position : null);
@@ -100,7 +106,7 @@ public class ContactController {
         if (contact.getUserId() != null) {
             userRepository.findById(contact.getUserId()).ifPresent(u -> {
                 u.setFullName(firstName + " " + lastName);
-                if (cleanEmail != null) u.setEmail(cleanEmail);
+                if (cleanEmail != null) u.changerEmail(cleanEmail);
                 userRepository.save(u);
             });
         }

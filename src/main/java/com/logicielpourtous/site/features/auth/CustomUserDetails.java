@@ -68,6 +68,9 @@ public class CustomUserDetails implements UserDetails, java.io.Serializable {
     }
 
     public Long   getUserId()     { return user.getId(); }
+
+    /** Compte ouvert seulement par la connexion unique (administrateur federe), lu a la connexion. */
+    public boolean isSsoSeulement() { return user.isSsoSeulement(); }
     public String getFullName()  { return user.getFullName(); }
 
     public Long getCustomerId() {

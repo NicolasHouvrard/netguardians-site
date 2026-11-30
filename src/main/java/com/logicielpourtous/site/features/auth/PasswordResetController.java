@@ -71,7 +71,8 @@ public class PasswordResetController {
     @PostMapping("/reset-password")
     public String resetRequest(@RequestParam String email) {
         Optional<User> opt = userRepository.findByEmail(email.trim().toLowerCase());
-        if (opt.isPresent()) {
+        // Compte ouvert seulement par la connexion unique : jamais de mot de passe local, meme reponse qu'un inconnu.
+        if (opt.isPresent() && !opt.get().isSsoSeulement()) {
             User user = opt.get();
             String token = UUID.randomUUID().toString();
             user.setResetToken(token);
@@ -102,7 +103,8 @@ public class PasswordResetController {
                                @RequestParam String passwordConfirm,
                                Model model) {
         Optional<User> opt = userRepository.findByResetToken(token);
-        if (opt.isEmpty() || opt.get().getResetTokenExpiresAt().isBefore(LocalDateTime.now())) {
+        if (opt.isEmpty() || opt.get().getResetTokenExpiresAt().isBefore(LocalDateTime.now())
+                || opt.get().isSsoSeulement()) {
             model.addAttribute("error", "Ce lien est invalide ou a expiré. Veuillez refaire une demande.");
             return "reset-password-confirm";
         }

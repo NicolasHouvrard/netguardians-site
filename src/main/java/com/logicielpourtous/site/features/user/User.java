@@ -113,6 +113,48 @@ public class User implements java.io.Serializable {
         this.emailVerifiedAt = null;
     }
 
+    /**
+     * Compte ouvert seulement par la connexion unique (administrateur federe) : aucun mot de passe local ne peut lui
+     * etre pose (reinitialisation, changement) et son adresse ne peut pas etre changee.
+     */
+    @Column(name = "sso_seulement", nullable = false)
+    private boolean ssoSeulement;
+
+    public boolean isSsoSeulement() { return ssoSeulement; }
+    public void setSsoSeulement(boolean ssoSeulement) { this.ssoSeulement = ssoSeulement; }
+
+    /** Vrai si {@link #changerEmail} refuserait cette adresse (compte de la connexion unique, adresse differente). */
+    public boolean changementEmailInterdit(String nouvelleAdresse) {
+        return ssoSeulement && nouvelleAdresse != null && !nouvelleAdresse.equalsIgnoreCase(email);
+    }
+
+    /** Etat actif tel qu'en base (chargement ou derniere ecriture) : seule une activation vaut verification. */
+    @Transient
+    private transient boolean actifAuChargement;
+
+    @PostLoad
+    @PostPersist
+    @PostUpdate
+    protected void onLoad() {
+        this.actifAuChargement = active;
+    }
+
+    /**
+     * Change l'adresse du compte. Une nouvelle adresse n'est pas verifiee : la date de verification est effacee.
+     *
+     * @throws IllegalStateException pour un compte ouvert seulement par la connexion unique
+     */
+    public void changerEmail(String nouvelleAdresse) {
+        if (nouvelleAdresse == null || nouvelleAdresse.equalsIgnoreCase(email)) {
+            return;
+        }
+        if (ssoSeulement) {
+            throw new IllegalStateException("L'adresse de ce compte ne peut pas etre changee.");
+        }
+        this.email = nouvelleAdresse;
+        this.emailVerifiedAt = null;
+    }
+
     @PrePersist
     protected void onCreate() {
         this.createdAt = LocalDateTime.now();
@@ -121,10 +163,13 @@ public class User implements java.io.Serializable {
 
     @PreUpdate
     protected void onUpdate() {
-        marquerVerifieSiActif();
+        // Activation (inactif au chargement, actif maintenant) : verification ou activation par l'equipe.
+        if (!actifAuChargement) {
+            marquerVerifieSiActif();
+        }
     }
 
-    /** Tout compte enregistre actif (cree actif, verifie, active par l'equipe) est verifie. */
+    /** Tout compte enregistre actif a sa creation ou lors de son activation est verifie. */
     private void marquerVerifieSiActif() {
         if (active) {
             marquerEmailVerifie();

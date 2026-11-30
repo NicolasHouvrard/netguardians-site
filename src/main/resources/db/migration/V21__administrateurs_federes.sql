@@ -20,3 +20,11 @@ CREATE TABLE IF NOT EXISTS administrateur_federe_local (
     role_ajoute_par_synchro  BOOLEAN NOT NULL,
     ajoute_a                 TIMESTAMP(6) WITH TIME ZONE
 );
+
+-- Compte de la synchronisation trace par son identifiant (un changement d'adresse ne le detache pas de sa ligne).
+ALTER TABLE administrateur_federe_local
+    ADD COLUMN IF NOT EXISTS user_id BIGINT;
+
+-- Compte ouvert seulement par la connexion unique : aucun mot de passe local ne peut lui etre pose.
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS sso_seulement BOOLEAN NOT NULL DEFAULT FALSE;

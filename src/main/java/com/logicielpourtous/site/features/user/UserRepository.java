@@ -25,9 +25,13 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     Long countByRolesContaining(Role role);
 
-    /** Nombre de comptes actifs portant ce role sur leur fiche. */
-    @Query("SELECT COUNT(DISTINCT u) FROM User u JOIN u.roles r WHERE u.active = true AND r.name = :nom")
-    long countActifsAvecRole(@Param("nom") String nom);
+    /** Nombre de comptes actifs portant ce role sur leur fiche OU dans l'une de leurs appartenances. */
+    @Query("""
+        SELECT COUNT(u) FROM User u WHERE u.active = true AND (
+            EXISTS (SELECT r.id FROM User u2 JOIN u2.roles r WHERE u2.id = u.id AND r.name = :nom)
+            OR EXISTS (SELECT ar.id FROM Appartenance a JOIN a.roles ar WHERE a.userId = u.id AND ar.name = :nom))
+        """)
+    long countActifsAdministrateurs(@Param("nom") String nom);
 
     /** Comptes actifs portant ce role sur leur fiche, du plus ancien au plus recent. */
     @Query("SELECT DISTINCT u FROM User u JOIN u.roles r WHERE u.active = true AND r.name = :nom ORDER BY u.id")

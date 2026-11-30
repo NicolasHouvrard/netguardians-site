@@ -9,36 +9,80 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionOperations;
 
 import com.logicielpourtous.site.features.commun.ComptesAdministrateurs;
 
 /**
  * Application de la liste du Maitre sur un serveur enrole : contrat des comptes simule en memoire, client du Maitre
- * et table locale simules.
+ * et table locale simules. L'atomicite compte + ligne locale est verifiee sur la vraie base par
+ * {@code SynchronisationAdministrateursTransactionTest}.
  */
 class SynchronisationAdministrateursTest {
 
-    /** Comptes locaux en memoire : e-mail -> (actif, administrateur). */
+    /** Etat observable d'un compte en memoire. */
+    record Etat(boolean actif, boolean administrateur) {}
+
+    static final class Compte {
+        final long id;
+        volatile String email;
+        volatile boolean actif;
+        volatile boolean administrateur;
+        volatile boolean verifie;
+
+        Compte(long id, String email, boolean actif, boolean administrateur, boolean verifie) {
+            this.id = id;
+            this.email = email;
+            this.actif = actif;
+            this.administrateur = administrateur;
+            this.verifie = verifie;
+        }
+
+        ComptesAdministrateurs.StatutCompte statut() {
+            return new ComptesAdministrateurs.StatutCompte(id, email, actif, administrateur, verifie);
+        }
+    }
+
+    /** Comptes locaux en memoire. */
     static class ComptesEnMemoire implements ComptesAdministrateurs {
-        final Map<String, StatutCompte> comptes = new ConcurrentHashMap<>();
+        final Map<Long, Compte> comptes = new ConcurrentHashMap<>();
+        final AtomicLong ids = new AtomicLong(100);
         final AtomicInteger creations = new AtomicInteger();
         final AtomicInteger promotions = new AtomicInteger();
+        final Set<String> creationsEnEchec = ConcurrentHashMap.newKeySet();
         volatile long lenteurCreationMs;
 
-        @Override
-        public Optional<StatutCompte> trouver(String email) {
-            return Optional.ofNullable(comptes.get(email));
+        Compte ajouter(String email, boolean actif, boolean administrateur, boolean verifie) {
+            Compte c = new Compte(ids.incrementAndGet(), email, actif, administrateur, verifie);
+            comptes.put(c.id, c);
+            return c;
+        }
+
+        Optional<Compte> parEmail(String email) {
+            return comptes.values().stream().filter(c -> c.email.equals(email)).findFirst();
         }
 
         @Override
-        public void creerAdministrateurSansMotDePasse(String email) {
+        public Optional<StatutCompte> trouver(String email) {
+            return parEmail(email).map(Compte::statut);
+        }
+
+        @Override
+        public Optional<StatutCompte> trouverParId(Long userId) {
+            return Optional.ofNullable(userId == null ? null : comptes.get(userId)).map(Compte::statut);
+        }
+
+        @Override
+        public long creerAdministrateurSansMotDePasse(String email) {
             creations.incrementAndGet();
             if (lenteurCreationMs > 0) {
                 try {
@@ -47,30 +91,38 @@ class SynchronisationAdministrateursTest {
                     Thread.currentThread().interrupt();
                 }
             }
-            if (comptes.putIfAbsent(email, new StatutCompte(true, true, true)) != null) {
-                throw new IllegalStateException("doublon : " + email);
+            if (creationsEnEchec.contains(email)) {
+                throw new IllegalStateException("echec simule");
+            }
+            synchronized (this) {
+                if (parEmail(email).isPresent()) {
+                    throw new IllegalStateException("doublon");
+                }
+                return ajouter(email, true, true, true).id;
             }
         }
 
         @Override
-        public void accorderAdministrateur(String email) {
+        public long accorderAdministrateur(String email) {
             promotions.incrementAndGet();
-            comptes.computeIfPresent(email, (e, s) -> new StatutCompte(s.actif(), true, s.emailVerifie()));
+            Compte c = parEmail(email).orElseThrow();
+            c.administrateur = true;
+            return c.id;
         }
 
         @Override
-        public void retirerAdministrateur(String email) {
-            comptes.computeIfPresent(email, (e, s) -> new StatutCompte(s.actif(), false, s.emailVerifie()));
+        public void retirerAdministrateur(Long userId) {
+            comptes.get(userId).administrateur = false;
         }
 
         @Override
-        public void desactiver(String email) {
-            comptes.computeIfPresent(email, (e, s) -> new StatutCompte(false, s.administrateur(), s.emailVerifie()));
+        public void desactiver(Long userId) {
+            comptes.get(userId).actif = false;
         }
 
         @Override
         public long compterAdministrateursActifs() {
-            return comptes.values().stream().filter(s -> s.actif() && s.administrateur()).count();
+            return comptes.values().stream().filter(c -> c.actif && c.administrateur).count();
         }
     }
 
@@ -84,7 +136,7 @@ class SynchronisationAdministrateursTest {
     @BeforeEach
     void preparer() {
         comptes = new ComptesEnMemoire();
-        comptes.comptes.put(SECOURS, new ComptesAdministrateurs.StatutCompte(true, true, true));
+        comptes.ajouter(SECOURS, true, true, true);
         client = mock(LicenceClient.class);
         AdministrateurFedereLocalRepository repo = mock(AdministrateurFedereLocalRepository.class);
         when(repo.findAll()).thenAnswer(i -> new ArrayList<>(locaux.values()));
@@ -98,12 +150,11 @@ class SynchronisationAdministrateursTest {
             locaux.remove(((AdministrateurFedereLocal) i.getArgument(0)).getEmail());
             return null;
         }).when(repo).delete(any());
-        synchro = new SynchronisationAdministrateurs(client, comptes, repo);
+        synchro = new SynchronisationAdministrateurs(client, comptes, repo, TransactionOperations.withoutTransaction());
     }
 
     private void maitreRenvoie(String... emails) {
-        when(client.lireAdministrateurs())
-                .thenReturn(Optional.of(new LicenceClient.AdministrateursLus(7L, List.of(emails))));
+        maitreRenvoie(List.of(emails));
     }
 
     private void maitreRenvoie(List<String> emails) {
@@ -111,17 +162,30 @@ class SynchronisationAdministrateursTest {
                 .thenReturn(Optional.of(new LicenceClient.AdministrateursLus(7L, emails)));
     }
 
-    private void noter(String email, boolean cree, boolean role) {
+    private void noter(Compte c, boolean cree, boolean role) {
+        noter(c.email, c.id, cree, role);
+    }
+
+    private void noter(String email, Long userId, boolean cree, boolean role) {
         AdministrateurFedereLocal l = new AdministrateurFedereLocal();
         l.setEmail(email);
+        l.setUserId(userId);
         l.setCompteCreeParSynchro(cree);
         l.setRoleAjouteParSynchro(role);
         locaux.put(email, l);
     }
 
-    private ComptesAdministrateurs.StatutCompte statut(String email) {
-        return comptes.comptes.get(email);
+    private Etat etat(String email) {
+        return comptes.parEmail(email).map(c -> new Etat(c.actif, c.administrateur)).orElse(null);
     }
+
+    private Etat etat(Compte c) {
+        return new Etat(c.actif, c.administrateur);
+    }
+
+    private static final Etat ACTIF_ADMIN = new Etat(true, true);
+    private static final Etat ACTIF = new Etat(true, false);
+    private static final Etat INACTIF = new Etat(false, false);
 
     @Test
     void cree_un_compte_manquant_et_note_compte_cree() {
@@ -129,34 +193,37 @@ class SynchronisationAdministrateursTest {
 
         synchro.synchroniser();
 
-        assertThat(statut("nouveau@exemple.org")).isEqualTo(new ComptesAdministrateurs.StatutCompte(true, true, true));
+        assertThat(etat("nouveau@exemple.org")).isEqualTo(ACTIF_ADMIN);
         assertThat(locaux).containsOnlyKeys("nouveau@exemple.org");
-        assertThat(locaux.get("nouveau@exemple.org").isCompteCreeParSynchro()).isTrue();
-        assertThat(locaux.get("nouveau@exemple.org").getAjouteA()).isNotNull();
+        AdministrateurFedereLocal l = locaux.get("nouveau@exemple.org");
+        assertThat(l.isCompteCreeParSynchro()).isTrue();
+        assertThat(l.getUserId()).isEqualTo(comptes.parEmail("nouveau@exemple.org").orElseThrow().id);
+        assertThat(l.getAjouteA()).isNotNull();
     }
 
     @Test
     void promeut_un_compte_existant_et_note_role_ajoute() {
-        comptes.comptes.put("membre@exemple.org", new ComptesAdministrateurs.StatutCompte(true, false, true));
+        Compte membre = comptes.ajouter("membre@exemple.org", true, false, true);
         maitreRenvoie("membre@exemple.org");
 
         synchro.synchroniser();
 
-        assertThat(statut("membre@exemple.org")).isEqualTo(new ComptesAdministrateurs.StatutCompte(true, true, true));
+        assertThat(etat(membre)).isEqualTo(ACTIF_ADMIN);
         assertThat(comptes.creations.get()).isZero();
         AdministrateurFedereLocal l = locaux.get("membre@exemple.org");
         assertThat(l.isCompteCreeParSynchro()).isFalse();
         assertThat(l.isRoleAjouteParSynchro()).isTrue();
+        assertThat(l.getUserId()).isEqualTo(membre.id);
     }
 
     @Test
     void ne_change_rien_pour_un_compte_deja_administrateur() {
-        comptes.comptes.put("chef@exemple.org", new ComptesAdministrateurs.StatutCompte(true, true, true));
+        Compte chef = comptes.ajouter("chef@exemple.org", true, true, true);
         maitreRenvoie("chef@exemple.org");
 
         synchro.synchroniser();
 
-        assertThat(statut("chef@exemple.org")).isEqualTo(new ComptesAdministrateurs.StatutCompte(true, true, true));
+        assertThat(etat(chef)).isEqualTo(ACTIF_ADMIN);
         assertThat(locaux).isEmpty();
         assertThat(comptes.creations.get()).isZero();
         assertThat(comptes.promotions.get()).isZero();
@@ -164,116 +231,208 @@ class SynchronisationAdministrateursTest {
 
     @Test
     void ne_promeut_pas_un_compte_dont_l_email_n_est_pas_verifie() {
-        comptes.comptes.put("inscrit@exemple.org", new ComptesAdministrateurs.StatutCompte(true, false, false));
+        Compte inscrit = comptes.ajouter("inscrit@exemple.org", true, false, false);
         maitreRenvoie("inscrit@exemple.org");
 
         synchro.synchroniser();
 
-        assertThat(statut("inscrit@exemple.org")).isEqualTo(new ComptesAdministrateurs.StatutCompte(true, false, false));
+        assertThat(etat(inscrit)).isEqualTo(ACTIF);
         assertThat(comptes.promotions.get()).isZero();
         assertThat(locaux).isEmpty();
     }
 
     @Test
     void n_active_pas_un_compte_inactif() {
-        comptes.comptes.put("dormant@exemple.org", new ComptesAdministrateurs.StatutCompte(false, false, true));
+        Compte dormant = comptes.ajouter("dormant@exemple.org", false, false, true);
         maitreRenvoie("dormant@exemple.org");
 
         synchro.synchroniser();
 
-        assertThat(statut("dormant@exemple.org")).isEqualTo(new ComptesAdministrateurs.StatutCompte(false, false, true));
+        assertThat(etat(dormant)).isEqualTo(INACTIF);
         assertThat(locaux).isEmpty();
     }
 
     @Test
     void retire_le_role_d_un_compte_promu_absent_de_la_liste() {
-        comptes.comptes.put("promu@exemple.org", new ComptesAdministrateurs.StatutCompte(true, true, true));
-        noter("promu@exemple.org", false, true);
+        Compte promu = comptes.ajouter("promu@exemple.org", true, true, true);
+        noter(promu, false, true);
         maitreRenvoie();
 
         synchro.synchroniser();
 
-        assertThat(statut("promu@exemple.org")).isEqualTo(new ComptesAdministrateurs.StatutCompte(true, false, true));
+        assertThat(etat(promu)).isEqualTo(ACTIF);
         assertThat(locaux).isEmpty();
-        assertThat(statut(SECOURS)).isEqualTo(new ComptesAdministrateurs.StatutCompte(true, true, true));
+        assertThat(etat(SECOURS)).isEqualTo(ACTIF_ADMIN);
     }
 
     @Test
     void retire_et_desactive_un_compte_cree_absent_de_la_liste() {
-        comptes.comptes.put("cree@exemple.org", new ComptesAdministrateurs.StatutCompte(true, true, true));
-        noter("cree@exemple.org", true, true);
+        Compte cree = comptes.ajouter("cree@exemple.org", true, true, true);
+        noter(cree, true, true);
         maitreRenvoie("autre@exemple.org");
 
         synchro.synchroniser();
 
-        assertThat(statut("cree@exemple.org")).isEqualTo(new ComptesAdministrateurs.StatutCompte(false, false, true));
+        assertThat(etat(cree)).isEqualTo(INACTIF);
         assertThat(locaux).containsOnlyKeys("autre@exemple.org");
     }
 
     @Test
     void ne_touche_jamais_un_compte_non_note() {
-        comptes.comptes.put("local-admin@exemple.org", new ComptesAdministrateurs.StatutCompte(true, true, true));
-        comptes.comptes.put("local-user@exemple.org", new ComptesAdministrateurs.StatutCompte(true, false, true));
+        Compte admin = comptes.ajouter("local-admin@exemple.org", true, true, true);
+        Compte membre = comptes.ajouter("local-user@exemple.org", true, false, true);
         maitreRenvoie();
 
         synchro.synchroniser();
 
-        assertThat(statut("local-admin@exemple.org")).isEqualTo(new ComptesAdministrateurs.StatutCompte(true, true, true));
-        assertThat(statut("local-user@exemple.org")).isEqualTo(new ComptesAdministrateurs.StatutCompte(true, false, true));
-        assertThat(statut(SECOURS)).isEqualTo(new ComptesAdministrateurs.StatutCompte(true, true, true));
+        assertThat(etat(admin)).isEqualTo(ACTIF_ADMIN);
+        assertThat(etat(membre)).isEqualTo(ACTIF);
+        assertThat(etat(SECOURS)).isEqualTo(ACTIF_ADMIN);
     }
 
     @Test
     void liste_vide_ne_retire_pas_le_dernier_administrateur_actif() {
-        comptes.comptes.remove(SECOURS);
-        comptes.comptes.put("seul@exemple.org", new ComptesAdministrateurs.StatutCompte(true, true, true));
-        comptes.comptes.put("deja-inactif@exemple.org", new ComptesAdministrateurs.StatutCompte(false, true, true));
-        noter("seul@exemple.org", true, true);
-        noter("deja-inactif@exemple.org", false, true);
+        comptes.parEmail(SECOURS).orElseThrow().actif = false;
+        Compte seul = comptes.ajouter("seul@exemple.org", true, true, true);
+        Compte inactif = comptes.ajouter("deja-inactif@exemple.org", false, true, true);
+        noter(seul, true, true);
+        noter(inactif, false, true);
         maitreRenvoie();
 
         synchro.synchroniser();
 
-        assertThat(statut("seul@exemple.org")).isEqualTo(new ComptesAdministrateurs.StatutCompte(true, true, true));
-        assertThat(statut("deja-inactif@exemple.org")).isEqualTo(new ComptesAdministrateurs.StatutCompte(false, true, true));
+        assertThat(etat(seul)).isEqualTo(ACTIF_ADMIN);
+        assertThat(etat(inactif)).isEqualTo(new Etat(false, true));
         assertThat(locaux).containsOnlyKeys("seul@exemple.org", "deja-inactif@exemple.org");
         assertThat(comptes.compterAdministrateursActifs()).isEqualTo(1);
     }
 
     @Test
+    void un_ajout_en_echec_ne_compte_pas_pour_autoriser_les_retraits() {
+        comptes.parEmail(SECOURS).orElseThrow().actif = false;
+        Compte ancien = comptes.ajouter("ancien@exemple.org", true, true, true);
+        noter(ancien, true, true);
+        comptes.creationsEnEchec.add("nouveau@exemple.org");
+        maitreRenvoie("nouveau@exemple.org");
+
+        synchro.synchroniser();
+
+        assertThat(etat("nouveau@exemple.org")).isNull();
+        assertThat(etat(ancien)).isEqualTo(ACTIF_ADMIN);
+        assertThat(locaux).containsOnlyKeys("ancien@exemple.org");
+        assertThat(comptes.compterAdministrateursActifs()).isEqualTo(1);
+    }
+
+    @Test
+    void un_ajout_reussi_permet_de_remplacer_le_dernier_administrateur() {
+        comptes.parEmail(SECOURS).orElseThrow().actif = false;
+        Compte ancien = comptes.ajouter("ancien@exemple.org", true, true, true);
+        noter(ancien, true, true);
+        maitreRenvoie("nouveau@exemple.org");
+
+        synchro.synchroniser();
+
+        assertThat(etat("nouveau@exemple.org")).isEqualTo(ACTIF_ADMIN);
+        assertThat(etat(ancien)).isEqualTo(INACTIF);
+        assertThat(locaux).containsOnlyKeys("nouveau@exemple.org");
+    }
+
+    @Test
+    void le_retrait_suit_le_compte_note_meme_apres_un_changement_d_adresse() {
+        Compte promu = comptes.ajouter("federe@exemple.org", true, true, true);
+        noter(promu, false, true);
+        promu.email = "renomme@exemple.org"; // adresse changee apres la promotion
+        maitreRenvoie();
+
+        synchro.synchroniser();
+
+        assertThat(etat(promu)).isEqualTo(ACTIF);
+        assertThat(locaux).isEmpty();
+    }
+
+    @Test
+    void une_ligne_detachee_de_son_adresse_est_retiree_avant_tout_nouvel_ajout() {
+        // Le compte note pour federe@ porte maintenant une autre adresse, alors que federe@ est toujours dans la liste.
+        Compte promu = comptes.ajouter("federe@exemple.org", true, true, true);
+        noter(promu, false, true);
+        promu.email = "renomme@exemple.org";
+        maitreRenvoie("federe@exemple.org");
+
+        synchro.synchroniser();
+
+        // Le compte renomme perd le role ; l'adresse federee sera creee au passage suivant, ligne neuve.
+        assertThat(etat(promu)).isEqualTo(ACTIF);
+        assertThat(etat("federe@exemple.org")).isNull();
+        assertThat(locaux).isEmpty();
+
+        synchro.synchroniser();
+
+        assertThat(etat("federe@exemple.org")).isEqualTo(ACTIF_ADMIN);
+        assertThat(locaux.get("federe@exemple.org").getUserId())
+                .isEqualTo(comptes.parEmail("federe@exemple.org").orElseThrow().id);
+        assertThat(etat(promu)).isEqualTo(ACTIF);
+    }
+
+    @Test
+    void une_ligne_dont_le_compte_est_introuvable_est_conservee() {
+        noter("disparu@exemple.org", 999_999L, true, true);
+        maitreRenvoie();
+
+        synchro.synchroniser();
+
+        assertThat(locaux).containsOnlyKeys("disparu@exemple.org");
+    }
+
+    @Test
     void echec_du_maitre_ne_change_rien() {
-        comptes.comptes.put("promu@exemple.org", new ComptesAdministrateurs.StatutCompte(true, true, true));
-        noter("promu@exemple.org", false, true);
+        Compte promu = comptes.ajouter("promu@exemple.org", true, true, true);
+        noter(promu, false, true);
         when(client.lireAdministrateurs()).thenReturn(Optional.empty());
 
         synchro.synchroniser();
 
-        assertThat(statut("promu@exemple.org")).isEqualTo(new ComptesAdministrateurs.StatutCompte(true, true, true));
+        assertThat(etat(promu)).isEqualTo(ACTIF_ADMIN);
         assertThat(locaux).containsOnlyKeys("promu@exemple.org");
         assertThat(comptes.creations.get()).isZero();
 
         // Une exception inattendue du client n'en change pas davantage et ne sort pas.
         when(client.lireAdministrateurs()).thenThrow(new IllegalStateException("panne"));
         synchro.synchroniser();
-        assertThat(statut("promu@exemple.org")).isEqualTo(new ComptesAdministrateurs.StatutCompte(true, true, true));
+        assertThat(etat(promu)).isEqualTo(ACTIF_ADMIN);
         assertThat(locaux).containsOnlyKeys("promu@exemple.org");
     }
 
     @Test
-    void emails_invalides_ou_doublons_ou_trop_nombreux_sont_ecartes_ou_la_liste_rejetee() {
-        String tropLong = "a".repeat(250) + "@x.org"; // 256 caracteres
-        java.util.ArrayList<String> brute = new java.util.ArrayList<>(
-                List.of("A@Exemple.org", "a@exemple.org", " a@exemple.org ", "pas-un-email", "x@y@z", "a b@c.d", "", tropLong));
-        brute.add(null);
-        maitreRenvoie(brute);
+    void les_doublons_sont_fusionnes() {
+        maitreRenvoie("A@Exemple.org", "a@exemple.org", " a@exemple.org ");
 
         synchro.synchroniser();
 
         assertThat(comptes.creations.get()).isEqualTo(1);
         assertThat(locaux).containsOnlyKeys("a@exemple.org");
-        assertThat(comptes.comptes).containsOnlyKeys(SECOURS, "a@exemple.org");
+    }
 
-        // Plus de 200 e-mails : la liste est rejetee en entier, rien ne change (meme pas le retrait de a@).
+    @Test
+    void une_entree_invalide_ou_plus_de_200_rejettent_la_liste_entiere() {
+        Compte promu = comptes.ajouter("promu@exemple.org", true, true, true);
+        noter(promu, false, true);
+        String tropLong = "a".repeat(250) + "@x.org"; // 256 caracteres
+        List<String> invalides = new ArrayList<>(List.of("pas-un-email", "x@y@z", "a b@c.d", "", tropLong,
+                "nbsp @x.org", "a@x.org ", "zero​largeur@x.org", "ligne @x.org", "nel\u0085@x.org",
+                "tab\t@x.org", "ctl\u0007@x.org"));
+        invalides.add(null);
+        for (String invalide : invalides) {
+            List<String> liste = new ArrayList<>(List.of("nouveau@exemple.org"));
+            liste.add(invalide);
+            maitreRenvoie(liste);
+
+            synchro.synchroniser();
+
+            assertThat(comptes.creations.get()).as("entree %s", invalide).isZero();
+            assertThat(etat(promu)).as("entree %s", invalide).isEqualTo(ACTIF_ADMIN);
+            assertThat(locaux).as("entree %s", invalide).containsOnlyKeys("promu@exemple.org");
+        }
+
         List<String> enorme = new ArrayList<>();
         for (int i = 0; i < 201; i++) {
             enorme.add("admin" + i + "@exemple.org");
@@ -282,9 +441,9 @@ class SynchronisationAdministrateursTest {
 
         synchro.synchroniser();
 
-        assertThat(comptes.creations.get()).isEqualTo(1);
-        assertThat(locaux).containsOnlyKeys("a@exemple.org");
-        assertThat(statut("a@exemple.org")).isEqualTo(new ComptesAdministrateurs.StatutCompte(true, true, true));
+        assertThat(comptes.creations.get()).isZero();
+        assertThat(etat(promu)).isEqualTo(ACTIF_ADMIN);
+        assertThat(locaux).containsOnlyKeys("promu@exemple.org");
     }
 
     @Test

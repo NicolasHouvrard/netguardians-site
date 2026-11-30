@@ -1,6 +1,6 @@
 package com.logicielpourtous.site.features.licence;
 
-import java.util.ArrayList;
+import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -16,6 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionOperations;
 
 import com.logicielpourtous.site.features.commun.ComptesAdministrateurs;
 import com.logicielpourtous.site.features.commun.ComptesAdministrateurs.StatutCompte;
@@ -24,20 +25,25 @@ import com.logicielpourtous.site.features.commun.ComptesAdministrateurs.StatutCo
  * Cote serveur enrole : applique la liste des administrateurs federes lue sur le Maitre ({@link
  * LicenceClient#lireAdministrateurs()}) aux comptes locaux, via le contrat {@link ComptesAdministrateurs}.
  * <ul>
- *   <li>e-mail sans compte : compte administrateur cree sans mot de passe utilisable, note « compte cree » ;</li>
- *   <li>compte actif sans role administrateur, e-mail verifie : role ajoute, note « role ajoute » (son mot de passe
- *       local est alors rendu inutilisable par le contrat) ; e-mail non verifie : jamais promu (journalise) ;</li>
- *   <li>compte inactif sans role administrateur : jamais reactive (journalise et ignore) ;</li>
+ *   <li>e-mail sans compte : compte administrateur cree, ouvert seulement par la connexion unique, note « compte
+ *       cree » ;</li>
+ *   <li>compte actif sans role administrateur, e-mail verifie : role ajoute (le compte devient ouvert seulement par
+ *       la connexion unique), note « role ajoute » ; e-mail non verifie ou compte inactif : rien (journalise) ;</li>
  *   <li>compte deja administrateur : rien n'est change ni note ;</li>
- *   <li>e-mail note localement mais absent de la liste : role retire, et compte desactive s'il avait ete cree par
- *       la synchronisation (jamais supprime). Un compte sans ligne locale n'est jamais touche.</li>
+ *   <li>ligne locale dont l'adresse n'est plus dans la liste, ou dont le compte porte desormais une autre adresse :
+ *       role retire au compte de la ligne (par son identifiant), compte desactive s'il avait ete cree par la
+ *       synchronisation (jamais supprime). Un compte sans ligne locale n'est jamais touche ; une ligne dont le compte
+ *       est introuvable est conservee (journalise).</li>
  * </ul>
- * Echec ferme : sans liste valide (Maitre injoignable, statut autre que 200, contenu invalide, plus de {@value
- * #MAX_EMAILS} e-mails), rien ne change. Les retraits sont simules avant d'etre appliques : s'ils laissaient le
- * serveur sans aucun administrateur actif, aucun n'est fait (avertissement journalise).
+ * Ordre : les ajouts d'abord, puis le nombre d'administrateurs actifs est relu en base et les retraits sont simules
+ * contre ce nombre : s'ils laissaient le serveur sans aucun administrateur actif, aucun n'est fait. Un ajout en echec
+ * ne compte donc jamais.
  * <p>
- * Un seul passage a la fois ({@link ReentrantLock}) ; chaque operation sur un compte a sa propre transaction, pour
- * que le verrou ne soit rendu qu'une fois les ecritures validees.
+ * Echec ferme : sans liste valide (Maitre injoignable, statut autre que 200, contenu invalide, une seule entree
+ * invalide, plus de {@value #MAX_EMAILS} entrees), rien ne change.
+ * <p>
+ * Chaque operation sur un compte et l'ecriture de sa ligne locale forment une seule transaction. Un seul passage a la
+ * fois ({@link ReentrantLock}), rendu apres la validation de chaque transaction.
  */
 @Service
 @ConditionalOnProperty(name = "app.licence.master-url")
@@ -45,20 +51,24 @@ public class SynchronisationAdministrateurs {
 
     static final int MAX_EMAILS = 200;
     static final int LONGUEUR_MAX_EMAIL = 254;
-    private static final Pattern FORME_EMAIL = Pattern.compile("^[^@\\s\\p{Cntrl}]+@[^@\\s\\p{Cntrl}]+$");
+    /** Forme simple x@y, sans espace ni caractere de controle ou de format, Unicode compris. */
+    private static final Pattern FORME_EMAIL = Pattern.compile("^[^@\\s\\p{Z}\\p{C}]+@[^@\\s\\p{Z}\\p{C}]+$",
+            Pattern.UNICODE_CHARACTER_CLASS);
 
     private static final Logger log = LoggerFactory.getLogger(SynchronisationAdministrateurs.class);
 
     private final LicenceClient client;
     private final ComptesAdministrateurs comptes;
     private final AdministrateurFedereLocalRepository locaux;
+    private final TransactionOperations transactions;
     private final ReentrantLock verrou = new ReentrantLock();
 
     public SynchronisationAdministrateurs(LicenceClient client, ComptesAdministrateurs comptes,
-                                          AdministrateurFedereLocalRepository locaux) {
+                                          AdministrateurFedereLocalRepository locaux, TransactionOperations transactions) {
         this.client = client;
         this.comptes = comptes;
         this.locaux = locaux;
+        this.transactions = transactions;
     }
 
     /** Un passage complet ; aucune exception n'en sort. */
@@ -84,14 +94,24 @@ public class SynchronisationAdministrateurs {
             return;
         }
         Set<String> voulus = liste.get();
-        Map<String, AdministrateurFedereLocal> notes = locaux.findAll().stream()
-                .collect(Collectors.toMap(AdministrateurFedereLocal::getEmail, Function.identity(), (a, b) -> a));
+        ajouter(voulus, notesParEmail());
+        retirer(voulus, notesParEmail());
+    }
 
-        // Plan : ajouts (creation ou promotion) puis retraits, en simulant le nombre d'administrateurs actifs.
-        long actifs = comptes.compterAdministrateursActifs();
-        List<String> aCreer = new ArrayList<>();
-        List<String> aPromouvoir = new ArrayList<>();
+    private Map<String, AdministrateurFedereLocal> notesParEmail() {
+        return locaux.findAll().stream()
+                .collect(Collectors.toMap(AdministrateurFedereLocal::getEmail, Function.identity(), (a, b) -> a));
+    }
+
+    /** Creations et promotions, chacune avec sa ligne locale dans la meme transaction. */
+    private void ajouter(Set<String> voulus, Map<String, AdministrateurFedereLocal> notes) {
         for (String email : voulus) {
+            AdministrateurFedereLocal note = notes.get(email);
+            if (note != null && detachee(note)) {
+                // Le compte de la ligne porte une autre adresse : il est d'abord retire (phase suivante).
+                log.warn("Administrateur fédéré : ajout reporté, ligne locale à retirer d'abord : {}", email);
+                continue;
+            }
             Optional<StatutCompte> statut;
             try {
                 statut = comptes.trouver(email);
@@ -100,96 +120,93 @@ public class SynchronisationAdministrateurs {
                 continue;
             }
             if (statut.isEmpty()) {
-                aCreer.add(email);
-                actifs++;
+                appliquer(email, () -> noter(email, comptes.creerAdministrateurSansMotDePasse(email), note, true));
             } else if (!statut.get().administrateur()) {
-                if (statut.get().actif() && !statut.get().emailVerifie()) {
-                    log.warn("Administrateur fédéré ignoré (adresse du compte non vérifiée) : {}", email);
-                } else if (statut.get().actif()) {
-                    aPromouvoir.add(email);
-                    actifs++;
-                } else {
+                if (!statut.get().actif()) {
                     log.warn("Administrateur fédéré ignoré (compte inactif, non réactivé) : {}", email);
+                } else if (!statut.get().emailVerifie()) {
+                    log.warn("Administrateur fédéré ignoré (adresse du compte non vérifiée) : {}", email);
+                } else {
+                    appliquer(email, () -> noter(email, comptes.accorderAdministrateur(email), note, false));
                 }
             }
         }
-        List<AdministrateurFedereLocal> aRetirer = new ArrayList<>();
+    }
+
+    /** Vrai si le compte de la ligne existe mais porte desormais une autre adresse que celle de la ligne. */
+    private boolean detachee(AdministrateurFedereLocal note) {
+        return compteDe(note).map(s -> !note.getEmail().equalsIgnoreCase(s.email())).orElse(false);
+    }
+
+    private Optional<StatutCompte> compteDe(AdministrateurFedereLocal note) {
+        return note.getUserId() == null ? Optional.empty() : comptes.trouverParId(note.getUserId());
+    }
+
+    /** Retraits simules contre le nombre reel d'administrateurs actifs (relu apres les ajouts), puis appliques. */
+    private void retirer(Set<String> voulus, Map<String, AdministrateurFedereLocal> notes) {
+        long actifs = comptes.compterAdministrateursActifs();
+        Map<AdministrateurFedereLocal, StatutCompte> aRetirer = new java.util.LinkedHashMap<>();
         for (AdministrateurFedereLocal note : notes.values()) {
-            if (voulus.contains(note.getEmail())) {
+            Optional<StatutCompte> compte = compteDe(note);
+            if (compte.isEmpty()) {
+                log.warn("Administrateur fédéré : compte introuvable, ligne locale conservée : {}", note.getEmail());
                 continue;
             }
-            aRetirer.add(note);
-            try {
-                Optional<StatutCompte> statut = comptes.trouver(note.getEmail());
-                if (statut.isPresent() && statut.get().actif() && statut.get().administrateur()
-                        && (note.isRoleAjouteParSynchro() || note.isCompteCreeParSynchro())) {
-                    actifs--;
-                }
-            } catch (RuntimeException e) {
-                actifs--; // compte ambigu : compte comme un retrait, par prudence
+            StatutCompte s = compte.get();
+            boolean toujoursVoulu = voulus.contains(note.getEmail()) && note.getEmail().equalsIgnoreCase(s.email());
+            if (toujoursVoulu) {
+                continue;
+            }
+            aRetirer.put(note, s);
+            if (s.actif() && s.administrateur() && (note.isRoleAjouteParSynchro() || note.isCompteCreeParSynchro())) {
+                actifs--;
             }
         }
-        if (!aRetirer.isEmpty() && actifs < 1) {
+        if (aRetirer.isEmpty()) {
+            return;
+        }
+        if (actifs < 1) {
             log.warn("Administrateurs fédérés : les retraits laisseraient ce serveur sans administrateur actif, "
                     + "aucun retrait effectué");
-            aRetirer.clear();
+            return;
         }
-
-        for (String email : aCreer) {
-            appliquer(email, () -> {
-                comptes.creerAdministrateurSansMotDePasse(email);
-                noter(email, notes.get(email), true);
-            });
-        }
-        for (String email : aPromouvoir) {
-            appliquer(email, () -> {
-                comptes.accorderAdministrateur(email);
-                noter(email, notes.get(email), false);
-            });
-        }
-        for (AdministrateurFedereLocal note : aRetirer) {
-            appliquer(note.getEmail(), () -> retirer(note));
-        }
+        aRetirer.forEach((note, s) -> appliquer(note.getEmail(), () -> retirer(note, s)));
     }
 
-    private void retirer(AdministrateurFedereLocal note) {
-        String email = note.getEmail();
-        Optional<StatutCompte> statut = comptes.trouver(email);
-        if (statut.isPresent()) {
-            if ((note.isRoleAjouteParSynchro() || note.isCompteCreeParSynchro()) && statut.get().administrateur()) {
-                comptes.retirerAdministrateur(email);
-            }
-            if (note.isCompteCreeParSynchro() && statut.get().actif()) {
-                comptes.desactiver(email);
-            }
+    private void retirer(AdministrateurFedereLocal note, StatutCompte s) {
+        if ((note.isRoleAjouteParSynchro() || note.isCompteCreeParSynchro()) && s.administrateur()) {
+            comptes.retirerAdministrateur(s.userId());
+        }
+        if (note.isCompteCreeParSynchro() && s.actif()) {
+            comptes.desactiver(s.userId());
         }
         locaux.delete(note);
-        log.info("Administrateur fédéré retiré : {}", email);
+        log.info("Administrateur fédéré retiré : {}", note.getEmail());
     }
 
-    private void noter(String email, AdministrateurFedereLocal existante, boolean cree) {
+    private void noter(String email, long userId, AdministrateurFedereLocal existante, boolean cree) {
         AdministrateurFedereLocal note = existante != null ? existante : new AdministrateurFedereLocal();
         note.setEmail(email);
-        note.setCompteCreeParSynchro(cree || note.isCompteCreeParSynchro());
+        note.setUserId(userId);
+        note.setCompteCreeParSynchro(cree);
         note.setRoleAjouteParSynchro(true);
-        if (note.getAjouteA() == null) {
-            note.setAjouteA(java.time.Instant.now());
-        }
+        note.setAjouteA(Instant.now());
         locaux.save(note);
         log.info("Administrateur fédéré ajouté : {}", email);
     }
 
-    private static void appliquer(String email, Runnable operation) {
+    /** Une operation et sa ligne locale dans une seule transaction ; un echec annule les deux et est journalise. */
+    private void appliquer(String email, Runnable operation) {
         try {
-            operation.run();
+            transactions.executeWithoutResult(etat -> operation.run());
         } catch (RuntimeException e) {
             log.warn("Administrateur fédéré : opération impossible pour {} ({})", email, e.getClass().getSimpleName());
         }
     }
 
     /**
-     * Normalise la liste (espaces retires, minuscules), ecarte les e-mails invalides et fusionne les doublons ; vide
-     * (liste rejetee en entier) si elle compte plus de {@value #MAX_EMAILS} entrees.
+     * Normalise la liste (espaces de bord retires, minuscules) et fusionne les doublons. Vide (liste rejetee en
+     * entier, rien ne change) si une seule entree est invalide ou si elle compte plus de {@value #MAX_EMAILS} entrees.
      */
     static Optional<Set<String>> valider(List<String> brute) {
         if (brute == null) {
@@ -201,17 +218,13 @@ public class SynchronisationAdministrateurs {
             return Optional.empty();
         }
         Set<String> emails = new LinkedHashSet<>();
-        int ecartes = 0;
         for (String e : brute) {
             String email = e == null ? "" : e.strip().toLowerCase(Locale.ROOT);
             if (email.isEmpty() || email.length() > LONGUEUR_MAX_EMAIL || !FORME_EMAIL.matcher(email).matches()) {
-                ecartes++;
-            } else {
-                emails.add(email);
+                log.warn("Administrateurs fédérés : liste rejetée (entrée invalide), aucun changement");
+                return Optional.empty();
             }
-        }
-        if (ecartes > 0) {
-            log.warn("Administrateurs fédérés : {} entrée(s) invalide(s) écartée(s)", ecartes);
+            emails.add(email);
         }
         return Optional.of(emails);
     }

@@ -47,6 +47,10 @@ public class PasswordChangeController {
         }
 
         User user = userRepository.findByEmail(userDetails.getUsername()).orElseThrow();
+        if (user.isSsoSeulement()) {
+            model.addAttribute("errorMessage", "Ce compte se connecte uniquement par la connexion unique.");
+            return "change-password";
+        }
         user.setPassword(passwordEncoder.encode(password));
         user.setMustChangePassword(false);
         userRepository.save(user);

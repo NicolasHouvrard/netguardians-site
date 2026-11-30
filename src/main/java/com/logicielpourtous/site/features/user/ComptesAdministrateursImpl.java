@@ -50,12 +50,22 @@ public class ComptesAdministrateursImpl implements ComptesAdministrateurs {
     @Override
     @Transactional(readOnly = true)
     public Optional<StatutCompte> trouver(String email) {
-        return compte(email).map(u -> new StatutCompte(u.isActive(), estAdministrateur(u), u.getEmailVerifiedAt() != null));
+        return compte(email).map(this::statut);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<StatutCompte> trouverParId(Long userId) {
+        return userId == null ? Optional.empty() : users.findById(userId).map(this::statut);
+    }
+
+    private StatutCompte statut(User u) {
+        return new StatutCompte(u.getId(), u.getEmail(), u.isActive(), estAdministrateur(u), u.getEmailVerifiedAt() != null);
     }
 
     @Override
     @Transactional
-    public void creerAdministrateurSansMotDePasse(String email) {
+    public long creerAdministrateurSansMotDePasse(String email) {
         String adresse = normaliser(email);
         if (!users.findAllByEmailIgnoreCase(adresse).isEmpty()) {
             throw new IllegalStateException("Un compte existe deja pour cette adresse.");
@@ -69,6 +79,7 @@ public class ComptesAdministrateursImpl implements ComptesAdministrateurs {
         // Secret aleatoire jetable : seule son empreinte est enregistree, il n'est ni conserve ni journalise.
         user.setPassword(passwordEncoder.encode(secretJetable()));
         user.setMustChangePassword(false);
+        user.setSsoSeulement(true);
         user.setActive(true);
         user.setTenant(tenant);
         user.getRoles().add(admin);
@@ -80,14 +91,15 @@ public class ComptesAdministrateursImpl implements ComptesAdministrateurs {
         appartenance.setTenant(tenant);
         appartenance.getRoles().add(admin);
         appartenances.save(appartenance);
+        return enregistre.getId();
     }
 
     @Override
     @Transactional
-    public void accorderAdministrateur(String email) {
+    public long accorderAdministrateur(String email) {
         User user = compteExistant(email);
         if (estAdministrateur(user)) {
-            return;
+            return user.getId();
         }
         if (user.getEmailVerifiedAt() == null) {
             throw new IllegalStateException("Adresse du compte non verifiee : promotion refusee.");
@@ -100,6 +112,7 @@ public class ComptesAdministrateursImpl implements ComptesAdministrateurs {
         // restaure pas l'ancien mot de passe.
         user.setPassword(passwordEncoder.encode(secretJetable()));
         user.setMustChangePassword(false);
+        user.setSsoSeulement(true);
         user.setResetToken(null);
         user.setResetTokenExpiresAt(null);
         users.save(user);
@@ -107,12 +120,13 @@ public class ComptesAdministrateursImpl implements ComptesAdministrateurs {
             a.getRoles().add(admin);
             appartenances.save(a);
         }
+        return user.getId();
     }
 
     @Override
     @Transactional
-    public void retirerAdministrateur(String email) {
-        User user = compteExistant(email);
+    public void retirerAdministrateur(Long userId) {
+        User user = compteParId(userId);
         user.getRoles().removeIf(r -> ROLE_ADMIN.equals(r.getName()));
         users.save(user);
         for (Appartenance a : appartenancesAuTenantDuCompte(user)) {
@@ -124,8 +138,8 @@ public class ComptesAdministrateursImpl implements ComptesAdministrateurs {
 
     @Override
     @Transactional
-    public void desactiver(String email) {
-        User user = compteExistant(email);
+    public void desactiver(Long userId) {
+        User user = compteParId(userId);
         user.setActive(false);
         users.save(user);
     }
@@ -133,7 +147,7 @@ public class ComptesAdministrateursImpl implements ComptesAdministrateurs {
     @Override
     @Transactional(readOnly = true)
     public long compterAdministrateursActifs() {
-        return users.countActifsAvecRole(ROLE_ADMIN);
+        return users.countActifsAdministrateurs(ROLE_ADMIN);
     }
 
     private Optional<User> compte(String email) {
@@ -142,6 +156,11 @@ public class ComptesAdministrateursImpl implements ComptesAdministrateurs {
             throw new IllegalStateException("Plusieurs comptes pour cette adresse.");
         }
         return trouves.stream().findFirst();
+    }
+
+    private User compteParId(Long userId) {
+        return (userId == null ? Optional.<User>empty() : users.findById(userId))
+                .orElseThrow(() -> new IllegalStateException("Aucun compte pour cet identifiant."));
     }
 
     private User compteExistant(String email) {

@@ -45,7 +45,8 @@ public class EspaceProfileController {
                        RedirectAttributes ra) {
         User user = userRepository.findByEmail(userDetails.getUsername()).orElseThrow();
         user.setFullName(fullName);
-        if (password != null && !password.isBlank()) {
+        // Compte ouvert seulement par la connexion unique : aucun mot de passe local.
+        if (password != null && !password.isBlank() && !user.isSsoSeulement()) {
             user.setPassword(passwordEncoder.encode(password));
         }
         userRepository.save(user);
