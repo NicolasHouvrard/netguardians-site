@@ -3,16 +3,21 @@ package com.logicielpourtous.site.features.licence;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.logicielpourtous.site.features.commun.ReessaiRetryAfter;
 
@@ -48,6 +53,9 @@ public class LicenceClient implements com.logicielpourtous.site.features.commun.
     private static final String NOUVEAUX_SERVEURS_PATH = "/api/licence/nouveaux-serveurs";
     private static final String CODE_PARTENAIRE_PATH = "/api/licence/code-partenaire";
     private static final String AIGUILLAGE_PATH = "/api/licence/aiguillage";
+    private static final String ADMINISTRATEURS_PATH = "/api/licence/administrateurs";
+
+    private static final Logger log = LoggerFactory.getLogger(LicenceClient.class);
 
     /** Delai (connexion, pool, lecture) de l'appel d'aiguillage, fait pendant la requete de l'utilisateur. */
     private static final java.time.Duration DELAI_AIGUILLAGE = java.time.Duration.ofSeconds(3);
@@ -160,6 +168,71 @@ public class LicenceClient implements com.logicielpourtous.site.features.commun.
         return lue.serveurs().stream()
                 .map(d -> new Destination(d.societeId(), d.nomSociete(), d.urlPublique()))
                 .toList();
+    }
+
+    /** Liste des administrateurs federes lue sur le Maitre (contenu brut, valide ensuite par l'appelant). */
+    public record AdministrateursLus(long version, List<String> administrateurs) {
+        public AdministrateursLus {
+            administrateurs = administrateurs == null ? null
+                    : java.util.Collections.unmodifiableList(new java.util.ArrayList<>(administrateurs));
+        }
+    }
+
+    /**
+     * Lit la liste des administrateurs federes du compte de licence de CE serveur ({@code GET
+     * /api/licence/administrateurs}, meme client HTTP et meme cle API que {@link #listerNouveauxServeurs}).
+     * Echec ferme : vide pour tout echec (pas de cle, Maitre injoignable, statut autre que 200, contenu qui n'est
+     * pas exactement {@code {"version": entier, "administrateurs": [chaines]}}). Ni la cle ni le contenu ne sont
+     * journalises.
+     */
+    public Optional<AdministrateursLus> lireAdministrateurs() {
+        try {
+            String cle = requireCleApi();
+            ResponseEntity<String> reponse = reessai.executer(() -> restClient.get()
+                    .uri(ADMINISTRATEURS_PATH)
+                    .header(LicenceApiKeyAuthFilter.HEADER, cle)
+                    .retrieve()
+                    .toEntity(String.class));
+            if (reponse == null || reponse.getStatusCode().value() != 200) {
+                log.warn("Administrateurs fédérés : réponse inattendue du Maître ({})",
+                        reponse == null ? "aucune" : reponse.getStatusCode().value());
+                return Optional.empty();
+            }
+            Optional<AdministrateursLus> lus = lireListe(reponse.getBody());
+            if (lus.isEmpty()) {
+                log.warn("Administrateurs fédérés : contenu invalide reçu du Maître");
+            }
+            return lus;
+        } catch (RuntimeException e) {
+            log.warn("Administrateurs fédérés : lecture impossible auprès du Maître ({})", e.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
+
+    private Optional<AdministrateursLus> lireListe(String json) {
+        JsonNode racine;
+        try {
+            racine = objectMapper.readTree(json == null ? "" : json);
+        } catch (JsonProcessingException e) {
+            return Optional.empty();
+        }
+        if (racine == null || !racine.isObject()) {
+            return Optional.empty();
+        }
+        JsonNode version = racine.get("version");
+        JsonNode liste = racine.get("administrateurs");
+        if (version == null || !version.isIntegralNumber() || !version.canConvertToLong()
+                || liste == null || !liste.isArray()) {
+            return Optional.empty();
+        }
+        List<String> emails = new java.util.ArrayList<>(liste.size());
+        for (JsonNode element : liste) {
+            if (!element.isTextual()) {
+                return Optional.empty();
+            }
+            emails.add(element.textValue());
+        }
+        return Optional.of(new AdministrateursLus(version.longValue(), emails));
     }
 
     private String requireCleApi() {
