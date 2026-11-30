@@ -103,3 +103,22 @@
 - [ ] **Step 3: Implement** le scheduler (mêmes conditions que `LicenceDecouverteScheduler`, sans la garde PARTNER) et la doc.
 - [ ] **Step 4: Run** `SynchronisationAdministrateursSchedulerTest`, `ModularityTests`, puis les classes des tâches 1 à 3 — Expected: tout PASS.
 - [ ] **Step 5: Commit** `feat(licence): planification et documentation des administrateurs federes`
+
+### Task 5: Portée d'un administrateur (tous les serveurs ou certains serveurs)
+
+Décision du propriétaire (2026-11-30) : un administrateur est par défaut sur TOUS les serveurs du compte ; il peut être limité à certains serveurs.
+
+**Files:**
+- Modify: `src/main/resources/db/migration/V21__administrateurs_federes.sql` (si V21 n'est pas encore publiée ; sinon créer `V22__portee_administrateurs_federes.sql`) : table `administrateur_federe_serveur(administrateur_id, licence_serveur_id)` ; aucune ligne = tous les serveurs
+- Modify: `features/licence/AdministrateursController.java` (filtre : un administrateur est renvoyé si sa portée est vide OU contient le serveur appelant), `AdministrateurFedereService` et l'écran de la fiche du compte (choix « tous les serveurs » ou liste de cases pour les serveurs du compte)
+- Test: `AdministrateursControllerTest`, `AdministrateursFederesAdminTest`
+
+**Interfaces:**
+- Consumes: Tâches 1 et 2.
+- Produces: `AdministrateurFedereService#definirPortee(Long compteId, Long adminId, Set<Long> serveurIds, String auteur): void` (ensemble vide = tous ; refuse tout serveur n'appartenant pas à ce compte ; au plus la liste des serveurs du compte).
+
+- [ ] **Step 1: Write failing tests** : `un_administrateur_sans_portee_est_renvoye_a_tous_les_serveurs_du_compte`, `un_administrateur_limite_n_est_renvoye_qu_aux_serveurs_choisis`, `la_portee_refuse_un_serveur_d_un_autre_compte`, `retirer_un_administrateur_supprime_sa_portee`, `la_route_exige_role_admin_et_csrf`.
+- [ ] **Step 2: Run** — Expected: FAIL.
+- [ ] **Step 3: Implement** migration, filtre, service et écran. Le retrait d'un serveur de la portée fait disparaître l'administrateur de la liste de CE serveur : la synchronisation de la Tâche 3 lui retire alors le rôle, sans autre code côté serveur.
+- [ ] **Step 4: Run** les tests, `ModularityTests`, `SocleSecuriteWebTest` — Expected: PASS.
+- [ ] **Step 5: Commit** `feat(licence): portee des administrateurs federes`
