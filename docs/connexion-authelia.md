@@ -221,6 +221,25 @@ Les administrateurs passent au LDAP (avec double facteur). Pour ne jamais être 
 4. Le tester régulièrement (par exemple chaque trimestre et après chaque mise à jour du site) : connexion par `/login/secours`, accès à
    l'administration.
 
+## 5 ter. Administrateurs fédérés (serveurs enrôlés)
+
+Pour qu'une même personne soit administrateur sur plusieurs serveurs sans recréer un compte à chaque fois, la liste des administrateurs est tenue
+sur le Maître et appliquée automatiquement aux serveurs enrôlés.
+
+1. **Où les saisir** : sur le Maître, dans la fiche du compte de licence (`/intra/licence/comptes`, section « Administrateurs fédérés du compte »).
+   Ajouter ou retirer les adresses e-mail une par une.
+2. **Case par serveur** : dans la même fiche, chaque serveur du compte a une case « Administrateurs fédérés » (bouton Activer / Désactiver).
+   Seuls les serveurs dont la case est cochée reçoivent la liste.
+3. **Délai** : chaque serveur enrôlé relit la liste peu après son démarrage, puis toutes les **10 minutes**. Un ajout ou un retrait peut donc
+   mettre jusqu'à 10 minutes à apparaître. Le Maître ne se synchronise pas sur lui-même.
+4. **Comptes sans mot de passe** : un compte créé par cette synchronisation n'a pas de mot de passe utilisable ; il s'ouvre uniquement par la
+   connexion unique (Authelia). Un compte existant qui reçoit le rôle administrateur devient lui aussi ouvert seulement par la connexion unique.
+   Le retrait d'une adresse retire le rôle ; un compte créé par la synchronisation est alors désactivé (jamais supprimé).
+5. **`/login/secours` inchangé** : le compte local de secours (point 5) et la page `/login/secours` ne sont pas concernés. Ils continuent de
+   fonctionner comme avant, y compris quand la liste est vide ou illisible.
+
+Si le Maître est injoignable ou renvoie une liste invalide, le serveur enrôlé ne change rien et réessaie au passage suivant.
+
 ## 5 bis. Pages de connexion
 
 Quand le fournisseur `authelia` est configuré (les trois propriétés du point 4), la page `/login` propose le compte unique par défaut :
