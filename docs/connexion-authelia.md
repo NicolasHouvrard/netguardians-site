@@ -255,6 +255,9 @@ sur le Maître et appliquée automatiquement aux serveurs enrôlés.
    Le retrait d'une adresse retire le rôle ; un compte créé par la synchronisation est alors désactivé (jamais supprimé).
 5. **`/login/secours` inchangé** : le compte local de secours (point 5, et page `/login/secours` du point 5 bis) et la page `/login/secours` ne sont pas concernés. Ils continuent de
    fonctionner comme avant, y compris quand la liste est vide ou illisible.
+6. **Portée** : par défaut, un administrateur fédéré est valable sur **tous** les serveurs du compte. Dans la même fiche, on peut le limiter à
+   certains serveurs (« Certains serveurs » puis les cases à cocher). Seuls des serveurs du compte sont acceptés. Décocher un serveur retire
+   l'administrateur de la liste de ce serveur : à la synchronisation suivante, le rôle lui est retiré là-bas.
 
 Si le Maître est injoignable ou renvoie une liste invalide, le serveur enrôlé ne change rien et réessaie au passage suivant.
 

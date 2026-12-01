@@ -66,6 +66,31 @@ class AdministrateursControllerTest {
     }
 
     @Test
+    void un_administrateur_sans_portee_est_renvoye_a_tous_les_serveurs_du_compte() throws Exception {
+        CompteLicence compte = compte();
+        LicenceServeur s1 = serveur(compte, ServerRole.CLIENT, LicenceServeur.LicenceServeurStatut.ACTIF, true);
+        LicenceServeur s2 = serveur(compte, ServerRole.PARTNER, LicenceServeur.LicenceServeurStatut.ACTIF, true);
+        admin(compte, "tous@exemple.test");
+
+        assertThat(emails(appeler(s1.getId()))).containsExactly("tous@exemple.test");
+        assertThat(emails(appeler(s2.getId()))).containsExactly("tous@exemple.test");
+    }
+
+    @Test
+    void un_administrateur_limite_n_est_renvoye_qu_aux_serveurs_choisis() throws Exception {
+        CompteLicence compte = compte();
+        LicenceServeur choisi = serveur(compte, ServerRole.CLIENT, LicenceServeur.LicenceServeurStatut.ACTIF, true);
+        LicenceServeur autre = serveur(compte, ServerRole.PARTNER, LicenceServeur.LicenceServeurStatut.ACTIF, true);
+        AdministrateurFedere limite = admin(compte, "limite@exemple.test");
+        admin(compte, "libre@exemple.test");
+        limite.getServeurIds().add(choisi.getId());
+        administrateurFedereRepository.saveAndFlush(limite);
+
+        assertThat(emails(appeler(choisi.getId()))).containsExactlyInAnyOrder("limite@exemple.test", "libre@exemple.test");
+        assertThat(emails(appeler(autre.getId()))).containsExactly("libre@exemple.test");
+    }
+
+    @Test
     void renvoie_403_si_le_principal_n_est_pas_un_serveur_actif() throws Exception {
         CompteLicence compte = compte();
         LicenceServeur revoque = serveur(compte, ServerRole.CLIENT, LicenceServeur.LicenceServeurStatut.REVOQUE, true);
@@ -140,11 +165,11 @@ class AdministrateursControllerTest {
         return licenceServeurRepository.save(s);
     }
 
-    private void admin(CompteLicence compte, String email) {
+    private AdministrateurFedere admin(CompteLicence compte, String email) {
         AdministrateurFedere a = new AdministrateurFedere();
         a.setCompteLicenceId(compte.getId());
         a.setEmail(email);
         a.setAjoutePar("test");
-        administrateurFedereRepository.save(a);
+        return administrateurFedereRepository.save(a);
     }
 }

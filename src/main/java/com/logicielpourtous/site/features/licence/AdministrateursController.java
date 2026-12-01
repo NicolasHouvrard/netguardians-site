@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code GET /api/licence/administrateurs} : les e-mails administrateurs federes du compte de
  * l'appelant. L'appelant est resolu depuis le principal ({@code Long}) pose par {@link
  * LicenceApiKeyAuthFilter}, jamais depuis la requete ; tout {@link LicenceServeur} {@code ACTIF}
- * peut appeler. Liste vide si la case {@code administrateursFederes} du serveur est decochee.
+ * peut appeler. Un administrateur limite a certains serveurs n'est renvoye qu'a ceux-la. Liste vide si la case {@code administrateursFederes} du serveur est decochee.
  */
 @RestController
 @RequestMapping("/api/licence")
@@ -48,7 +48,7 @@ public class AdministrateursController {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
         List<String> emails = serveur.isAdministrateursFederes()
-                ? administrateurFedereRepository.findEmailsByCompteId(serveur.getCompteId()).stream().sorted().toList()
+                ? administrateurFedereRepository.findEmailsByCompteIdEtServeurId(serveur.getCompteId(), serveur.getId()).stream().sorted().toList()
                 : List.of();
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())

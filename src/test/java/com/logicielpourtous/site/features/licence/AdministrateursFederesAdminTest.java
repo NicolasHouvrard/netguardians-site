@@ -143,6 +143,58 @@ class AdministrateursFederesAdminTest {
         assertThat(licenceServeurRepository.findById(serveurDeB.getId()).orElseThrow().isAdministrateursFederes()).isTrue();
     }
 
+    @Test
+    void la_route_de_portee_exige_role_admin_et_csrf() throws Exception {
+        CompteLicence compte = compte();
+        LicenceServeur serveur = serveur(compte);
+        AdministrateurFedere ligne = administrateur(compte, "fay@exemple.fr");
+        String url = "/intra/licence/comptes/{c}/administrateurs/{a}/portee";
+
+        mockMvc.perform(post(url, compte.getId(), ligne.getId()).with(user(principal("ADMIN")))
+                        .param("portee", "certains").param("serveurIds", serveur.getId().toString()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post(url, compte.getId(), ligne.getId()).with(user(principal("COMMERCIAL"))).with(csrf())
+                        .param("portee", "certains").param("serveurIds", serveur.getId().toString()))
+                .andExpect(status().isForbidden());
+        assertThat(administrateurFedereRepository.findById(ligne.getId()).orElseThrow().getServeurIds()).isEmpty();
+
+        mockMvc.perform(post(url, compte.getId(), ligne.getId()).with(user(principal("ADMIN"))).with(csrf())
+                        .param("portee", "certains").param("serveurIds", serveur.getId().toString()))
+                .andExpect(status().is3xxRedirection());
+        assertThat(administrateurFedereRepository.findById(ligne.getId()).orElseThrow().getServeurIds())
+                .containsExactly(serveur.getId());
+
+        mockMvc.perform(post(url, compte.getId(), ligne.getId()).with(user(principal("ADMIN"))).with(csrf())
+                        .param("portee", "tous"))
+                .andExpect(status().is3xxRedirection());
+        assertThat(administrateurFedereRepository.findById(ligne.getId()).orElseThrow().getServeurIds()).isEmpty();
+
+        // Serveur d'un autre compte : refuse, portee inchangee.
+        LicenceServeur etranger = serveur(compte());
+        mockMvc.perform(post(url, compte.getId(), ligne.getId()).with(user(principal("ADMIN"))).with(csrf())
+                        .param("portee", "certains").param("serveurIds", etranger.getId().toString()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attributeExists("errorMessage"));
+        assertThat(administrateurFedereRepository.findById(ligne.getId()).orElseThrow().getServeurIds()).isEmpty();
+    }
+
+    @Test
+    void la_fiche_affiche_le_choix_de_portee() throws Exception {
+        CompteLicence compte = compte();
+        serveur(compte);
+        administrateur(compte, "gus@exemple.fr");
+        mockMvc.perform(get("/intra/licence/comptes/{id}", compte.getId()).with(user(principal("ADMIN"))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Tous les serveurs")));
+    }
+
+    private AdministrateurFedere administrateur(CompteLicence compte, String email) {
+        AdministrateurFedere ligne = new AdministrateurFedere();
+        ligne.setCompteLicenceId(compte.getId());
+        ligne.setEmail(email);
+        return administrateurFedereRepository.save(ligne);
+    }
+
     private CompteLicence compte() {
         CompteLicence compte = new CompteLicence();
         compte.setLogin("compte-adm-web-" + UUID.randomUUID());

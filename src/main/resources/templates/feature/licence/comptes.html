@@ -198,7 +198,22 @@
             </div>
             <ul th:unless="${#lists.isEmpty(administrateursFederes)}" class="list-group list-group-flush mb-3">
                 <li th:each="admin : ${administrateursFederes}" class="list-group-item d-flex align-items-center gap-2 px-0">
-                    <span class="flex-grow-1" th:text="${admin.email}"></span>
+                    <span class="flex-grow-1">
+                        <span th:text="${admin.email}"></span>
+                        <form th:action="@{/intra/licence/comptes/{compteId}/administrateurs/{adminId}/portee(compteId=${detailCompte.id},adminId=${admin.id})}"
+                              method="post" class="small mt-1">
+                            <label class="me-2"><input type="radio" name="portee" value="tous"
+                                   th:checked="${#sets.isEmpty(admin.serveurIds)}"> Tous les serveurs</label>
+                            <label class="me-2"><input type="radio" name="portee" value="certains"
+                                   th:checked="${!#sets.isEmpty(admin.serveurIds)}"> Certains serveurs :</label>
+                            <label th:each="serveur : ${serveursDuCompte}" class="me-2">
+                                <input type="checkbox" name="serveurIds" th:value="${serveur.id}"
+                                       th:checked="${admin.serveurIds.contains(serveur.id)}">
+                                <span th:text="${serveur.role + ' #' + serveur.id}"></span>
+                            </label>
+                            <button type="submit" class="btn btn-xs py-0 px-2 btn-outline-primary">Enregistrer</button>
+                        </form>
+                    </span>
                     <form th:action="@{/intra/licence/comptes/{compteId}/administrateurs/{adminId}/supprimer(compteId=${detailCompte.id},adminId=${admin.id})}"
                           method="post" class="d-inline"
                           onsubmit="return confirm('Retirer cet administrateur fédéré ?')">

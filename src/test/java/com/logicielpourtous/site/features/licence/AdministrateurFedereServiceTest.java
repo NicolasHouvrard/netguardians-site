@@ -3,11 +3,13 @@ package com.logicielpourtous.site.features.licence;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,6 +22,8 @@ class AdministrateurFedereServiceTest {
     @Autowired private AdministrateurFedereRepository repository;
     @Autowired private CompteLicenceRepository compteLicenceRepository;
     @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private LicenceServeurRepository licenceServeurRepository;
+    @Autowired private JdbcTemplate jdbc;
 
     @Test
     void ajout_normalise_en_minuscules_et_refuse_un_email_invalide() {
@@ -98,6 +102,56 @@ class AdministrateurFedereServiceTest {
 
         service.retirer(compteB, idDeB, "admin@x.fr");
         assertThat(repository.findById(idDeB)).isEmpty();
+    }
+
+    @Test
+    void la_portee_refuse_un_serveur_d_un_autre_compte() {
+        Long compteA = nouveauCompte();
+        Long compteB = nouveauCompte();
+        service.ajouter(compteA, "dana@exemple.fr", "admin@x.fr");
+        Long adminId = repository.findByCompteId(compteA).get(0).getId();
+        Long serveurA = nouveauServeur(compteA);
+        Long serveurB = nouveauServeur(compteB);
+
+        assertThatThrownBy(() -> service.definirPortee(compteA, adminId, Set.of(serveurA, serveurB), "admin@x.fr"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(portee(adminId)).isZero();
+
+        service.definirPortee(compteA, adminId, Set.of(serveurA), "admin@x.fr");
+        assertThat(portee(adminId)).isEqualTo(1);
+        // Ensemble vide = tous les serveurs : plus aucune ligne.
+        service.definirPortee(compteA, adminId, Set.of(), "admin@x.fr");
+        assertThat(portee(adminId)).isZero();
+        // Un administrateur d'un autre compte est introuvable.
+        assertThatThrownBy(() -> service.definirPortee(compteB, adminId, Set.of(serveurB), "admin@x.fr"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void retirer_un_administrateur_supprime_sa_portee() {
+        Long compte = nouveauCompte();
+        service.ajouter(compte, "eli@exemple.fr", "admin@x.fr");
+        Long adminId = repository.findByCompteId(compte).get(0).getId();
+        service.definirPortee(compte, adminId, Set.of(nouveauServeur(compte)), "admin@x.fr");
+        assertThat(portee(adminId)).isEqualTo(1);
+
+        service.retirer(compte, adminId, "admin@x.fr");
+        assertThat(portee(adminId)).isZero();
+    }
+
+    private long portee(Long adminId) {
+        repository.flush(); // ecrit les changements Hibernate avant la lecture SQL directe
+        return jdbc.queryForObject(
+                "select count(*) from administrateur_federe_serveur where administrateur_id = ?", Long.class, adminId);
+    }
+
+    private Long nouveauServeur(Long compteId) {
+        LicenceServeur s = new LicenceServeur();
+        s.setCompteId(compteId);
+        s.setRole(com.logicielpourtous.site.features.commun.ServerRole.PARTNER);
+        s.setIdentifiantInstallationStable(UUID.randomUUID().toString());
+        s.setStatut(LicenceServeur.LicenceServeurStatut.ACTIF);
+        return licenceServeurRepository.save(s).getId();
     }
 
     private Long nouveauCompte() {

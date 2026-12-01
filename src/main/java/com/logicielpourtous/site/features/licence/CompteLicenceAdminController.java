@@ -1,5 +1,8 @@
 package com.logicielpourtous.site.features.licence;
 
+import java.util.HashSet;
+import java.util.Set;
+
 import org.springframework.http.HttpStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -181,6 +184,24 @@ public class CompteLicenceAdminController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         ra.addFlashAttribute("successMessage", "Administrateur fédéré retiré.");
+        return "redirect:/intra/licence/comptes/" + compteId;
+    }
+
+    /** {@code portee=tous} (ou aucune case) : tous les serveurs du compte ; {@code certains} : les serveurs coches. */
+    @PostMapping("/{compteId}/administrateurs/{adminId}/portee")
+    public String definirPorteeAdministrateurFedere(@PathVariable Long compteId, @PathVariable Long adminId,
+                                                    @RequestParam(defaultValue = "tous") String portee,
+                                                    @RequestParam(required = false) Set<Long> serveurIds,
+                                                    Authentication authentication, RedirectAttributes ra) {
+        requireMaster();
+        compteOuNotFound(compteId);
+        Set<Long> choisis = "certains".equals(portee) && serveurIds != null ? new HashSet<>(serveurIds) : Set.of();
+        try {
+            administrateurFedereService.definirPortee(compteId, adminId, choisis, authentication.getName());
+            ra.addFlashAttribute("successMessage", "Portée de l'administrateur mise à jour.");
+        } catch (IllegalArgumentException e) {
+            ra.addFlashAttribute("errorMessage", e.getMessage());
+        }
         return "redirect:/intra/licence/comptes/" + compteId;
     }
 

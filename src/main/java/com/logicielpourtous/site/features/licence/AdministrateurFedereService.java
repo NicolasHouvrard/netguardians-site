@@ -1,5 +1,9 @@
 package com.logicielpourtous.site.features.licence;
 
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -20,9 +24,12 @@ public class AdministrateurFedereService {
     private static final Logger log = LoggerFactory.getLogger(AdministrateurFedereService.class);
 
     private final AdministrateurFedereRepository repository;
+    private final LicenceServeurRepository licenceServeurRepository;
 
-    public AdministrateurFedereService(AdministrateurFedereRepository repository) {
+    public AdministrateurFedereService(AdministrateurFedereRepository repository,
+                                       LicenceServeurRepository licenceServeurRepository) {
         this.repository = repository;
+        this.licenceServeurRepository = licenceServeurRepository;
     }
 
     /**
@@ -55,7 +62,33 @@ public class AdministrateurFedereService {
         AdministrateurFedere ligne = repository.findById(adminId)
                 .filter(a -> compteId.equals(a.getCompteLicenceId()))
                 .orElseThrow(() -> new IllegalArgumentException("Administrateur fédéré introuvable pour ce compte."));
+        ligne.getServeurIds().clear();
         repository.delete(ligne);
         log.info("Administrateur fédéré : auteur={} email={} action=retrait compte={}", auteur, ligne.getEmail(), compteId);
+    }
+
+    /**
+     * Fixe la portee d'un administrateur : ensemble vide = tous les serveurs du compte, sinon seulement ceux listes.
+     *
+     * @throws IllegalArgumentException administrateur introuvable pour ce compte, ou serveur n'appartenant pas
+     *     a ce compte (rien n'est modifie)
+     */
+    @Transactional
+    public void definirPortee(Long compteId, Long adminId, Set<Long> serveurIds, String auteur) {
+        AdministrateurFedere ligne = repository.findById(adminId)
+                .filter(a -> compteId.equals(a.getCompteLicenceId()))
+                .orElseThrow(() -> new IllegalArgumentException("Administrateur fédéré introuvable pour ce compte."));
+        Set<Long> demandes = serveurIds == null ? Set.of() : new HashSet<>(serveurIds);
+        Set<Long> duCompte = new HashSet<>();
+        List<LicenceServeur> serveurs = licenceServeurRepository.findByCompteId(compteId);
+        serveurs.forEach(s -> duCompte.add(s.getId()));
+        if (!duCompte.containsAll(demandes)) {
+            throw new IllegalArgumentException("Un des serveurs choisis n'appartient pas à ce compte.");
+        }
+        ligne.getServeurIds().clear();
+        ligne.getServeurIds().addAll(demandes);
+        repository.save(ligne);
+        log.info("Administrateur fédéré : auteur={} email={} action=portee compte={} serveurs={}", auteur,
+                ligne.getEmail(), compteId, demandes.isEmpty() ? "tous" : demandes);
     }
 }

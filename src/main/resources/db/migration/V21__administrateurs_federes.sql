@@ -9,6 +9,14 @@ CREATE TABLE IF NOT EXISTS administrateur_federe (
     CONSTRAINT ux_administrateur_federe_compte_email UNIQUE (compte_licence_id, email)
 );
 
+-- Portee d'un administrateur : aucune ligne = tous les serveurs du compte ; sinon seulement les serveurs listes.
+-- La suppression d'un administrateur ou d'un serveur nettoie ses lignes de portee.
+CREATE TABLE IF NOT EXISTS administrateur_federe_serveur (
+    administrateur_id  BIGINT NOT NULL REFERENCES administrateur_federe (id) ON DELETE CASCADE,
+    licence_serveur_id BIGINT NOT NULL REFERENCES licence_serveurs (id) ON DELETE CASCADE,
+    PRIMARY KEY (administrateur_id, licence_serveur_id)
+);
+
 -- Case par serveur : un serveur peut refuser de recevoir la liste (vrai par defaut).
 ALTER TABLE licence_serveurs
     ADD COLUMN IF NOT EXISTS administrateurs_federes BOOLEAN NOT NULL DEFAULT TRUE;

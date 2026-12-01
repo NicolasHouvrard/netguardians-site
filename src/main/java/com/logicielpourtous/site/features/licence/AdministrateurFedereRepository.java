@@ -11,6 +11,11 @@ public interface AdministrateurFedereRepository extends JpaRepository<Administra
     @Query("select a.email from AdministrateurFedere a where a.compteLicenceId = :compteId order by a.email")
     List<String> findEmailsByCompteId(@Param("compteId") Long compteId);
 
+    /** E-mails visibles du serveur {@code serveurId} : portee vide (tous) ou contenant ce serveur. */
+    @Query("select a.email from AdministrateurFedere a where a.compteLicenceId = :compteId"
+            + " and (a.serveurIds is empty or :serveurId member of a.serveurIds) order by a.email")
+    List<String> findEmailsByCompteIdEtServeurId(@Param("compteId") Long compteId, @Param("serveurId") Long serveurId);
+
     long countByCompteLicenceId(Long compteLicenceId);
 
     @Query("select a from AdministrateurFedere a where a.compteLicenceId = :compteId order by a.email")

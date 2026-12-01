@@ -1,12 +1,17 @@
 package com.logicielpourtous.site.features.licence;
 
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.Set;
 
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import lombok.Getter;
@@ -38,6 +43,12 @@ public class AdministrateurFedere {
 
     @Column(name = "ajoute_a")
     private Instant ajouteA;
+
+    /** Portee : ids des {@link LicenceServeur} concernes ; ensemble vide = tous les serveurs du compte. */
+    @ElementCollection
+    @CollectionTable(name = "administrateur_federe_serveur", joinColumns = @JoinColumn(name = "administrateur_id"))
+    @Column(name = "licence_serveur_id")
+    private Set<Long> serveurIds = new HashSet<>();
 
     @PrePersist
     protected void onCreate() {
