@@ -2,8 +2,7 @@ package com.logicielpourtous.site.features.licence;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -12,14 +11,13 @@ import org.springframework.stereotype.Component;
  * puis toutes les 10 minutes (delai entre la fin d'un passage et le debut du suivant).
  *
  * <p>Bean cree seulement si {@code app.licence.master-url} est configure (meme condition que {@link
- * LicenceClient}) ET si {@code app.role} est renseigne et different de {@code MASTER} : le Maitre est la source de
+ * LicenceClient}) ET si {@code app.role}, interprete comme {@code ServerRoleProperties} le fait (absent ou invalide = MASTER), est different de {@code MASTER} (voir {@link SurServeurNonMaitre}) : le Maitre est la source de
  * la liste, il ne la synchronise pas sur lui-meme.
  *
  * <p>Aucune exception ne sort d'un passage : un echec est journalise et la planification continue.
  */
 @Component
-@ConditionalOnProperty(name = "app.licence.master-url")
-@ConditionalOnExpression("!'${app.role:MASTER}'.isBlank() and !'${app.role:MASTER}'.trim().equalsIgnoreCase('MASTER')")
+@Conditional(SurServeurNonMaitre.class)
 public class SynchronisationAdministrateursScheduler {
 
     static final long INTERVALLE_MS = 10 * 60 * 1000L;
