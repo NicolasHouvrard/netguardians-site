@@ -18,9 +18,11 @@ public interface ComptesAdministrateurs {
 
 	/**
 	 * Etat d'un compte local : identifiant, adresse actuelle, actif ou non, administrateur ou non, e-mail verifie ou
-	 * non (un compte dont l'e-mail n'est pas verifie n'est jamais promu).
+	 * non (un compte dont l'e-mail n'est pas verifie n'est jamais promu), ouvert seulement par la connexion unique
+	 * ou non.
 	 */
-	record StatutCompte(Long userId, String email, boolean actif, boolean administrateur, boolean emailVerifie) {}
+	record StatutCompte(Long userId, String email, boolean actif, boolean administrateur, boolean emailVerifie,
+			boolean ssoSeulement) {}
 
 	/**
 	 * Etat du compte de cette adresse, vide s'il n'existe pas.
@@ -56,6 +58,15 @@ public interface ComptesAdministrateurs {
 
 	/** Desactive le compte de cet identifiant (jamais de suppression). */
 	void desactiver(Long userId);
+
+	/**
+	 * Reactive un compte administrateur que la synchronisation avait cree puis desactive : compte actif, role
+	 * administrateur rendu (fiche et appartenances au tenant du compte), toujours ouvert seulement par la connexion
+	 * unique.
+	 *
+	 * @throws IllegalStateException si le compte n'existe pas ou n'est pas un compte de la connexion unique seulement
+	 */
+	void reactiverAdministrateur(Long userId);
 
 	/** Nombre de comptes actifs administrateurs (meme definition que {@link StatutCompte#administrateur()}). */
 	long compterAdministrateursActifs();

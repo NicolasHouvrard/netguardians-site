@@ -12,8 +12,8 @@ import lombok.Setter;
 
 /**
  * Cote serveur enrole : ce que la synchronisation des administrateurs federes a fait pour un e-mail (compte cree,
- * role ajoute). Seules ces lignes disent ce que la synchronisation a le droit de defaire ; un compte sans ligne
- * n'est jamais modifie par elle.
+ * role ajoute, compte desactive par elle). Seules ces lignes disent ce que la synchronisation a le droit de defaire
+ * ou de refaire ; un compte sans ligne n'est jamais modifie par elle.
  */
 @Entity
 @Table(name = "administrateur_federe_local")
@@ -34,6 +34,13 @@ public class AdministrateurFedereLocal {
 
     @Column(name = "role_ajoute_par_synchro", nullable = false)
     private boolean roleAjouteParSynchro;
+
+    /**
+     * Compte cree par la synchronisation puis desactive par elle (adresse sortie de la liste) : la ligne est gardee
+     * pour que le compte soit reactive si l'adresse revient. Jamais vrai pour un compte desactive par quelqu'un d'autre.
+     */
+    @Column(name = "desactive_par_synchro", nullable = false)
+    private boolean desactiveParSynchro;
 
     @Column(name = "ajoute_a")
     private Instant ajouteA;

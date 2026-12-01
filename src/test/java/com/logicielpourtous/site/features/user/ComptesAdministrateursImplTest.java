@@ -133,8 +133,10 @@ class ComptesAdministrateursImplTest {
         assertThat(etat("  " + email.toUpperCase() + " ")).contains(List.of(true, true, true));
         assertThat(comptes.compterAdministrateursActifs()).isEqualTo(avant + 1);
 
-        // La vraie configuration de securite lui ouvre l'administration.
-        mockMvc.perform(get("/admin/apparence").with(user(d))).andExpect(status().isOk());
+        // La vraie configuration de securite lui ouvre l'administration (session ouverte par Authelia).
+        org.springframework.mock.web.MockHttpSession session = new org.springframework.mock.web.MockHttpSession();
+        session.setAttribute(com.logicielpourtous.site.config.CompteUniqueLogoutHandler.COMPTE_UNIQUE, Boolean.TRUE);
+        mockMvc.perform(get("/admin/apparence").with(user(d)).session(session)).andExpect(status().isOk());
     }
 
     @Test
@@ -292,6 +294,42 @@ class ComptesAdministrateursImplTest {
 
         assertThat(etat(email)).contains(List.of(false, false, true));
         assertThat(userDetailsService.loadUserByUsername(email).isEnabled()).isFalse();
+    }
+
+    @Test
+    void reactiver_rend_le_compte_actif_et_administrateur() {
+        String email = email();
+        long avant = comptes.compterAdministrateursActifs();
+        comptes.creerAdministrateurSansMotDePasse(email);
+        comptes.retirerAdministrateur(id(email));
+        comptes.desactiver(id(email));
+        entityManager.flush();
+        entityManager.clear();
+
+        comptes.reactiverAdministrateur(id(email));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(etat(email)).contains(List.of(true, true, true));
+        assertThat(comptes.trouver(email).orElseThrow().ssoSeulement()).isTrue();
+        assertThat(comptes.compterAdministrateursActifs()).isEqualTo(avant + 1);
+        User u = userRepository.findByEmail(email).orElseThrow();
+        assertThat(appartenanceRepository.findByUserIdOrderById(u.getId()).get(0).getRoles())
+                .extracting(Role::getName).containsExactly("ROLE_ADMIN");
+        CustomUserDetails d = (CustomUserDetails) userDetailsService.loadUserByUsername(email);
+        assertThat(d.isEnabled()).isTrue();
+        assertThat(porte(d, "ROLE_ADMIN")).isTrue();
+    }
+
+    @Test
+    void reactiver_refuse_un_compte_ordinaire() {
+        String email = email();
+        utilisateur(email, false, "ROLE_USER");
+
+        assertThatThrownBy(() -> comptes.reactiverAdministrateur(id(email)))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(comptes.trouver(email).orElseThrow().actif()).isFalse();
+        assertThat(comptes.trouver(email).orElseThrow().administrateur()).isFalse();
     }
 
     @Test

@@ -48,7 +48,7 @@ class SynchronisationAdministrateursTest {
         }
 
         ComptesAdministrateurs.StatutCompte statut() {
-            return new ComptesAdministrateurs.StatutCompte(id, email, actif, administrateur, verifie);
+            return new ComptesAdministrateurs.StatutCompte(id, email, actif, administrateur, verifie, false);
         }
     }
 
@@ -118,6 +118,16 @@ class SynchronisationAdministrateursTest {
         @Override
         public void desactiver(Long userId) {
             comptes.get(userId).actif = false;
+        }
+
+        final AtomicInteger reactivations = new AtomicInteger();
+
+        @Override
+        public void reactiverAdministrateur(Long userId) {
+            reactivations.incrementAndGet();
+            Compte c = comptes.get(userId);
+            c.actif = true;
+            c.administrateur = true;
         }
 
         @Override
@@ -292,7 +302,113 @@ class SynchronisationAdministrateursTest {
         synchro.synchroniser();
 
         assertThat(etat(cree)).isEqualTo(INACTIF);
-        assertThat(locaux).containsOnlyKeys("autre@exemple.org");
+        // La ligne du compte cree est gardee, marquee desactivee par la synchronisation.
+        assertThat(locaux).containsOnlyKeys("autre@exemple.org", "cree@exemple.org");
+        assertThat(locaux.get("cree@exemple.org").isDesactiveParSynchro()).isTrue();
+        assertThat(locaux.get("autre@exemple.org").isDesactiveParSynchro()).isFalse();
+    }
+
+    @Test
+    void un_compte_cree_retire_puis_remis_dans_la_liste_est_reactive() {
+        maitreRenvoie("va-vient@exemple.org");
+        synchro.synchroniser();
+        Compte c = comptes.parEmail("va-vient@exemple.org").orElseThrow();
+
+        maitreRenvoie();
+        synchro.synchroniser();
+        assertThat(etat(c)).isEqualTo(INACTIF);
+
+        // Un passage de plus sans l'adresse ne refait rien (ligne deja marquee).
+        synchro.synchroniser();
+        assertThat(etat(c)).isEqualTo(INACTIF);
+
+        maitreRenvoie("va-vient@exemple.org");
+        synchro.synchroniser();
+
+        assertThat(etat(c)).isEqualTo(ACTIF_ADMIN);
+        assertThat(comptes.creations.get()).isEqualTo(1);
+        assertThat(comptes.reactivations.get()).isEqualTo(1);
+        AdministrateurFedereLocal l = locaux.get("va-vient@exemple.org");
+        assertThat(l.isDesactiveParSynchro()).isFalse();
+        assertThat(l.isCompteCreeParSynchro()).isTrue();
+        assertThat(l.getUserId()).isEqualTo(c.id);
+
+        // Et il est de nouveau retire normalement ensuite.
+        maitreRenvoie();
+        synchro.synchroniser();
+        assertThat(etat(c)).isEqualTo(INACTIF);
+    }
+
+    @Test
+    void un_compte_cree_desactive_par_quelqu_un_d_autre_n_est_pas_reactive() {
+        Compte cree = comptes.ajouter("cree@exemple.org", false, true, true); // desactive a la main
+        noter(cree, true, true);
+        maitreRenvoie();
+        synchro.synchroniser();
+
+        assertThat(locaux).doesNotContainKey("cree@exemple.org");
+
+        maitreRenvoie("cree@exemple.org");
+        synchro.synchroniser();
+
+        assertThat(etat(cree).actif()).isFalse();
+        assertThat(comptes.reactivations.get()).isZero();
+    }
+
+    @Test
+    void une_ligne_desactivee_dont_le_compte_a_ete_reactive_a_la_main_suit_le_chemin_normal() {
+        maitreRenvoie("main@exemple.org");
+        synchro.synchroniser();
+        Compte c = comptes.parEmail("main@exemple.org").orElseThrow();
+        maitreRenvoie();
+        synchro.synchroniser();
+        c.actif = true; // reactive a la main, sans role
+
+        maitreRenvoie("main@exemple.org");
+        synchro.synchroniser();
+
+        assertThat(etat(c)).isEqualTo(ACTIF_ADMIN);
+        assertThat(comptes.reactivations.get()).isZero();
+        assertThat(comptes.promotions.get()).isEqualTo(1);
+        assertThat(locaux.get("main@exemple.org").isDesactiveParSynchro()).isFalse();
+        assertThat(locaux.get("main@exemple.org").isCompteCreeParSynchro()).isTrue();
+    }
+
+    @Test
+    void une_ligne_desactivee_dont_le_compte_a_change_d_adresse_cede_la_place_a_un_nouveau_compte() {
+        maitreRenvoie("parti@exemple.org");
+        synchro.synchroniser();
+        Compte ancien = comptes.parEmail("parti@exemple.org").orElseThrow();
+        maitreRenvoie();
+        synchro.synchroniser();
+        ancien.email = "renomme@exemple.org";
+
+        maitreRenvoie("parti@exemple.org");
+        synchro.synchroniser();
+
+        assertThat(etat(ancien)).isEqualTo(INACTIF);
+        assertThat(etat("parti@exemple.org")).isEqualTo(ACTIF_ADMIN);
+        AdministrateurFedereLocal l = locaux.get("parti@exemple.org");
+        assertThat(l.getUserId()).isEqualTo(comptes.parEmail("parti@exemple.org").orElseThrow().id);
+        assertThat(l.isDesactiveParSynchro()).isFalse();
+        assertThat(comptes.reactivations.get()).isZero();
+    }
+
+    @Test
+    void une_ligne_desactivee_ne_compte_pas_et_n_empeche_pas_les_retraits() {
+        maitreRenvoie("dort@exemple.org", "actif@exemple.org");
+        synchro.synchroniser();
+        maitreRenvoie("actif@exemple.org");
+        synchro.synchroniser();
+        Compte dort = comptes.parEmail("dort@exemple.org").orElseThrow();
+        assertThat(etat(dort)).isEqualTo(INACTIF);
+
+        maitreRenvoie();
+        synchro.synchroniser();
+
+        assertThat(etat("actif@exemple.org")).isEqualTo(INACTIF);
+        assertThat(etat(SECOURS)).isEqualTo(ACTIF_ADMIN);
+        assertThat(etat(dort)).isEqualTo(INACTIF);
     }
 
     @Test
@@ -352,7 +468,8 @@ class SynchronisationAdministrateursTest {
 
         assertThat(etat("nouveau@exemple.org")).isEqualTo(ACTIF_ADMIN);
         assertThat(etat(ancien)).isEqualTo(INACTIF);
-        assertThat(locaux).containsOnlyKeys("nouveau@exemple.org");
+        assertThat(locaux).containsOnlyKeys("nouveau@exemple.org", "ancien@exemple.org");
+        assertThat(locaux.get("ancien@exemple.org").isDesactiveParSynchro()).isTrue();
     }
 
     @Test

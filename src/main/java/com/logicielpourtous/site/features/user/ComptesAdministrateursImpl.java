@@ -60,7 +60,8 @@ public class ComptesAdministrateursImpl implements ComptesAdministrateurs {
     }
 
     private StatutCompte statut(User u) {
-        return new StatutCompte(u.getId(), u.getEmail(), u.isActive(), estAdministrateur(u), u.getEmailVerifiedAt() != null);
+        return new StatutCompte(u.getId(), u.getEmail(), u.isActive(), estAdministrateur(u), u.getEmailVerifiedAt() != null,
+                u.isSsoSeulement());
     }
 
     @Override
@@ -142,6 +143,30 @@ public class ComptesAdministrateursImpl implements ComptesAdministrateurs {
         User user = compteParId(userId);
         user.setActive(false);
         users.save(user);
+    }
+
+    @Override
+    @Transactional
+    public void reactiverAdministrateur(Long userId) {
+        User user = compteParId(userId);
+        if (!user.isSsoSeulement()) {
+            // Un compte cree par la synchronisation l'est toujours ; tout autre etat est inattendu : rien n'est change.
+            throw new IllegalStateException("Compte non ouvert seulement par la connexion unique : non reactive.");
+        }
+        Role admin = roleAdmin();
+        user.setActive(true);
+        if (user.getRoles().stream().noneMatch(r -> ROLE_ADMIN.equals(r.getName()))) {
+            user.getRoles().add(admin);
+        }
+        user.setResetToken(null);
+        user.setResetTokenExpiresAt(null);
+        users.save(user);
+        for (Appartenance a : appartenancesAuTenantDuCompte(user)) {
+            if (a.getRoles().stream().noneMatch(r -> ROLE_ADMIN.equals(r.getName()))) {
+                a.getRoles().add(admin);
+                appartenances.save(a);
+            }
+        }
     }
 
     @Override

@@ -33,6 +33,10 @@ CREATE TABLE IF NOT EXISTS administrateur_federe_local (
 ALTER TABLE administrateur_federe_local
     ADD COLUMN IF NOT EXISTS user_id BIGINT;
 
+-- Compte cree puis desactive par la synchronisation (adresse sortie de la liste) : reactive si l'adresse revient.
+ALTER TABLE administrateur_federe_local
+    ADD COLUMN IF NOT EXISTS desactive_par_synchro BOOLEAN NOT NULL DEFAULT FALSE;
+
 -- Compte ouvert seulement par la connexion unique : aucun mot de passe local ne peut lui etre pose.
 ALTER TABLE users
     ADD COLUMN IF NOT EXISTS sso_seulement BOOLEAN NOT NULL DEFAULT FALSE;
