@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.logicielpourtous.site.features.commun.AdressesEmail;
+
 /**
  * {@code GET /api/licence/administrateurs} : les e-mails administrateurs federes du compte de
  * l'appelant. L'appelant est resolu depuis le principal ({@code Long}) pose par {@link
@@ -48,7 +50,14 @@ public class AdministrateursController {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
         List<String> emails = serveur.isAdministrateursFederes()
-                ? administrateurFedereRepository.findEmailsByCompteIdEtServeurId(serveur.getCompteId(), serveur.getId()).stream().sorted().toList()
+                ? administrateurFedereRepository.findEmailsByCompteIdEtServeurId(serveur.getCompteId(), serveur.getId())
+                        .stream()
+                        // Meme regle que le serveur lecteur : une entree hors regle est ecartee, les autres restent.
+                        .map(AdressesEmail::normaliser)
+                        .flatMap(java.util.Optional::stream)
+                        .distinct()
+                        .sorted()
+                        .toList()
                 : List.of();
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())

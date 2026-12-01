@@ -117,6 +117,18 @@ class AdministrateursControllerTest {
         assertThat(v2).isNotEqualTo(v1).isNotNegative();
     }
 
+    @Test
+    void une_entree_invalide_est_ecartee_sans_bloquer_les_autres() throws Exception {
+        CompteLicence compte = compte();
+        LicenceServeur serveur = serveur(compte, ServerRole.CLIENT, LicenceServeur.LicenceServeurStatut.ACTIF, true);
+        admin(compte, "valide@exemple.test");
+        admin(compte, "pas une adresse");
+        admin(compte, "  Majuscules@Exemple.TEST ");
+
+        assertThat(emails(appeler(serveur.getId())))
+                .containsExactly("majuscules@exemple.test", "valide@exemple.test");
+    }
+
     // ── utilitaires ──────────────────────────────────────────────────────────
 
     private static UsernamePasswordAuthenticationToken principal(Long id) {
