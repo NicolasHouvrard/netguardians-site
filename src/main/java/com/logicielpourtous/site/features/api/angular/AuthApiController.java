@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.api.angular;
 
+import com.logicielpourtous.site.config.JwtAuthenticationFilter;
 import com.logicielpourtous.site.config.JwtTokenProvider;
 import com.logicielpourtous.site.features.audit.AuditLogService;
 import com.logicielpourtous.site.features.auth.CustomUserDetails;
@@ -94,6 +95,8 @@ public class AuthApiController {
         }
         return userRepository.findByEmail(info.email())
                 .filter(u -> u.isActive())
+                // Les administrateurs federes ne s'authentifient que par Authelia.
+                .filter(u -> !u.isSsoSeulement())
                 .<ResponseEntity<?>>map(u -> {
                     // Compte charge avec ses appartenances (comme une connexion par mot de passe) : une personne
                     // de plusieurs societes doit d'abord choisir la sienne.
@@ -125,7 +128,7 @@ public class AuthApiController {
      */
     @PostMapping("/societe")
     public ResponseEntity<?> choisirSociete(@RequestBody(required = false) ChoixSocieteRequest req,
-                                            Authentication auth) {
+                                            Authentication auth, HttpServletRequest request) {
         if (auth == null || !(auth.getPrincipal() instanceof CustomUserDetails compte)
                 || req == null || req.appartenanceId() == null || !compte.plusieursSocietes()) {
             return interdit();
@@ -148,7 +151,10 @@ public class AuthApiController {
                 || !choisi.isEnabled() || !appartenanceId.equals(choisi.appartenanceActiveId())) {
             return interdit();
         }
-        return ResponseEntity.ok(buildUserPayload(choisi, jwtTokenProvider.generate(choisi, appartenanceId)));
+        // Le nouveau jeton garde la revendication de connexion unique du jeton presente (pose par le filtre JWT).
+        boolean compteUnique = Boolean.TRUE.equals(request.getAttribute(JwtAuthenticationFilter.JETON_COMPTE_UNIQUE));
+        return ResponseEntity.ok(buildUserPayload(choisi,
+                jwtTokenProvider.generate(choisi, appartenanceId, compteUnique)));
     }
 
     private static ResponseEntity<?> interdit() {

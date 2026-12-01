@@ -23,6 +23,13 @@ public class JwtTokenProvider {
      */
     static final String REVENDICATION_SELECTION = "sel";
 
+    /**
+     * Revendication : jeton emis depuis une session ouverte par la connexion unique (Authelia). Un compte de la
+     * connexion unique seulement (administrateur federe) n'est authentifie que par un tel jeton (voir
+     * JwtAuthenticationFilter) : il ne s'authentifie que par Authelia, quel que soit le moment ou le jeton a ete emis.
+     */
+    static final String REVENDICATION_COMPTE_UNIQUE = "cu";
+
     /** Duree de vie d'un jeton de selection : le temps de choisir sa societe. */
     static final long DUREE_SELECTION_MS = 10 * 60 * 1000L;
 
@@ -88,6 +95,42 @@ public class JwtTokenProvider {
         return compte.plusieursSocietes()
                 ? generate(compte, compte.appartenanceActiveId())
                 : generate(compte);
+    }
+
+    /**
+     * Comme {@link #jetonDuCompte(CustomUserDetails)} ; {@code compteUnique} vrai (session ouverte par Authelia)
+     * ajoute la revendication de connexion unique.
+     */
+    public String jetonDuCompte(CustomUserDetails compte, boolean compteUnique) {
+        if (!compteUnique) {
+            return jetonDuCompte(compte);
+        }
+        if (compte.selectionRequise()) {
+            throw new IllegalStateException("Compte en attente de choix de societe : aucun jeton complet");
+        }
+        return generate(compte, compte.plusieursSocietes() ? compte.appartenanceActiveId() : null, true);
+    }
+
+    /** Jeton complet, avec la societe active si elle est donnee, et la revendication de connexion unique si demandee. */
+    public String generate(UserDetails user, Long appartenanceId, boolean compteUnique) {
+        if (!compteUnique) {
+            return generate(user, appartenanceId);
+        }
+        JwtBuilder b = Jwts.builder()
+                .subject(user.getUsername())
+                .claim(REVENDICATION_COMPTE_UNIQUE, Boolean.TRUE);
+        if (appartenanceId != null) {
+            b.claim(REVENDICATION_APPARTENANCE, appartenanceId);
+        }
+        return b.issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + expirationMs))
+                .signWith(key())
+                .compact();
+    }
+
+    /** Vrai si le jeton a ete emis depuis une session ouverte par la connexion unique (Authelia). */
+    public boolean estJetonCompteUnique(String token) {
+        return Boolean.TRUE.equals(claims(token).get(REVENDICATION_COMPTE_UNIQUE));
     }
 
     public String extractUsername(String token) {

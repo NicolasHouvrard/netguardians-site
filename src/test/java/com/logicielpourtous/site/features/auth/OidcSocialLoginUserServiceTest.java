@@ -103,6 +103,20 @@ class OidcSocialLoginUserServiceTest {
     }
 
     @Test
+    void un_compte_de_connexion_unique_seulement_n_est_ouvert_que_par_authelia() {
+        User federe = compte("federe@example.org", true);
+        federe.setSsoSeulement(true);
+        when(repo.findAllByEmailIgnoreCase("federe@example.org")).thenReturn(List.of(federe));
+
+        for (String f : new String[] {"google", "microsoft", "inconnu"}) {
+            assertThat(refus(identite("federe@example.org", true), f).getMessage()).isEqualTo(MESSAGE);
+        }
+        refus(identite("federe@example.org", true), null);
+        assertThat(service.rattacher(identite("federe@example.org", true), "authelia"))
+                .isInstanceOf(CustomOidcUser.class);
+    }
+
+    @Test
     void le_nom_du_fournisseur_est_transmis_a_loadUser() {
         OidcUser id = identite("alice@example.org", true);
         java.util.concurrent.atomic.AtomicReference<String> recu = new java.util.concurrent.atomic.AtomicReference<>();

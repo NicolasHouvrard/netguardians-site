@@ -13,7 +13,9 @@ import jakarta.servlet.http.HttpSession;
  * lit dans la session encore valide (il s'execute avant SecurityContextLogoutHandler, qui l'invalide) et le
  * recopie dans un attribut de requete lu ensuite par {@link AutheliaLogoutSuccessHandler}.
  *
- * <p>Le marqueur ne donne aucun droit : il sert uniquement a choisir la page publique de fin de deconnexion.
+ * <p>Le marqueur ne donne aucun droit par lui-meme : il choisit la page publique de fin de deconnexion, et il est
+ * exige pour la session d'un administrateur federe, qui ne s'authentifie que par Authelia (voir
+ * {@code RevalidationAdministrateurFiltre} ; les jetons emis depuis une telle session le portent aussi).
  */
 public class CompteUniqueLogoutHandler implements LogoutHandler {
 

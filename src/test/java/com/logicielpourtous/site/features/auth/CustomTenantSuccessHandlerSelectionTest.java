@@ -60,6 +60,7 @@ class CustomTenantSuccessHandlerSelectionTest {
         when(jwtTokenProvider.generate(any(), any())).thenReturn("jeton-societe");
         // Choix du jeton (avec ou sans societe) : logique reelle, sur les generate() simules ci-dessus.
         when(jwtTokenProvider.jetonDuCompte(any())).thenCallRealMethod();
+        when(jwtTokenProvider.jetonDuCompte(any(), org.mockito.ArgumentMatchers.eq(false))).thenCallRealMethod();
         handler = new CustomTenantSuccessHandler(userRepository, userDetailsService, jwtTokenProvider,
                 mock(AuditLogService.class));
         ReflectionTestUtils.setField(handler, "angularLoginRedirect", "http://angular/login");
@@ -167,6 +168,29 @@ class CustomTenantSuccessHandlerSelectionTest {
         assertThat(resp.getCookie("_intra_jwt")).isNotNull();
         // Task 4 : une seule societe, jeton d'avant (sans revendication de societe).
         assertThat(resp.getCookie("_intra_jwt").getValue()).isEqualTo("jeton");
+    }
+
+    @Test
+    void connexionAuthelia_leJetonPorteLaConnexionUnique_lesAutresNon() throws Exception {
+        org.mockito.Mockito.doReturn("jeton-compte-unique").when(jwtTokenProvider)
+                .jetonDuCompte(any(), org.mockito.ArgumentMatchers.eq(true));
+        CustomUserDetails seul = new CustomUserDetails(user);
+        when(userDetailsService.loadUserByUsername("p@exemple.fr")).thenReturn(seul);
+        var principal = new org.springframework.security.oauth2.core.user.DefaultOAuth2User(
+                List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER")),
+                Map.of("sub", "p@exemple.fr"), "sub");
+
+        MockHttpServletResponse authelia = new MockHttpServletResponse();
+        handler.onAuthenticationSuccess(new MockHttpServletRequest(), authelia,
+                new org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken(
+                        principal, principal.getAuthorities(), "authelia"));
+        MockHttpServletResponse google = new MockHttpServletResponse();
+        handler.onAuthenticationSuccess(new MockHttpServletRequest(), google,
+                new org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken(
+                        principal, principal.getAuthorities(), "google"));
+
+        assertThat(authelia.getCookie("_intra_jwt").getValue()).isEqualTo("jeton-compte-unique");
+        assertThat(google.getCookie("_intra_jwt").getValue()).isEqualTo("jeton");
     }
 
     @Test

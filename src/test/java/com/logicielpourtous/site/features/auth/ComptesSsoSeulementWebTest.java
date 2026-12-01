@@ -175,11 +175,14 @@ class ComptesSsoSeulementWebTest {
         User f = federe();
         String empreinte = f.getPassword();
         CustomUserDetails d = (CustomUserDetails) userDetailsService.loadUserByUsername(f.getEmail());
+        // Session ouverte par Authelia : seule session admise pour un administrateur federe.
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute(com.logicielpourtous.site.config.CompteUniqueLogoutHandler.COMPTE_UNIQUE, Boolean.TRUE);
 
         mockMvc.perform(post("/change-password").param("password", "nouveau-mot-de-passe")
-                .param("confirmPassword", "nouveau-mot-de-passe").with(user(d)).with(csrf()));
+                .param("confirmPassword", "nouveau-mot-de-passe").with(user(d)).session(session).with(csrf()));
         mockMvc.perform(post("/espace/profile").param("fullName", "Nom").param("password", "nouveau-mot-de-passe")
-                .with(user(d)).with(csrf()));
+                .with(user(d)).session(session).with(csrf()));
 
         assertThat(recharger(f).getPassword()).isEqualTo(empreinte);
     }

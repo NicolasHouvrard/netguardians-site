@@ -1,6 +1,9 @@
 package com.logicielpourtous.site.features.api.angular;
 
+import com.logicielpourtous.site.config.CompteUniqueLogoutHandler;
 import com.logicielpourtous.site.config.JwtTokenProvider;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 import com.logicielpourtous.site.features.auth.CustomUserDetails;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -39,7 +42,7 @@ public class SessionBridgeController {
      * Appelé par Angular au démarrage pour éviter une double connexion.
      */
     @GetMapping("/session-token")
-    public ResponseEntity<?> sessionToken(Authentication auth) {
+    public ResponseEntity<?> sessionToken(Authentication auth, HttpServletRequest request) {
         if (auth == null || !auth.isAuthenticated()
                 || !(auth.getPrincipal() instanceof CustomUserDetails user)) {
             return ResponseEntity.status(401).build();
@@ -50,7 +53,11 @@ public class SessionBridgeController {
         }
 
         // Jeton portant la societe active (personne de plusieurs societes), sinon le jeton d'avant.
-        String token = jwtTokenProvider.jetonDuCompte(user);
+        // Session ouverte par Authelia : le jeton le porte (seul jeton admis pour un administrateur federe).
+        HttpSession session = request.getSession(false);
+        boolean compteUnique = session != null
+                && Boolean.TRUE.equals(session.getAttribute(CompteUniqueLogoutHandler.COMPTE_UNIQUE));
+        String token = jwtTokenProvider.jetonDuCompte(user, compteUnique);
         List<String> roles = user.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority).toList();
 

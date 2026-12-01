@@ -16,6 +16,7 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.logicielpourtous.site.config.CompteUniqueLogoutHandler;
 import com.logicielpourtous.site.features.commun.ComptesAdministrateurs;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.role.RoleRepository;
@@ -54,12 +55,19 @@ class RevalidationAdministrateurFiltreTest {
         return d;
     }
 
+    /** Session ouverte par Authelia (marqueur pose par le gestionnaire de connexion). */
+    private static MockHttpSession sessionAuthelia() {
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute(CompteUniqueLogoutHandler.COMPTE_UNIQUE, Boolean.TRUE);
+        return session;
+    }
+
     @Test
     void la_session_d_un_administrateur_federe_reste_ouverte_tant_que_son_role_existe() throws Exception {
         String email = adresse();
         comptes.creerAdministrateurSansMotDePasse(email);
         CustomUserDetails d = ouvrir(email);
-        MockHttpSession session = new MockHttpSession();
+        MockHttpSession session = sessionAuthelia();
 
         mockMvc.perform(get("/admin/apparence").with(user(d)).session(session)).andExpect(status().isOk());
         mockMvc.perform(get("/admin/apparence").with(user(d)).session(session)).andExpect(status().isOk());
@@ -68,11 +76,58 @@ class RevalidationAdministrateurFiltreTest {
     }
 
     @Test
+    void une_session_d_administrateur_federe_non_ouverte_par_authelia_est_fermee() throws Exception {
+        String email = adresse();
+        comptes.creerAdministrateurSansMotDePasse(email);
+        CustomUserDetails d = ouvrir(email);
+        MockHttpSession session = new MockHttpSession();
+
+        mockMvc.perform(get("/admin/apparence").with(user(d)).session(session))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/login"));
+        assertThat(session.isInvalid()).isTrue();
+    }
+
+    @Test
+    void un_compte_promu_recharge_sans_authelia_n_a_pas_de_session_administrateur() throws Exception {
+        User membre = membre();
+        CustomUserDetails avant = ouvrir(membre.getEmail());
+        assertThat(avant.isSsoSeulement()).isFalse();
+
+        comptes.accorderAdministrateur(membre.getEmail());
+        // Principal recharge apres la promotion (ex. changement de societe) dans une session ouverte autrement.
+        CustomUserDetails apres = ouvrir(membre.getEmail());
+        MockHttpSession session = new MockHttpSession();
+
+        mockMvc.perform(get("/admin/apparence").with(user(apres)).session(session))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/login"));
+        assertThat(session.isInvalid()).isTrue();
+    }
+
+    @Test
+    void une_session_admin_dont_le_compte_est_devenu_connexion_unique_est_fermee() throws Exception {
+        // Principal de session qui ignore encore l'etat connexion unique : l'etat est relu en base.
+        User admin = adminLocal();
+        CustomUserDetails d = ouvrir(admin.getEmail());
+        assertThat(d.isSsoSeulement()).isFalse();
+        admin = userRepository.findById(admin.getId()).orElseThrow();
+        admin.setSsoSeulement(true);
+        userRepository.saveAndFlush(admin);
+        MockHttpSession session = new MockHttpSession();
+
+        mockMvc.perform(get("/admin/apparence").with(user(d)).session(session))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/login"));
+        assertThat(session.isInvalid()).isTrue();
+    }
+
+    @Test
     void apres_retrait_du_role_la_requete_suivante_ferme_la_session() throws Exception {
         String email = adresse();
         long id = comptes.creerAdministrateurSansMotDePasse(email);
         CustomUserDetails d = ouvrir(email);
-        MockHttpSession session = new MockHttpSession();
+        MockHttpSession session = sessionAuthelia();
         mockMvc.perform(get("/admin/apparence").with(user(d)).session(session)).andExpect(status().isOk());
 
         comptes.retirerAdministrateur(id);
@@ -88,7 +143,7 @@ class RevalidationAdministrateurFiltreTest {
         String email = adresse();
         long id = comptes.creerAdministrateurSansMotDePasse(email);
         CustomUserDetails d = ouvrir(email);
-        MockHttpSession session = new MockHttpSession();
+        MockHttpSession session = sessionAuthelia();
 
         comptes.desactiver(id);
 
@@ -98,8 +153,7 @@ class RevalidationAdministrateurFiltreTest {
         assertThat(session.isInvalid()).isTrue();
     }
 
-    @Test
-    void un_administrateur_local_de_secours_n_est_pas_concerne() throws Exception {
+    private User adminLocal() {
         User admin = new User();
         admin.setEmail(adresse());
         admin.setPassword("x");
@@ -107,7 +161,24 @@ class RevalidationAdministrateurFiltreTest {
         admin.setActive(true);
         admin.setTenant(tenantRepository.findFirstByOrderByIdAsc().orElseThrow());
         admin.getRoles().add(roleRepository.findByName("ROLE_ADMIN").orElseThrow());
-        userRepository.saveAndFlush(admin);
+        return userRepository.saveAndFlush(admin);
+    }
+
+    /** Compte ordinaire actif (e-mail verifie a la creation), avec un tenant. */
+    private User membre() {
+        User u = new User();
+        u.setEmail(adresse());
+        u.setPassword("x");
+        u.setFullName("Membre");
+        u.setActive(true);
+        u.setTenant(tenantRepository.findFirstByOrderByIdAsc().orElseThrow());
+        u.getRoles().add(roleRepository.findByName("ROLE_USER").orElseThrow());
+        return userRepository.saveAndFlush(u);
+    }
+
+    @Test
+    void un_administrateur_local_de_secours_n_est_pas_concerne() throws Exception {
+        User admin = adminLocal();
         CustomUserDetails d = ouvrir(admin.getEmail());
         assertThat(d.isSsoSeulement()).isFalse();
         MockHttpSession session = new MockHttpSession();

@@ -107,7 +107,10 @@ public class ChoixSocieteController {
         // gestionnaire de connexion, changement de mot de passe obligatoire.
         boolean depuisAngular = false;
         boolean doitChangerMotDePasse = false;
+        // Session ouverte par Authelia : marqueur conserve au changement, et porte par les jetons emis ensuite.
+        boolean compteUnique = false;
         if (session != null) {
+            compteUnique = Boolean.TRUE.equals(session.getAttribute(CompteUniqueLogoutHandler.COMPTE_UNIQUE));
             depuisAngular = Boolean.TRUE.equals(
                     session.getAttribute(CustomTenantSuccessHandler.ORIGINE_ANGULAR_EN_ATTENTE));
             doitChangerMotDePasse = Boolean.TRUE.equals(session.getAttribute("MUST_CHANGE_PASSWORD"));
@@ -127,7 +130,7 @@ public class ChoixSocieteController {
         // Meme suite qu'une connexion d'un compte qui a une societe (Angular, mot de passe, accueil par droits,
         // cookie _intra_jwt pour admin/ESN), avec des jetons portant la societe choisie.
         return "redirect:" + successHandler.destinationApresConnexion(response, choisi,
-                doitChangerMotDePasse, depuisAngular);
+                doitChangerMotDePasse, depuisAngular, compteUnique);
     }
 
     /**
@@ -139,7 +142,8 @@ public class ChoixSocieteController {
             HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY,
             "MUST_CHANGE_PASSWORD",
             "shopCart",
-            // Marqueur de connexion par le compte unique : sert a la page de fin de deconnexion, aucun droit.
+            // Marqueur de connexion par le compte unique : page de fin de deconnexion, et seule session admise pour
+            // un administrateur federe (voir RevalidationAdministrateurFiltre).
             CompteUniqueLogoutHandler.COMPTE_UNIQUE);
 
     private static void viderDonneesDeSociete(HttpSession session) {

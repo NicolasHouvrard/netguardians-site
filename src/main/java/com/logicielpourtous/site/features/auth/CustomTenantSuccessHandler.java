@@ -135,22 +135,33 @@ public class CustomTenantSuccessHandler implements AuthenticationSuccessHandler 
         } else if (user.isMustChangePassword()) {
             request.getSession().setAttribute("MUST_CHANGE_PASSWORD", Boolean.TRUE);
         }
-        response.sendRedirect(destinationApresConnexion(response, userDetails, user.isMustChangePassword(), fromAngular));
+        boolean compteUnique = Boolean.TRUE.equals(
+                request.getSession().getAttribute(CompteUniqueLogoutHandler.COMPTE_UNIQUE));
+        response.sendRedirect(destinationApresConnexion(response, userDetails, user.isMustChangePassword(), fromAngular,
+                compteUnique));
+    }
+
+    /** Comme la variante a cinq arguments, pour une session qui n'a pas ete ouverte par Authelia. */
+    public String destinationApresConnexion(HttpServletResponse response, CustomUserDetails userDetails,
+                                            boolean doitChangerMotDePasse, boolean depuisAngular) {
+        return destinationApresConnexion(response, userDetails, doitChangerMotDePasse, depuisAngular, false);
     }
 
     /**
      * Destination d'un compte qui a une societe (connexion, ou choix de societe par le selecteur) : retour a
      * Angular avec un jeton si la connexion venait d'Angular, sinon changement de mot de passe obligatoire,
      * sinon la page d'accueil commune ; pose le cookie {@code _intra_jwt} pour un admin ou un ESN.
-     * Les jetons portent la societe active d'une personne de plusieurs societes.
+     * Les jetons portent la societe active d'une personne de plusieurs societes, et la revendication de connexion
+     * unique si la session a ete ouverte par Authelia ({@code compteUnique}).
      *
      * @return l'URL vers laquelle rediriger
      */
     public String destinationApresConnexion(HttpServletResponse response, CustomUserDetails userDetails,
-                                            boolean doitChangerMotDePasse, boolean depuisAngular) {
+                                            boolean doitChangerMotDePasse, boolean depuisAngular,
+                                            boolean compteUnique) {
         // ── Détection origine Angular ──────────────────────────────────────────
         if (depuisAngular) {
-            return angularLoginRedirect + "?token=" + jwtTokenProvider.jetonDuCompte(userDetails);
+            return angularLoginRedirect + "?token=" + jwtTokenProvider.jetonDuCompte(userDetails, compteUnique);
         }
 
         // ── Redirection Thymeleaf classique ───────────────────────────────────
@@ -166,7 +177,7 @@ public class CustomTenantSuccessHandler implements AuthenticationSuccessHandler 
 
         // Pose un cookie JWT court (5 min) lisible par Angular pour le SSO auto-login
         if (isAdmin || isEsnUser) {
-            String token = jwtTokenProvider.jetonDuCompte(userDetails);
+            String token = jwtTokenProvider.jetonDuCompte(userDetails, compteUnique);
             Cookie jwtCookie = new Cookie("_intra_jwt", token);
             jwtCookie.setPath("/");
             jwtCookie.setMaxAge(300);

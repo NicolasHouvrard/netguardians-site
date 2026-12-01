@@ -54,7 +54,8 @@ public class OidcSocialLoginUserService extends OidcUserService {
 
     /**
      * Rattache l'identite OpenID Connect a un compte local EXISTANT, jamais de creation. Tous les refus
-     * (e-mail absent ou non verifie, compte inconnu, inactif ou ambigu) ont le meme message generique,
+     * (e-mail absent ou non verifie, compte inconnu, inactif ou ambigu, compte de connexion unique seulement par un
+     * autre fournisseur qu'authelia) ont le meme message generique,
      * qui ne dit rien sur l'existence du compte.
      */
     OidcUser rattacher(OidcUser oidcUser, String registrationId) {
@@ -75,6 +76,10 @@ public class OidcSocialLoginUserService extends OidcUserService {
             throw new AiguillageRequis();
         }
         if (comptes.size() != 1 || !comptes.get(0).isActive()) {
+            throw refus();
+        }
+        // Un compte ouvert seulement par la connexion unique (administrateur federe) ne s'ouvre que par Authelia.
+        if (comptes.get(0).isSsoSeulement() && !"authelia".equals(registrationId)) {
             throw refus();
         }
 

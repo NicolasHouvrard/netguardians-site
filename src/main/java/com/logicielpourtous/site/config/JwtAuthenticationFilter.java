@@ -28,6 +28,8 @@ import java.io.IOException;
  * Refus par defaut (aucune authentification, la chaine renvoie alors son refus habituel) :
  * <ul>
  *   <li>compte inconnu, desactive, sans tenant, ou en attente de choix de societe ;</li>
+ *   <li>compte de la connexion unique seulement (administrateur federe) avec un jeton qui n'a pas ete emis depuis
+ *       une session ouverte par Authelia ;</li>
  *   <li>jeton portant une appartenance qui n'est pas (ou plus) l'une de celles de la personne ;</li>
  *   <li>jeton de selection de societe, sauf sur {@code POST /api/auth/societe} et seulement si la personne
  *       est effectivement en attente de choix.</li>
@@ -37,6 +39,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     /** Seule route ouverte a un jeton de selection de societe (personne en attente de choix). */
     public static final String CHOIX_SOCIETE = "/api/auth/societe";
+
+    /** Attribut de requete : le jeton presente a ete emis depuis une session ouverte par Authelia. */
+    public static final String JETON_COMPTE_UNIQUE = "JETON_COMPTE_UNIQUE";
 
     private static final RequestMatcher CHOIX_SOCIETE_POST =
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, CHOIX_SOCIETE);
@@ -60,6 +65,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (jwtTokenProvider.isValid(token)) {
                 CustomUserDetails compte = compteAutorise(token, request);
                 if (compte != null) {
+                    if (jwtTokenProvider.estJetonCompteUnique(token)) {
+                        // Lu par les routes qui emettent un nouveau jeton (changement de societe) pour le conserver.
+                        request.setAttribute(JETON_COMPTE_UNIQUE, Boolean.TRUE);
+                    }
                     UsernamePasswordAuthenticationToken auth =
                             new UsernamePasswordAuthenticationToken(compte, null, compte.getAuthorities());
                     auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
@@ -87,12 +96,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     return null;
                 }
                 CustomUserDetails compte = charger(email, null);
-                return compte != null && compte.isEnabled() && compte.selectionRequise() ? compte : null;
+                return compte != null && compte.isEnabled() && compte.selectionRequise()
+                        && admisPourCeJeton(compte, token) ? compte : null;
             }
 
             Long appartenanceId = jwtTokenProvider.extractAppartenanceId(token);
             CustomUserDetails compte = charger(email, appartenanceId);
-            if (compte == null || !compte.isEnabled() || compte.selectionRequise() || compte.getTenant() == null) {
+            if (compte == null || !compte.isEnabled() || compte.selectionRequise() || compte.getTenant() == null
+                    || !admisPourCeJeton(compte, token)) {
                 return null;
             }
             // Le jeton designe une societe precise : elle doit etre (encore) l'une de celles de la personne.
@@ -104,6 +115,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         } catch (JwtException | IllegalArgumentException | UsernameNotFoundException e) {
             return null;
         }
+    }
+
+    /**
+     * Les administrateurs federes ne s'authentifient que par Authelia : un compte de la connexion unique seulement
+     * (etat relu en base) n'est admis qu'avec un jeton emis depuis une session ouverte par Authelia.
+     */
+    private boolean admisPourCeJeton(CustomUserDetails compte, String token) {
+        return !compte.isSsoSeulement() || jwtTokenProvider.estJetonCompteUnique(token);
     }
 
     private CustomUserDetails charger(String email, Long appartenanceId) {

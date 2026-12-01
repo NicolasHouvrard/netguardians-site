@@ -38,6 +38,7 @@ class JetonAiguillageConnexionLocaleTest {
         JwtTokenProvider jwt = mock(JwtTokenProvider.class);
         when(jwt.generate(any())).thenReturn("jeton");
         when(jwt.jetonDuCompte(any())).thenCallRealMethod();
+        when(jwt.jetonDuCompte(any(), org.mockito.ArgumentMatchers.eq(false))).thenCallRealMethod();
         CustomTenantSuccessHandler handler = new CustomTenantSuccessHandler(users, details, jwt, mock(AuditLogService.class));
         ReflectionTestUtils.setField(handler, "angularLoginRedirect", "http://angular/login");
 

@@ -252,7 +252,12 @@ sur le Maître et appliquée automatiquement aux serveurs enrôlés.
    mettre jusqu'à 10 minutes à apparaître. Le Maître ne se synchronise pas sur lui-même.
 4. **Comptes sans mot de passe** : un compte créé par cette synchronisation n'a pas de mot de passe utilisable ; il s'ouvre uniquement par la
    connexion unique (Authelia). Un compte existant qui reçoit le rôle administrateur devient lui aussi ouvert seulement par la connexion unique.
+   Les administrateurs fédérés ne s'authentifient que par Authelia : la connexion Google, le mot de passe local et les sessions ou jetons
+   ouverts autrement ne leur donnent pas accès. Après une promotion, la personne se reconnecte donc par le compte unique.
    Le retrait d'une adresse retire le rôle ; un compte créé par la synchronisation est alors désactivé (jamais supprimé).
+   Si l'adresse revient dans la liste (case du serveur réactivée, portée élargie, adresse ajoutée de nouveau), ce compte est **réactivé**
+   avec son rôle à la synchronisation suivante. Seuls les comptes que la synchronisation a elle-même créés puis désactivés sont réactivés ;
+   un compte désactivé par quelqu'un d'autre reste désactivé.
 5. **`/login/secours` inchangé** : le compte local de secours (point 5, et page `/login/secours` du point 5 bis) et la page `/login/secours` ne sont pas concernés. Ils continuent de
    fonctionner comme avant, y compris quand la liste est vide ou illisible.
 6. **Portée** : par défaut, un administrateur fédéré est valable sur **tous** les serveurs du compte. Dans la même fiche, on peut le limiter à
