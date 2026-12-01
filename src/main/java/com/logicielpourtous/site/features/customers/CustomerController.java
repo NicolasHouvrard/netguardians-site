@@ -32,6 +32,9 @@ import java.util.UUID;
 @RequestMapping("/intra/customers")
 public class CustomerController {
 
+    /** Compte ouvert seulement par la connexion unique : ni mot de passe ni adresse modifiables ici. */
+    private static final String ACTION_IMPOSSIBLE = "Action impossible pour ce compte.";
+
     private final CustomerRepository        customerRepository;
     private final RequestRepository         requestRepository;
     private final SubscriptionRepository    subscriptionRepository;
@@ -323,6 +326,10 @@ public class CustomerController {
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
         User user = userRepository.findById(contact.getUserId()).orElseThrow();
+        if (user.isSsoSeulement()) {
+            ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
+            return "redirect:/intra/customers/" + id + "#tab-contacts";
+        }
         String newPwd = (password != null && !password.isBlank())
                 ? password
                 : UUID.randomUUID().toString().replace("-", "").substring(0, 12);
@@ -429,8 +436,12 @@ public class CustomerController {
         User target = userRepository.findById(userId)
                 .filter(u -> id.equals(u.getCustomerId()))
                 .orElseThrow();
+        if (target.isSsoSeulement()) {
+            ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
+            return "redirect:/intra/customers/" + id + "#tab-contacts";
+        }
         target.setFullName(fullName);
-        target.setEmail(email);
+        target.changerEmail(email);
         if (password != null && !password.isBlank()) {
             target.setPassword(passwordEncoder.encode(password));
             target.setMustChangePassword(true);

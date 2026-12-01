@@ -301,7 +301,6 @@ class ComptesAdministrateursImplTest {
         utilisateur(email(), true, "ROLE_USER");
 
         assertThat(comptes.compterAdministrateursActifs()).isEqualTo(avant);
-        
     }
 
     @Test

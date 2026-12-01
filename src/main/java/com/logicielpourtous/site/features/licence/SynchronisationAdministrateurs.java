@@ -3,13 +3,11 @@ package com.logicielpourtous.site.features.licence;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -18,6 +16,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
 
+import com.logicielpourtous.site.features.commun.AdressesEmail;
 import com.logicielpourtous.site.features.commun.ComptesAdministrateurs;
 import com.logicielpourtous.site.features.commun.ComptesAdministrateurs.StatutCompte;
 
@@ -50,10 +49,6 @@ import com.logicielpourtous.site.features.commun.ComptesAdministrateurs.StatutCo
 public class SynchronisationAdministrateurs {
 
     static final int MAX_EMAILS = 200;
-    static final int LONGUEUR_MAX_EMAIL = 254;
-    /** Forme simple x@y, sans espace ni caractere de controle ou de format, Unicode compris. */
-    private static final Pattern FORME_EMAIL = Pattern.compile("^[^@\\s\\p{Z}\\p{C}]+@[^@\\s\\p{Z}\\p{C}]+$",
-            Pattern.UNICODE_CHARACTER_CLASS);
 
     private static final Logger log = LoggerFactory.getLogger(SynchronisationAdministrateurs.class);
 
@@ -188,7 +183,10 @@ public class SynchronisationAdministrateurs {
         AdministrateurFedereLocal note = existante != null ? existante : new AdministrateurFedereLocal();
         note.setEmail(email);
         note.setUserId(userId);
-        note.setCompteCreeParSynchro(cree);
+        // Jamais remis a faux : un compte cree par la synchronisation le reste s'il est re-promu.
+        boolean dejaCree = existante != null && existante.isCompteCreeParSynchro()
+                && Long.valueOf(userId).equals(existante.getUserId());
+        note.setCompteCreeParSynchro(cree || dejaCree);
         note.setRoleAjouteParSynchro(true);
         note.setAjouteA(Instant.now());
         locaux.save(note);
@@ -219,12 +217,12 @@ public class SynchronisationAdministrateurs {
         }
         Set<String> emails = new LinkedHashSet<>();
         for (String e : brute) {
-            String email = e == null ? "" : e.strip().toLowerCase(Locale.ROOT);
-            if (email.isEmpty() || email.length() > LONGUEUR_MAX_EMAIL || !FORME_EMAIL.matcher(email).matches()) {
+            Optional<String> email = AdressesEmail.normaliser(e);
+            if (email.isEmpty()) {
                 log.warn("Administrateurs fédérés : liste rejetée (entrée invalide), aucun changement");
                 return Optional.empty();
             }
-            emails.add(email);
+            emails.add(email.get());
         }
         return Optional.of(emails);
     }

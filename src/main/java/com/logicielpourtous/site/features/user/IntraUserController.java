@@ -209,6 +209,11 @@ public class IntraUserController {
 
     @PostMapping("/{id}/reset-password")
     public String resetPassword(@PathVariable Long id, RedirectAttributes ra) {
+        // Compte ouvert seulement par la connexion unique : aucun mot de passe local.
+        if (userRepository.findById(id).filter(User::isSsoSeulement).isPresent()) {
+            ra.addFlashAttribute("errorMessage", "Action impossible pour ce compte.");
+            return "redirect:/intra/users";
+        }
         String temp = "Reset" + id + "!" + (int)(Math.random() * 9000 + 1000);
         userRepository.findById(id).ifPresent(user -> {
             user.setPassword(passwordEncoder.encode(temp));

@@ -217,6 +217,24 @@ class SynchronisationAdministrateursTest {
     }
 
     @Test
+    void une_re_promotion_conserve_l_indication_compte_cree() {
+        // Compte cree par la synchronisation, puis son role retire a la main : il est re-promu.
+        Compte cree = comptes.ajouter("cree@exemple.org", true, false, true);
+        noter(cree, true, true);
+        maitreRenvoie("cree@exemple.org");
+
+        synchro.synchroniser();
+
+        assertThat(etat(cree)).isEqualTo(ACTIF_ADMIN);
+        assertThat(locaux.get("cree@exemple.org").isCompteCreeParSynchro()).isTrue();
+
+        // A sa sortie de la liste, il est donc desactive comme tout compte cree par la synchronisation.
+        maitreRenvoie();
+        synchro.synchroniser();
+        assertThat(etat(cree)).isEqualTo(INACTIF);
+    }
+
+    @Test
     void ne_change_rien_pour_un_compte_deja_administrateur() {
         Compte chef = comptes.ajouter("chef@exemple.org", true, true, true);
         maitreRenvoie("chef@exemple.org");
@@ -418,7 +436,7 @@ class SynchronisationAdministrateursTest {
         noter(promu, false, true);
         String tropLong = "a".repeat(250) + "@x.org"; // 256 caracteres
         List<String> invalides = new ArrayList<>(List.of("pas-un-email", "x@y@z", "a b@c.d", "", tropLong,
-                "nbsp @x.org", "a@x.org ", "zero​largeur@x.org", "ligne @x.org", "nel\u0085@x.org",
+                "nbsp\u00A0@x.org", "a@x.org\u00A0", "zero\u200Blargeur@x.org", "ligne\u2028@x.org", "nel\u0085@x.org",
                 "tab\t@x.org", "ctl\u0007@x.org"));
         invalides.add(null);
         for (String invalide : invalides) {

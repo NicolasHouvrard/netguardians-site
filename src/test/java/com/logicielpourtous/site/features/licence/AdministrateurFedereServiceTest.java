@@ -36,6 +36,18 @@ class AdministrateurFedereServiceTest {
     }
 
     @Test
+    void refuse_les_espaces_et_controles_unicode_comme_les_serveurs() {
+        Long compte = nouveauCompte();
+        for (String invalide : new String[] {"nbsp\u00A0@exemple.fr", "a@exemple.fr\u00A0", "ligne\u2028@exemple.fr",
+                "zero\u200Blargeur@exemple.fr"}) {
+            assertThatThrownBy(() -> service.ajouter(compte, invalide, "admin@x.fr"))
+                    .as("adresse %s", invalide)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(repository.findEmailsByCompteId(compte)).isEmpty();
+    }
+
+    @Test
     void un_email_de_254_caracteres_est_accepte() {
         Long compte = nouveauCompte();
         String email = "a".repeat(254 - "@b.fr".length()) + "@b.fr";

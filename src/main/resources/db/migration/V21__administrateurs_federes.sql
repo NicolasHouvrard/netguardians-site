@@ -28,3 +28,12 @@ ALTER TABLE administrateur_federe_local
 -- Compte ouvert seulement par la connexion unique : aucun mot de passe local ne peut lui etre pose.
 ALTER TABLE users
     ADD COLUMN IF NOT EXISTS sso_seulement BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Reprise idempotente : relie les lignes locales sans identifiant au compte de meme adresse (seulement si un seul
+-- compte porte cette adresse, casse ignoree : jamais de choix arbitraire).
+UPDATE administrateur_federe_local l
+SET user_id = u.id
+FROM users u
+WHERE l.user_id IS NULL
+  AND lower(u.email) = l.email
+  AND (SELECT count(*) FROM users u2 WHERE lower(u2.email) = l.email) = 1;

@@ -1,12 +1,11 @@
 package com.logicielpourtous.site.features.licence;
 
-import java.util.Locale;
-import java.util.regex.Pattern;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import com.logicielpourtous.site.features.commun.AdressesEmail;
 
 /**
  * Tient la liste des e-mails administrateurs federes d'un compte de licence : normalisation (trim +
@@ -17,8 +16,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class AdministrateurFedereService {
 
     static final int MAX_PAR_COMPTE = 200;
-    static final int LONGUEUR_MAX_EMAIL = 254;
-    private static final Pattern FORME_EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+$");
 
     private static final Logger log = LoggerFactory.getLogger(AdministrateurFedereService.class);
 
@@ -34,10 +31,9 @@ public class AdministrateurFedereService {
      */
     @Transactional
     public void ajouter(Long compteId, String emailBrut, String auteur) {
-        String email = emailBrut == null ? "" : emailBrut.strip().toLowerCase(Locale.ROOT);
-        if (email.isEmpty() || email.length() > LONGUEUR_MAX_EMAIL || !FORME_EMAIL.matcher(email).matches()) {
-            throw new IllegalArgumentException("Adresse e-mail invalide.");
-        }
+        // Meme normalisation et validation que les serveurs enroles : une adresse saisie ici n'y est jamais rejetee.
+        String email = AdressesEmail.normaliser(emailBrut)
+                .orElseThrow(() -> new IllegalArgumentException("Adresse e-mail invalide."));
         if (repository.existsByCompteIdAndEmail(compteId, email)) {
             return;
         }
