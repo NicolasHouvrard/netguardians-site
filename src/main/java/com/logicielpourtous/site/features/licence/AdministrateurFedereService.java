@@ -70,6 +70,8 @@ public class AdministrateurFedereService {
     /**
      * Fixe la portee d'un administrateur : ensemble vide = tous les serveurs du compte, sinon seulement ceux listes.
      *
+     * Si l'ensemble couvre tous les serveurs non revoques du compte, il est stocke vide (= tous).
+     *
      * @throws IllegalArgumentException administrateur introuvable pour ce compte, ou serveur n'appartenant pas
      *     a ce compte (rien n'est modifie)
      */
@@ -84,6 +86,14 @@ public class AdministrateurFedereService {
         serveurs.forEach(s -> duCompte.add(s.getId()));
         if (!duCompte.containsAll(demandes)) {
             throw new IllegalArgumentException("Un des serveurs choisis n'appartient pas à ce compte.");
+        }
+        // Normalisation : couvrir tous les serveurs non revoques = "tous", pour qu'un serveur enrole plus tard
+        // ne soit pas exclu sans raison visible.
+        Set<Long> actifs = new HashSet<>();
+        serveurs.stream().filter(s -> s.getStatut() != LicenceServeur.LicenceServeurStatut.REVOQUE)
+                .forEach(s -> actifs.add(s.getId()));
+        if (!actifs.isEmpty() && demandes.containsAll(actifs)) {
+            demandes = Set.of();
         }
         ligne.getServeurIds().clear();
         ligne.getServeurIds().addAll(demandes);

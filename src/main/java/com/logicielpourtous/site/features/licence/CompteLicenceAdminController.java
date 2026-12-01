@@ -187,7 +187,7 @@ public class CompteLicenceAdminController {
         return "redirect:/intra/licence/comptes/" + compteId;
     }
 
-    /** {@code portee=tous} (ou aucune case) : tous les serveurs du compte ; {@code certains} : les serveurs coches. */
+    /** {@code portee=tous} : tous les serveurs du compte ; {@code certains} : les serveurs coches (au moins un). */
     @PostMapping("/{compteId}/administrateurs/{adminId}/portee")
     public String definirPorteeAdministrateurFedere(@PathVariable Long compteId, @PathVariable Long adminId,
                                                     @RequestParam(defaultValue = "tous") String portee,
@@ -195,7 +195,13 @@ public class CompteLicenceAdminController {
                                                     Authentication authentication, RedirectAttributes ra) {
         requireMaster();
         compteOuNotFound(compteId);
-        Set<Long> choisis = "certains".equals(portee) && serveurIds != null ? new HashSet<>(serveurIds) : Set.of();
+        boolean certains = "certains".equals(portee);
+        if (certains && (serveurIds == null || serveurIds.isEmpty())) {
+            // Jamais d'elargissement silencieux : aucune case cochee ne vaut pas "tous les serveurs".
+            ra.addFlashAttribute("errorMessage", "Cochez au moins un serveur, ou choisissez « Tous les serveurs ».");
+            return "redirect:/intra/licence/comptes/" + compteId;
+        }
+        Set<Long> choisis = certains ? new HashSet<>(serveurIds) : Set.of();
         try {
             administrateurFedereService.definirPortee(compteId, adminId, choisis, authentication.getName());
             ra.addFlashAttribute("successMessage", "Portée de l'administrateur mise à jour.");

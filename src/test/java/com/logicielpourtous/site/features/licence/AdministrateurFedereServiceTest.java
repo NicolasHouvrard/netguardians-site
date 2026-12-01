@@ -111,6 +111,7 @@ class AdministrateurFedereServiceTest {
         service.ajouter(compteA, "dana@exemple.fr", "admin@x.fr");
         Long adminId = repository.findByCompteId(compteA).get(0).getId();
         Long serveurA = nouveauServeur(compteA);
+        nouveauServeur(compteA); // second serveur : {serveurA} reste un vrai sous-ensemble
         Long serveurB = nouveauServeur(compteB);
 
         assertThatThrownBy(() -> service.definirPortee(compteA, adminId, Set.of(serveurA, serveurB), "admin@x.fr"))
@@ -132,10 +133,35 @@ class AdministrateurFedereServiceTest {
         Long compte = nouveauCompte();
         service.ajouter(compte, "eli@exemple.fr", "admin@x.fr");
         Long adminId = repository.findByCompteId(compte).get(0).getId();
+        nouveauServeur(compte); // second serveur : la portee choisie reste un vrai sous-ensemble
         service.definirPortee(compte, adminId, Set.of(nouveauServeur(compte)), "admin@x.fr");
         assertThat(portee(adminId)).isEqualTo(1);
 
         service.retirer(compte, adminId, "admin@x.fr");
+        assertThat(portee(adminId)).isZero();
+    }
+
+    @Test
+    void cocher_tous_les_serveurs_non_revoques_stocke_une_portee_vide() {
+        Long compte = nouveauCompte();
+        service.ajouter(compte, "ivo@exemple.fr", "admin@x.fr");
+        Long adminId = repository.findByCompteId(compte).get(0).getId();
+        Long s1 = nouveauServeur(compte);
+        Long s2 = nouveauServeur(compte);
+
+        service.definirPortee(compte, adminId, Set.of(s1), "admin@x.fr");
+        assertThat(portee(adminId)).isEqualTo(1);
+        service.definirPortee(compte, adminId, Set.of(s1, s2), "admin@x.fr");
+        assertThat(portee(adminId)).isZero();
+
+        // Un serveur revoque ne compte pas : tous les non revoques coches = tous.
+        Long revoque = nouveauServeur(compte);
+        LicenceServeur r = licenceServeurRepository.findById(revoque).orElseThrow();
+        r.setStatut(LicenceServeur.LicenceServeurStatut.REVOQUE);
+        licenceServeurRepository.save(r);
+        service.definirPortee(compte, adminId, Set.of(s1), "admin@x.fr");
+        assertThat(portee(adminId)).isEqualTo(1);
+        service.definirPortee(compte, adminId, Set.of(s1, s2), "admin@x.fr");
         assertThat(portee(adminId)).isZero();
     }
 

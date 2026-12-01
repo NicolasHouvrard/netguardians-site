@@ -198,7 +198,7 @@
             </div>
             <ul th:unless="${#lists.isEmpty(administrateursFederes)}" class="list-group list-group-flush mb-3">
                 <li th:each="admin : ${administrateursFederes}" class="list-group-item d-flex align-items-center gap-2 px-0">
-                    <span class="flex-grow-1">
+                    <div class="flex-grow-1">
                         <span th:text="${admin.email}"></span>
                         <form th:action="@{/intra/licence/comptes/{compteId}/administrateurs/{adminId}/portee(compteId=${detailCompte.id},adminId=${admin.id})}"
                               method="post" class="small mt-1">
@@ -213,7 +213,7 @@
                             </label>
                             <button type="submit" class="btn btn-xs py-0 px-2 btn-outline-primary">Enregistrer</button>
                         </form>
-                    </span>
+                    </div>
                     <form th:action="@{/intra/licence/comptes/{compteId}/administrateurs/{adminId}/supprimer(compteId=${detailCompte.id},adminId=${admin.id})}"
                           method="post" class="d-inline"
                           onsubmit="return confirm('Retirer cet administrateur fédéré ?')">

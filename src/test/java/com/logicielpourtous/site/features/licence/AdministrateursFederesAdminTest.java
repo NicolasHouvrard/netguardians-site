@@ -147,6 +147,7 @@ class AdministrateursFederesAdminTest {
     void la_route_de_portee_exige_role_admin_et_csrf() throws Exception {
         CompteLicence compte = compte();
         LicenceServeur serveur = serveur(compte);
+        serveur(compte); // second serveur : "certains" reste un vrai sous-ensemble (sinon normalise en "tous")
         AdministrateurFedere ligne = administrateur(compte, "fay@exemple.fr");
         String url = "/intra/licence/comptes/{c}/administrateurs/{a}/portee";
 
@@ -176,6 +177,23 @@ class AdministrateursFederesAdminTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attributeExists("errorMessage"));
         assertThat(administrateurFedereRepository.findById(ligne.getId()).orElseThrow().getServeurIds()).isEmpty();
+    }
+
+    @Test
+    void certains_serveurs_sans_case_cochee_est_refuse_et_ne_change_rien() throws Exception {
+        CompteLicence compte = compte();
+        LicenceServeur serveur = serveur(compte);
+        AdministrateurFedere ligne = administrateur(compte, "hal@exemple.fr");
+        ligne.getServeurIds().add(serveur.getId());
+        administrateurFedereRepository.saveAndFlush(ligne);
+
+        mockMvc.perform(post("/intra/licence/comptes/{c}/administrateurs/{a}/portee", compte.getId(), ligne.getId())
+                        .with(user(principal("ADMIN"))).with(csrf())
+                        .param("portee", "certains"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attributeExists("errorMessage"));
+        assertThat(administrateurFedereRepository.findById(ligne.getId()).orElseThrow().getServeurIds())
+                .containsExactly(serveur.getId());
     }
 
     @Test
