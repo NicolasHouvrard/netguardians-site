@@ -26,6 +26,7 @@ import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import com.logicielpourtous.site.config.CompteUniqueLogoutHandler;
 import com.logicielpourtous.site.config.JwtTokenProvider;
 import com.logicielpourtous.site.features.audit.AuditLogService;
 import com.logicielpourtous.site.features.commun.Tenant;
@@ -191,6 +192,25 @@ class CustomTenantSuccessHandlerSelectionTest {
 
         assertThat(authelia.getCookie("_intra_jwt").getValue()).isEqualTo("jeton-compte-unique");
         assertThat(google.getCookie("_intra_jwt").getValue()).isEqualTo("jeton");
+    }
+
+    @Test
+    void uneConnexionHorsAuthelia_neHeritePasDuMarqueurCompteUniqueDeLaSession() throws Exception {
+        CustomUserDetails seul = new CustomUserDetails(user);
+        when(userDetailsService.loadUserByUsername("p@exemple.fr")).thenReturn(seul);
+        var principal = new org.springframework.security.oauth2.core.user.DefaultOAuth2User(
+                List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER")),
+                Map.of("sub", "p@exemple.fr"), "sub");
+        MockHttpServletRequest req = new MockHttpServletRequest();
+
+        handler.onAuthenticationSuccess(req, new MockHttpServletResponse(),
+                new org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken(
+                        principal, principal.getAuthorities(), "authelia"));
+        assertThat(req.getSession().getAttribute(CompteUniqueLogoutHandler.COMPTE_UNIQUE)).isEqualTo(Boolean.TRUE);
+
+        // Meme session, connexion suivante par le formulaire : le marqueur disparait.
+        handler.onAuthenticationSuccess(req, new MockHttpServletResponse(), auth(seul));
+        assertThat(req.getSession().getAttribute(CompteUniqueLogoutHandler.COMPTE_UNIQUE)).isNull();
     }
 
     @Test

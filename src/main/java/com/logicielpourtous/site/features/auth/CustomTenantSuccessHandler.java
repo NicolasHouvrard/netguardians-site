@@ -72,6 +72,9 @@ public class CustomTenantSuccessHandler implements AuthenticationSuccessHandler 
         if (authentication instanceof OAuth2AuthenticationToken jeton
                 && "authelia".equals(jeton.getAuthorizedClientRegistrationId())) {
             request.getSession().setAttribute(CompteUniqueLogoutHandler.COMPTE_UNIQUE, Boolean.TRUE);
+        } else if (request.getSession(false) != null) {
+            // Une connexion qui ne passe pas par Authelia ne herite pas du marqueur d'une connexion precedente.
+            request.getSession(false).removeAttribute(CompteUniqueLogoutHandler.COMPTE_UNIQUE);
         }
 
         String username = authentication.getName();
