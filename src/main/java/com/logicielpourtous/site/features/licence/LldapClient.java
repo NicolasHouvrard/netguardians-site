@@ -1,0 +1,150 @@
+package com.logicielpourtous.site.features.licence;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Conditional;
+import org.springframework.stereotype.Component;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.logicielpourtous.site.features.commun.AnnuaireIdentites;
+import com.logicielpourtous.site.features.commun.AnnuaireIndisponibleException;
+
+/**
+ * Client GraphQL de lldap, present sur le Maitre seulement et si {@code app.lldap.url} est renseignee. Un jeton est
+ * obtenu a chaque operation avec les identifiants de service ({@code POST /auth/simple/login}), une seule tentative,
+ * delais bornes. Les identifiants ne sont jamais journalises ni inclus dans un message d'erreur.
+ */
+@Component
+@Conditional(SurMaitre.class)
+@ConditionalOnExpression("!'${app.lldap.url:}'.trim().isEmpty()")
+@EnableConfigurationProperties(LldapProperties.class)
+class LldapClient implements AnnuaireIdentites {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private final String base;
+    private final String utilisateur;
+    private final String motDePasse;
+    private final Duration delaiLecture;
+    private final HttpClient http;
+
+    LldapClient(LldapProperties p) {
+        String url = p.getUrl().trim();
+        this.base = url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+        this.utilisateur = p.getServiceUser();
+        this.motDePasse = p.getServicePassword();
+        this.delaiLecture = Duration.ofMillis(p.getDelaiLectureMs());
+        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(p.getDelaiConnexionMs())).build();
+    }
+
+    @Override
+    public Optional<IdentiteAnnuaire> chercher(String email) throws AnnuaireIndisponibleException {
+        String mail = normaliser(email);
+        JsonNode data = graphql(jeton(),
+                "query($v:String!){users(filters:{eq:{field:\"mail\",value:$v}}){id email}}", Map.of("v", mail));
+        JsonNode users = data.path("users");
+        if (!users.isArray()) {
+            throw new AnnuaireIndisponibleException("Reponse lldap inattendue");
+        }
+        for (JsonNode u : users) {
+            if (mail.equalsIgnoreCase(u.path("email").asText(""))) {
+                return Optional.of(new IdentiteAnnuaire(u.path("id").asText(), u.path("email").asText(), true));
+            }
+        }
+        return Optional.empty();
+    }
+
+    @Override
+    public IdentiteAnnuaire creer(String email, String nom) throws AnnuaireIndisponibleException {
+        String mail = normaliser(email);
+        Map<String, Object> user = Map.of("id", mail, "email", mail, "displayName",
+                nom == null || nom.isBlank() ? mail : nom.trim());
+        JsonNode data = graphql(jeton(),
+                "mutation($u:CreateUserInput!){createUser(user:$u){id email}}", Map.of("u", user));
+        JsonNode cree = data.path("createUser");
+        if (cree.path("id").asText("").isEmpty()) {
+            throw new AnnuaireIndisponibleException("Reponse lldap inattendue");
+        }
+        return new IdentiteAnnuaire(cree.path("id").asText(), cree.path("email").asText(mail), true);
+    }
+
+    @Override
+    public void envoyerInvitation(String email) throws AnnuaireIndisponibleException {
+        String uid = chercher(email).orElseThrow(() -> new AnnuaireIndisponibleException("Identite inconnue de l'annuaire"))
+                .uid();
+        HttpRequest requete = HttpRequest.newBuilder(URI.create(base + "/auth/reset/step1/"
+                + URLEncoder.encode(uid, StandardCharsets.UTF_8).replace("+", "%20"))).timeout(delaiLecture).GET().build();
+        HttpResponse<String> reponse = envoyer(requete);
+        if (reponse.statusCode() / 100 != 2) {
+            throw new AnnuaireIndisponibleException("lldap a refuse la reinitialisation (HTTP " + reponse.statusCode() + ")");
+        }
+    }
+
+    private String jeton() throws AnnuaireIndisponibleException {
+        try {
+            String corps = JSON.writeValueAsString(Map.of("username", utilisateur, "password", motDePasse));
+            HttpRequest requete = HttpRequest.newBuilder(URI.create(base + "/auth/simple/login")).timeout(delaiLecture)
+                    .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(corps)).build();
+            HttpResponse<String> reponse = envoyer(requete);
+            if (reponse.statusCode() / 100 != 2) {
+                throw new AnnuaireIndisponibleException("Authentification de service lldap refusee (HTTP " + reponse.statusCode() + ")");
+            }
+            String jeton = JSON.readTree(reponse.body()).path("token").asText("");
+            if (jeton.isEmpty()) {
+                throw new AnnuaireIndisponibleException("Reponse lldap inattendue");
+            }
+            return jeton;
+        } catch (IOException e) {
+            throw new AnnuaireIndisponibleException("Reponse lldap illisible", e);
+        }
+    }
+
+    private JsonNode graphql(String jeton, String requeteGraphql, Map<String, Object> variables)
+            throws AnnuaireIndisponibleException {
+        try {
+            String corps = JSON.writeValueAsString(Map.of("query", requeteGraphql, "variables", variables));
+            HttpRequest requete = HttpRequest.newBuilder(URI.create(base + "/api/graphql")).timeout(delaiLecture)
+                    .header("Content-Type", "application/json").header("Authorization", "Bearer " + jeton)
+                    .POST(HttpRequest.BodyPublishers.ofString(corps)).build();
+            HttpResponse<String> reponse = envoyer(requete);
+            if (reponse.statusCode() / 100 != 2) {
+                throw new AnnuaireIndisponibleException("lldap a repondu HTTP " + reponse.statusCode());
+            }
+            JsonNode racine = JSON.readTree(reponse.body());
+            if (racine == null || racine.hasNonNull("errors") || !racine.path("data").isObject()) {
+                throw new AnnuaireIndisponibleException("lldap a renvoye une erreur GraphQL ou un corps invalide");
+            }
+            return racine.path("data");
+        } catch (IOException e) {
+            throw new AnnuaireIndisponibleException("Reponse lldap illisible", e);
+        }
+    }
+
+    private HttpResponse<String> envoyer(HttpRequest requete) throws AnnuaireIndisponibleException {
+        try {
+            return http.send(requete, HttpResponse.BodyHandlers.ofString());
+        } catch (IOException e) {
+            throw new AnnuaireIndisponibleException("lldap injoignable ou delai depasse", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AnnuaireIndisponibleException("Appel lldap interrompu", e);
+        }
+    }
+
+    private static String normaliser(String email) {
+        return email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
+    }
+}

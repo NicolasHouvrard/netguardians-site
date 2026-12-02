@@ -236,3 +236,8 @@ app.clients.partenaire-defaut-societe-id=${CLIENTS_PARTENAIRE_DEFAUT_SOCIETE_ID:
 # domaine parent du portail ; sinon ignoree. Authelia doit avoir un cookie de session elargi a ce domaine.
 # app.auth.authelia.retour-deconnexion=${APP_AUTH_AUTHELIA_RETOUR_DECONNEXION:}
 # Vide = deduite de l'adresse publique du serveur reglee dans /admin/sso-config (<adresse publique>/login?logout).
+
+# Annuaire lldap (Maitre uniquement ; vide = client absent). Identifiants de service : environnement uniquement, jamais ici.
+# app.lldap.url=${LLDAP_URL:}
+# app.lldap.service-user=${LLDAP_SERVICE_USER:}
+# app.lldap.service-password=${LLDAP_SERVICE_PASSWORD:}

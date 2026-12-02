@@ -358,3 +358,15 @@ Commencer avec UN utilisateur et UN serveur (le Maître), avant d'étendre.
    Un utilisateur dont la société est hébergée ailleurs, qui se connecte via le VPS, doit être renvoyé vers le bon serveur sans retaper son
    mot de passe.
 8. Tester le compte administrateur local de secours (point 5) avant de passer les administrateurs au LDAP.
+
+## Annuaire lldap : creation et invitation des identites (Maitre)
+
+Le Maitre cree les identites dans lldap via son API GraphQL (client `LldapClient`, actif seulement si `app.lldap.url` est renseignee et si le serveur est le Maitre). Variables d'environnement : `LLDAP_URL`, `LLDAP_SERVICE_USER`, `LLDAP_SERVICE_PASSWORD` (jamais dans le depot ; compte de service lldap autorise a creer des utilisateurs).
+
+Operations utilisees (d'apres le schema GraphQL officiel de lldap, a confirmer sur une instance reelle) :
+
+- Jeton : `POST /auth/simple/login` avec `{"username","password"}`, reponse `{"token", "refreshToken"}` ; jeton envoye en `Authorization: Bearer`.
+- Recherche par e-mail : `users(filters:{eq:{field:"mail", value:$v}}){id email}` sur `POST /api/graphql`. Le nom de champ `mail` est le point le moins certain ; la comparaison finale est faite cote Maitre sans tenir compte de la casse.
+- Creation : `createUser(user:{id, email, displayName})` (`CreateUserInput`), sans mot de passe. L'identifiant (`id`) choisi est l'e-mail en minuscules (a confirmer : lldap doit accepter ce format).
+- Invitation : `GET /auth/reset/step1/{uid}` (non documente officiellement, repere dans des discussions lldap) ; lldap envoie alors lui-meme l'e-mail de reinitialisation. Il faut activer cote lldap `smtp_options.enable_password_reset=true` (variable `LLDAP_SMTP_OPTIONS__ENABLE_PASSWORD_RESET`) avec le serveur SMTP (`SERVER`, `PORT`, `FROM`, `ENCRYPTION`). Si l'utilisateur n'existe pas, lldap n'envoie rien et ne le signale pas.
+- lldap n'a pas de notion de compte desactive : `actif` vaut toujours `true`.

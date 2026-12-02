@@ -1,0 +1,22 @@
+package com.logicielpourtous.site.features.commun;
+
+import java.util.Optional;
+
+/**
+ * Annuaire des identites du compte unique (lldap), tenu par le Maitre. Toute operation peut lever
+ * {@link AnnuaireIndisponibleException} : l'appelant decide quoi faire (jamais de repli silencieux).
+ */
+public interface AnnuaireIdentites {
+
+    /** Identite portant cet e-mail (casse indifferente), vide si inconnue. */
+    Optional<IdentiteAnnuaire> chercher(String email) throws AnnuaireIndisponibleException;
+
+    /** Cree l'identite SANS mot de passe : la personne le choisit via l'invitation. */
+    IdentiteAnnuaire creer(String email, String nom) throws AnnuaireIndisponibleException;
+
+    /** Declenche l'e-mail de reinitialisation de mot de passe de l'annuaire pour cette adresse. */
+    void envoyerInvitation(String email) throws AnnuaireIndisponibleException;
+
+    record IdentiteAnnuaire(String uid, String email, boolean actif) {
+    }
+}
