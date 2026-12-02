@@ -1,0 +1,17 @@
+package com.logicielpourtous.site.features.licence;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface RattachementCompteRepository extends JpaRepository<RattachementCompte, Long> {
+
+    Optional<RattachementCompte> findByIdentiteIdAndLicenceServeurIdAndSocieteIdServeur(
+            Long identiteId, Long licenceServeurId, Long societeIdServeur);
+
+    Optional<RattachementCompte> findByJetonHash(String jetonHash);
+
+    List<RattachementCompte> findByEtatAndExpireABefore(RattachementCompte.Etat etat, Instant limite);
+}
