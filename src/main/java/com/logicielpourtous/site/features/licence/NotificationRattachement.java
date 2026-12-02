@@ -51,15 +51,28 @@ public class NotificationRattachement implements NotificationsCreation {
         String base = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         String lien = base + "/compte/acceptation/" + URLEncoder.encode(jetonClair, StandardCharsets.UTF_8);
 
-        Map<String, String> variables = new HashMap<>();
-        variables.put("fullName", echapper(vide(identite.getNom()) ? NOM_NEUTRE : identite.getNom().strip()));
-        variables.put("societe", echapper(vide(nomSociete) ? SOCIETE_NEUTRE : nomSociete.strip()));
-        variables.put("acceptUrl", lien);
-        variables.put("expiresIn", dureeValidite(r.getExpireA()));
+        // Valeurs brutes (sujet = texte brut) ; « {{ » neutralise pour qu'une valeur ne soit jamais re-substituee.
+        Map<String, String> brut = new HashMap<>();
+        brut.put("fullName", neutraliser(vide(identite.getNom()) ? NOM_NEUTRE : identite.getNom().strip()));
+        brut.put("societe", neutraliser(vide(nomSociete) ? SOCIETE_NEUTRE : nomSociete.strip()));
+        brut.put("acceptUrl", lien);
+        brut.put("expiresIn", dureeValidite(r.getExpireA()));
 
-        if (!envoi.envoyer(identite.getEmail(), gabarits.render(MailTemplateType.DEMANDE_RATTACHEMENT, variables))) {
+        // Corps HTML : memes valeurs, echappees.
+        Map<String, String> html = new HashMap<>();
+        brut.forEach((cle, valeur) -> html.put(cle, echapper(valeur)));
+
+        MailTemplateService.RenderedMail sujet = gabarits.render(MailTemplateType.DEMANDE_RATTACHEMENT, brut);
+        MailTemplateService.RenderedMail corps = gabarits.render(MailTemplateType.DEMANDE_RATTACHEMENT, html);
+        MailTemplateService.RenderedMail mail = new MailTemplateService.RenderedMail(sujet.subject(), corps.html());
+
+        if (!envoi.envoyer(identite.getEmail(), mail)) {
             throw new IllegalStateException("Demande d'acceptation non envoyée");
         }
+    }
+
+    private static String neutraliser(String s) {
+        return s.replace("{{", "{ {");
     }
 
     /** Echappe seulement les caracteres HTML sensibles (les accents restent tels quels, le mail est en UTF-8). */

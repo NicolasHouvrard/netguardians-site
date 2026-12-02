@@ -108,7 +108,23 @@ class NotificationRattachementTest {
         assertThat(html.getValue()).contains("https://maitre.exemple.fr/compte/acceptation/" + JETON);
         assertThat(html.getValue()).contains("Dupont &amp; Fils").contains("Marie Curie").contains("3 jours");
         assertThat(html.getValue()).doesNotContain("{{");
-        assertThat(sujet.getValue()).contains("Dupont & Fils".replace("&", "&amp;")).doesNotContain("{{");
+        assertThat(sujet.getValue()).isEqualTo("🔗 Demande de rattachement à Dupont & Fils");
+    }
+
+    @Test
+    void un_nom_de_societe_contenant_un_marqueur_n_est_pas_re_substitue() {
+        compteGoogleActif();
+
+        notification.demanderAcceptation(rattachement, JETON, "X {{acceptUrl}} {{expiresIn}}");
+
+        ArgumentCaptor<String> sujet = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
+        verify(google).sendHtmlEmail(any(MailAccount.class), eq(ADRESSE), sujet.capture(), html.capture());
+        String lien = "https://maitre.exemple.fr/compte/acceptation/" + JETON;
+        // Le lien n'apparait que dans les deux emplacements du gabarit (bouton et lien de secours).
+        assertThat(html.getValue().split(java.util.regex.Pattern.quote(lien), -1)).hasSize(3);
+        assertThat(html.getValue()).contains("{ {acceptUrl}}").contains("{ {expiresIn}}");
+        assertThat(sujet.getValue()).doesNotContain(JETON).contains("{ {acceptUrl}}");
     }
 
     @Test
