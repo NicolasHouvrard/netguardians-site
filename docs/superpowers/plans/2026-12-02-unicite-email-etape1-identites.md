@@ -124,6 +124,7 @@
 **Interfaces:**
 - Produces: `GET /compte/acceptation/{jeton}` (affiche société et boutons) ; `POST /compte/acceptation/{jeton}/accepter` et `/refuser` ; l'adresse de l'utilisateur connecté par Authelia (compte local du Maître assuré par la tâche 3) DOIT égaler celle de l'identité du rattachement ; l'acceptation passe le rattachement à `EN_ATTENTE_ACTIVATION` ; refus → `REFUSE` ; expiration à 7 jours → `EXPIRE` (tâche toutes les heures, Maître seulement).
 
+- Ajout (arbitrage de la relecture de la tâche 3) : créer un filtre `ComptesSansDroitFiltre` (chaîne de sécurité web du Maître) qui, pour un utilisateur authentifié dont les rôles effectifs sont VIDES et dont le compte est `ssoSeulement`, ne laisse passer QUE `/compte/acceptation/**`, la déconnexion et les ressources statiques ; toute autre route répond 403 (API) ou redirige vers la page d'acceptation. Tests : `un_compte_sans_droit_ne_peut_atteindre_ni_p_ni_api_plugins_ni_api_navigation_ni_accueil` et `le_filtre_ne_touche_pas_un_compte_avec_un_role`.
 - [ ] **Step 1 : tests** : `un_tiers_connecte_ne_peut_ni_voir_ni_accepter` ; `la_personne_concernee_accepte` ; `la_personne_concernee_refuse` ; `un_jeton_rejoue_ou_expire_ne_fait_rien` ; `un_jeton_inconnu_donne_la_meme_reponse_qu_un_jeton_expire` ; `les_post_exigent_csrf` ; `le_planificateur_expire_les_demandes_de_plus_de_7_jours` ; `le_planificateur_n_est_pas_cree_hors_du_Maitre`.
 - [ ] **Step 2 : run** — Expected : FAIL.
 - [ ] **Step 3 : implémenter**.
