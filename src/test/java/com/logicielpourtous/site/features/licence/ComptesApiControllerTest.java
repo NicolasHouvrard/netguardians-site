@@ -49,6 +49,7 @@ class ComptesApiControllerTest {
     @Autowired private IdentiteCompteRepository identiteCompteRepository;
     @Autowired private RattachementCompteRepository rattachementCompteRepository;
     @MockitoBean private CreationCompteService service;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean private LicenceServeurRepository serveursEspion;
 
     private final ObjectMapper json = new ObjectMapper();
 
@@ -200,6 +201,81 @@ class ComptesApiControllerTest {
                 .andReturn().getResponse().getContentAsString();
 
         assertThat(seconde).isEqualTo(premiere).doesNotContain("secret").doesNotContain("Exception");
+    }
+
+    @Test
+    void limite_d_adresses_du_serveur_renvoie_429_avec_retry_after_et_corps_generique() throws Exception {
+        LicenceServeur serveur = serveur(LicenceServeur.LicenceServeurStatut.ACTIF);
+        org.mockito.Mockito.doThrow(new CreationCompteLimiteAtteinteException())
+                .when(service).demanderCreation(any(), any());
+
+        String corps = mockMvc.perform(poster(serveur.getId(), CORPS_VALIDE))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists("Retry-After"))
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(corps).doesNotContain("exemple.test").doesNotContain("alice").doesNotContain("Exception");
+        assertThat(json.readTree(corps).size()).isEqualTo(1);
+    }
+
+    @Test
+    void erreur_base_en_verifiant_l_appelant_renvoie_503_pas_403() throws Exception {
+        LicenceServeur serveur = serveur(LicenceServeur.LicenceServeurStatut.ACTIF);
+        org.mockito.Mockito.doThrow(new org.springframework.dao.DataAccessResourceFailureException("secret-detail-sql"))
+                .when(serveursEspion).findById(serveur.getId());
+
+        String post = mockMvc.perform(poster(serveur.getId(), CORPS_VALIDE))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().exists("Retry-After"))
+                .andReturn().getResponse().getContentAsString();
+        mockMvc.perform(get("/api/licence/comptes/1").with(authentication(principal(serveur.getId()))))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().exists("Retry-After"));
+        assertThat(post).doesNotContain("secret");
+        verify(service, never()).demanderCreation(any(), any());
+    }
+
+    @Test
+    void type_de_contenu_non_json_renvoie_415_generique() throws Exception {
+        LicenceServeur serveur = serveur(LicenceServeur.LicenceServeurStatut.ACTIF);
+        for (MediaType type : List.of(MediaType.TEXT_PLAIN, MediaType.APPLICATION_FORM_URLENCODED)) {
+            String corps = mockMvc.perform(post("/api/licence/comptes").with(authentication(principal(serveur.getId())))
+                            .contentType(type).content(CORPS_VALIDE))
+                    .andExpect(status().isUnsupportedMediaType())
+                    .andExpect(header().string("Cache-Control", containsString("no-store")))
+                    .andReturn().getResponse().getContentAsString();
+            assertThat(corps).doesNotContain("exemple.test").doesNotContain("Exception");
+        }
+        verify(service, never()).demanderCreation(any(), any());
+    }
+
+    @Test
+    void identifiant_non_numerique_ou_trop_grand_renvoie_le_meme_404_generique() throws Exception {
+        LicenceServeur serveur = serveur(LicenceServeur.LicenceServeurStatut.ACTIF);
+        String inconnu = mockMvc.perform(get("/api/licence/comptes/" + Long.MAX_VALUE)
+                        .with(authentication(principal(serveur.getId()))))
+                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+        for (String id : List.of("abc", "99999999999999999999999", "-1", "1.5")) {
+            mockMvc.perform(get("/api/licence/comptes/" + id).with(authentication(principal(serveur.getId()))))
+                    .andExpect(status().isNotFound())
+                    .andExpect(header().string("Cache-Control", containsString("no-store")))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(inconnu));
+        }
+    }
+
+    @Test
+    void le_controleur_pose_lui_meme_no_store_sur_ses_refus() throws Exception {
+        // Appel direct, hors chaine de securite : seul le controleur peut poser l'en-tete.
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        ComptesApiController direct = new ComptesApiController(service,
+                org.mockito.Mockito.mock(LicenceServeurRepository.class),
+                org.mockito.Mockito.mock(RattachementCompteRepository.class));
+        var refus = direct.creer(new org.springframework.mock.web.MockHttpServletRequest());
+        assertThat(refus.getStatusCode().value()).isEqualTo(403);
+        assertThat(refus.getHeaders().getCacheControl()).contains("no-store");
+        var refusGet = direct.statut("1");
+        assertThat(refusGet.getStatusCode().value()).isEqualTo(403);
+        assertThat(refusGet.getHeaders().getCacheControl()).contains("no-store");
     }
 
     // ── utilitaires ──────────────────────────────────────────────────────────

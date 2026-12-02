@@ -627,8 +627,9 @@ class CreationCompteServiceTest {
                 .isEqualTo(Statut.INVITATION_ENVOYEE);
         assertThat(limite.demanderCreation(serveur, demande(b, 7L, "ROLE_USER")).statut())
                 .isEqualTo(Statut.INVITATION_ENVOYEE);
-        assertThat(limite.demanderCreation(serveur, demande(c, 7L, "ROLE_USER")))
-                .isEqualTo(new ResultatCreation(Statut.REFUSEE, null));
+        // Limite de volume du serveur appelant : signal distinct (a rejouer plus tard), pas un REFUSEE.
+        assertThatThrownBy(() -> limite.demanderCreation(serveur, demande(c, 7L, "ROLE_USER")))
+                .isInstanceOf(CreationCompteLimiteAtteinteException.class);
         assertThat(identites.findByEmail(c)).isEmpty();
         // Une adresse deja comptee reste permise ; un autre serveur a sa propre limite.
         assertThat(limite.demanderCreation(serveur, demande(a.toUpperCase(Locale.ROOT), 7L, "ROLE_USER")).statut())

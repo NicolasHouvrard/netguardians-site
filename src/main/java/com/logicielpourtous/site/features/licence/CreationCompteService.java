@@ -39,8 +39,7 @@ import com.logicielpourtous.site.features.commun.SurMaitre;
  * Sur le Maitre : traite la demande de creation d'un compte envoyee par un serveur enrole.
  * <ul>
  *   <li>Refus (toujours la meme reponse, sans raison) : serveur inconnu ou revoque, adresse invalide, societe absente,
- *       role hors du {@link PlafondRoles} du type de ce serveur, trop d'adresses differentes demandees par ce serveur
- *       dans l'heure, adresse d'un administrateur federe, adresse d'un compte local du Maitre qui n'est pas celui d'une
+ *       role hors du {@link PlafondRoles} du type de ce serveur, adresse d'un administrateur federe, adresse d'un compte local du Maitre qui n'est pas celui d'une
  *       identite (comptes de secours compris), identite bloquee, rattachement suspendu, demande en attente rejouee
  *       avec un autre role, limites de demandes d'acceptation atteintes (voir {@link Limites}), refus de la personne
  *       envers ce serveur depuis moins de {@link Limites#refusRespecte()}. Un refus n'ecrit rien.</li>
@@ -53,6 +52,9 @@ import com.logicielpourtous.site.features.commun.SurMaitre;
  *   <li>Demande rejouee : meme rattachement, et aucun nouvel envoi avant {@link Limites#delaiRenvoi()} depuis le
  *       dernier envoi ; une relance de demande d'acceptation remplace le jeton.</li>
  * </ul>
+ * Trop d'adresses differentes demandees par un serveur dans l'heure n'est PAS un refus : {@link
+ * CreationCompteLimiteAtteinteException}, a rejouer plus tard.
+ * <p>
  * Une seule demande a la fois par adresse normalisee sur cette instance (verrous repartis par adresse), envois compris.
  * Entre instances, les contraintes uniques de la base tranchent : la demande perdante est reprise une fois (elle
  * retrouve alors l'identite et le rattachement gagnants). Annuaire, envoi ou base indisponibles :
@@ -148,6 +150,7 @@ public class CreationCompteService {
      * L'appelant ne doit pas l'envelopper dans sa propre transaction : chaque etape valide la sienne.
      *
      * @throws CreationCompteIndisponibleException annuaire, envoi ou base indisponible : demande a rejouer
+     * @throws CreationCompteLimiteAtteinteException le serveur a depasse sa limite horaire d'adresses distinctes
      */
     public ResultatCreation demanderCreation(Long licenceServeurId, DemandeCreation demande) {
         Optional<Demande> valide = valider(licenceServeurId, demande);
@@ -156,7 +159,8 @@ public class CreationCompteService {
         }
         Demande d = valide.get();
         if (!adresseAdmise(d.serveur().getId(), d.email())) {
-            return ResultatCreation.refusee();
+            // Volume de l'appelant, pas une propriete de l'adresse : signal distinct, la demande peut etre rejouee.
+            throw new CreationCompteLimiteAtteinteException();
         }
         AnnuaireIdentites annuaireDisponible = annuaire.get();
         NotificationsCreation notificationsDisponibles = notifications.get();

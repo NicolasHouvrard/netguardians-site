@@ -50,6 +50,8 @@ public class ComptesApiController {
     static final int NOM_MAX = 200;
     static final int ROLE_MAX = 50;
     private static final String RETRY_APRES_SECONDES = "30";
+    /** La limite d'adresses est horaire : inutile de rejouer avant quelques minutes. */
+    private static final String RETRY_APRES_LIMITE_SECONDES = "600";
     private static final Set<String> CHAMPS = Set.of("email", "nom", "societeId", "role");
 
     /** Lecture stricte : doublons de cle et suite apres le premier objet refuses. */
@@ -70,9 +72,13 @@ public class ComptesApiController {
 
     @PostMapping
     public ResponseEntity<Map<String, Object>> creer(HttpServletRequest requete) {
-        Long serveurId = serveurActif();
-        if (serveurId == null) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        Appelant appelant = appelant();
+        if (appelant.echec() != null) {
+            return appelant.echec();
+        }
+        Long serveurId = appelant.serveurId();
+        if (!jsonDeclare(requete)) {
+            return reponse(HttpStatus.UNSUPPORTED_MEDIA_TYPE, Map.of("erreur", "type non supporte"));
         }
         DemandeCreation demande = lire(requete);
         if (demande == null) {
@@ -86,6 +92,14 @@ public class ComptesApiController {
             return reponse(HttpStatus.OK, resultat.rattachementId() == null
                     ? Map.of("statut", resultat.statut().name())
                     : Map.of("statut", resultat.statut().name(), "rattachementId", resultat.rattachementId()));
+        } catch (CreationCompteLimiteAtteinteException e) {
+            // Volume du serveur appelant : a rejouer plus tard, sans aucun renseignement sur l'adresse.
+            log.warn("Creation de compte : limite horaire atteinte pour le serveur {}", serveurId);
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header(HttpHeaders.RETRY_AFTER, RETRY_APRES_LIMITE_SECONDES)
+                    .cacheControl(CacheControl.noStore())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("erreur", "limite atteinte"));
         } catch (RuntimeException e) {
             // Annuaire, envoi, base ou imprevu : jamais de detail vers le serveur appelant.
             log.warn("Creation de compte indisponible ({})", e.getClass().getSimpleName());
@@ -93,42 +107,73 @@ public class ComptesApiController {
         }
     }
 
+    /** L'identifiant est lu en texte : non numerique ou hors limites = le meme 404 qu'un identifiant inconnu. */
     @GetMapping("/{rattachementId}")
-    public ResponseEntity<Map<String, Object>> statut(@PathVariable Long rattachementId) {
-        Long serveurId = serveurActif();
-        if (serveurId == null) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    public ResponseEntity<Map<String, Object>> statut(@PathVariable String rattachementId) {
+        Appelant appelant = appelant();
+        if (appelant.echec() != null) {
+            return appelant.echec();
+        }
+        Long serveurId = appelant.serveurId();
+        Long id = identifiant(rattachementId);
+        if (id == null) {
+            return introuvable();
         }
         try {
-            return rattachements.findById(rattachementId)
+            return rattachements.findById(id)
                     .filter(r -> serveurId.equals(r.getLicenceServeurId()))
                     .map(r -> reponse(HttpStatus.OK, Map.<String, Object>of("statut", r.getEtat().name())))
-                    .orElseGet(() -> reponse(HttpStatus.NOT_FOUND, Map.of("erreur", "introuvable")));
+                    .orElseGet(ComptesApiController::introuvable);
         } catch (RuntimeException e) {
             log.warn("Lecture de rattachement indisponible ({})", e.getClass().getSimpleName());
             return indisponible();
         }
     }
 
-    /** Id du serveur appelant (principal) s'il est un serveur actif, sinon {@code null}. */
-    private Long serveurActif() {
+    /** Serveur appelant verifie, ou la reponse d'echec toute prete (403 : pas un serveur actif ; 503 : non verifiable). */
+    private record Appelant(Long serveurId, ResponseEntity<Map<String, Object>> echec) {
+    }
+
+    private Appelant appelant() {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
         Object principal = authentication == null ? null : authentication.getPrincipal();
         if (!(principal instanceof Long serveurId)) {
             log.warn("Appel licence refuse : principal inattendu");
-            return null;
+            return new Appelant(null, interdit());
         }
         try {
             LicenceServeur serveur = serveurs.findById(serveurId).orElse(null);
             if (serveur == null || serveur.getStatut() != LicenceServeur.LicenceServeurStatut.ACTIF) {
                 log.warn("Appel licence refuse : appelant {} n'est pas un serveur actif", serveurId);
-                return null;
+                return new Appelant(null, interdit());
             }
         } catch (RuntimeException e) {
+            // Pas « revoque » : le client doit reessayer, pas renoncer.
             log.warn("Appelant licence non verifiable ({})", e.getClass().getSimpleName());
+            return new Appelant(null, indisponible());
+        }
+        return new Appelant(serveurId, null);
+    }
+
+    /** Vrai si le Content-Type declare est compatible avec {@code application/json} (parametres comme charset admis). */
+    private static boolean jsonDeclare(HttpServletRequest requete) {
+        String type = requete.getContentType();
+        if (type == null) {
+            return false;
+        }
+        try {
+            return MediaType.APPLICATION_JSON.includes(MediaType.parseMediaType(type));
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Entier positif en chiffres seulement, sinon {@code null}. */
+    private static Long identifiant(String brut) {
+        if (brut == null || brut.isEmpty() || brut.length() > 18 || !brut.chars().allMatch(c -> c >= '0' && c <= '9')) {
             return null;
         }
-        return serveurId;
+        return Long.valueOf(brut);
     }
 
     /** Corps JSON strict et borne ; {@code null} pour tout ecart (inconnu, type, taille, doublon, suite). */
@@ -175,6 +220,14 @@ public class ComptesApiController {
             return null;
         }
         return n.textValue();
+    }
+
+    private static ResponseEntity<Map<String, Object>> interdit() {
+        return reponse(HttpStatus.FORBIDDEN, Map.of("erreur", "interdit"));
+    }
+
+    private static ResponseEntity<Map<String, Object>> introuvable() {
+        return reponse(HttpStatus.NOT_FOUND, Map.of("erreur", "introuvable"));
     }
 
     private static ResponseEntity<Map<String, Object>> indisponible() {
