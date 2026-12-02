@@ -67,6 +67,14 @@ public class CustomUserDetails implements UserDetails, java.io.Serializable {
         return a != null ? a.getRoles() : user.getRoles();
     }
 
+    /**
+     * Vrai si le compte n'a aucun role effectif (ni sur sa fiche, ni sur l'appartenance active). Faux pour une personne
+     * en attente de choix de societe, dont les droits dependent du choix.
+     */
+    public boolean aucunRoleEffectif() {
+        return !selectionRequise() && rolesEffectifs().isEmpty();
+    }
+
     public Long   getUserId()     { return user.getId(); }
 
     /** Compte ouvert seulement par la connexion unique (administrateur federe), lu a la connexion. */

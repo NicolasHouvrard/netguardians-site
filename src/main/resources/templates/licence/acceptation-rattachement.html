@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{socle/layout}">
+<body>
+<div class="socle-panneau" layout:fragment="panneau">
+    <div th:replace="~{socle/fragments/control-panel :: control-panel(${titre}, null, null, null)}"></div>
+</div>
+<div class="socle-zone" layout:fragment="contenu">
+
+    <section class="mb-4" th:if="${mode == 'demande'}">
+        <p>Une société souhaite vous donner accès à son espace avec votre adresse e-mail.</p>
+        <dl class="row">
+            <dt class="col-sm-3">Serveur de la société</dt>
+            <dd class="col-sm-9" th:text="${societe != null ? societe : 'Non précisé'}">serveur</dd>
+            <dt class="col-sm-3">Rôle proposé</dt>
+            <dd class="col-sm-9" th:text="${role}">rôle</dd>
+            <dt class="col-sm-3">Valable jusqu'au</dt>
+            <dd class="col-sm-9" th:text="${expireLe}">date</dd>
+        </dl>
+        <p class="text-muted small">Si vous ne connaissez pas cette société, refusez la demande : aucun accès ne sera créé.</p>
+        <div class="d-flex gap-2">
+            <form method="post" th:action="@{/compte/acceptation/{j}/accepter(j=${jeton})}">
+                <button type="submit" class="btn btn-primary">Accepter</button>
+            </form>
+            <form method="post" th:action="@{/compte/acceptation/{j}/refuser(j=${jeton})}">
+                <button type="submit" class="btn btn-outline-danger">Refuser</button>
+            </form>
+        </div>
+    </section>
+
+    <section class="mb-4" th:if="${mode == 'introuvable'}">
+        <p>Cette demande est introuvable ou n'est plus disponible.</p>
+        <p class="text-muted small">Le lien a peut-être déjà servi ou expiré. Vérifiez aussi que vous êtes connecté avec
+            l'adresse e-mail qui a reçu la demande.</p>
+    </section>
+
+    <section class="mb-4" th:if="${mode == 'accueil'}">
+        <div class="alert alert-success" role="status" th:if="${message != null}" th:text="${message}">Résultat</div>
+        <p th:if="${message == null}">Pour répondre à une demande de rattachement, ouvrez le lien reçu par e-mail.</p>
+    </section>
+
+    <form method="post" th:action="@{/logout}">
+        <button type="submit" class="btn btn-link px-0">Se déconnecter</button>
+    </form>
+</div>
+</body>
+</html>

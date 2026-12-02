@@ -486,7 +486,7 @@ public class CreationCompteService {
     }
 
     /** Le Maitre ne connait pas le nom des societes des serveurs : l'hote public du serveur, sinon rien. */
-    private static String libelleSociete(LicenceServeur serveur) {
+    static String libelleSociete(LicenceServeur serveur) {
         if (serveur.getUrlPublique() == null || serveur.getUrlPublique().isBlank()) {
             return null;
         }

@@ -183,7 +183,10 @@ public class SecurityConfig {
 
     @Bean
     @Order(1)
-    public SecurityFilterChain angularApiFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain angularApiFilterChain(HttpSecurity http,
+            com.logicielpourtous.site.features.commun.ServerRoleProperties serverRole) throws Exception {
+        // Jeton d'un compte sans droit du Maitre : aucune API (meme regle que la chaine web).
+        confinerComptesSansDroit(http, serverRole);
         http
             .securityMatcher("/api/auth/**", "/api/intra/**", "/api/espace/**", "/api/plateforme/**", "/api/plugins/**", "/api/navigation/**")
             .csrf(csrf -> csrf.disable())
@@ -237,7 +240,9 @@ public class SecurityConfig {
 
     @Bean
     @Order(2)
-    public SecurityFilterChain mobileApiFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain mobileApiFilterChain(HttpSecurity http,
+            com.logicielpourtous.site.features.commun.ServerRoleProperties serverRole) throws Exception {
+        confinerComptesSansDroit(http, serverRole);
         http
             .securityMatcher("/api/v1/mobile/**")
             .csrf(csrf -> csrf.disable())
@@ -254,6 +259,20 @@ public class SecurityConfig {
                 UsernamePasswordAuthenticationFilter.class
             );
         return http.build();
+    }
+
+    /**
+     * Maitre seulement : un compte de la connexion unique sans aucun role effectif (compte d'une identite, voir
+     * {@code ComptesIdentites}) n'atteint que la page d'acceptation, la deconnexion et les ressources statiques
+     * ({@link com.logicielpourtous.site.features.auth.ComptesSansDroitFiltre}). Juste avant l'autorisation, apres toutes
+     * les authentifications (session, formulaire, remember-me, jeton).
+     */
+    private static void confinerComptesSansDroit(HttpSecurity http,
+            com.logicielpourtous.site.features.commun.ServerRoleProperties serverRole) {
+        if (serverRole.getRole() == com.logicielpourtous.site.features.commun.ServerRole.MASTER) {
+            http.addFilterBefore(new com.logicielpourtous.site.features.auth.ComptesSansDroitFiltre(),
+                    AuthorizationFilter.class);
+        }
     }
 
     /**
@@ -326,6 +345,8 @@ public class SecurityConfig {
                 chemins.matcher("/admin/plugins/**"),
                 // Ecran du compte unique : reglages, test de connexion, generation du secret client.
                 chemins.matcher("/admin/sso-config/**"),
+                // Reponse a une demande de rattachement (Maitre) : accepter ou refuser.
+                chemins.matcher("/compte/acceptation/**"),
                 // Pages de plugin : TOUTE methode modifiante exige le jeton, par prefixe (aucune liste de chemins).
                 chemins.matcher("/p/**"));
         RequestMatcher methodeModifiante = request -> !METHODES_SANS_EFFET.contains(request.getMethod());
@@ -337,7 +358,8 @@ public class SecurityConfig {
     public SecurityFilterChain filterChain(HttpSecurity http,
             org.springframework.security.oauth2.client.registration.ClientRegistrationRepository registrations,
             com.logicielpourtous.site.features.commun.ConfigurationCompteUnique compteUnique,
-            com.logicielpourtous.site.features.commun.ComptesAdministrateurs comptesAdministrateurs) throws Exception {
+            com.logicielpourtous.site.features.commun.ComptesAdministrateurs comptesAdministrateurs,
+            com.logicielpourtous.site.features.commun.ServerRoleProperties serverRole) throws Exception {
         http
             // CSRF CIBLE : exige uniquement sur les ecrans sensibles listes dans csrfCible() ; le reste de
             // l'interface web est inchange pour l'instant (extension par lots, apres audit des formulaires).
@@ -379,7 +401,10 @@ public class SecurityConfig {
             .addFilterBefore(new SelectionSocieteFilter(), AuthorizationFilter.class)
             // Administrateur federe : role et etat actif relus en base a chaque requete (session fermee sinon).
             .addFilterBefore(new com.logicielpourtous.site.features.auth.RevalidationAdministrateurFiltre(comptesAdministrateurs),
-                AuthorizationFilter.class)
+                AuthorizationFilter.class);
+        // Compte sans droit du Maitre : confine a la page d'acceptation (apres la revalidation, avant l'autorisation).
+        confinerComptesSansDroit(http, serverRole);
+        http
             .formLogin(form -> form
                 .loginPage("/login")
                 .successHandler(successHandler)
