@@ -21,6 +21,9 @@ public interface AdministrateurFedereRepository extends JpaRepository<Administra
     @Query("select a from AdministrateurFedere a where a.compteLicenceId = :compteId order by a.email")
     List<AdministrateurFedere> findByCompteId(@Param("compteId") Long compteId);
 
+    /** Adresse reservee par un administrateur federe, quel que soit son compte de licence. */
+    boolean existsByEmailIgnoreCase(String email);
+
     @Query("select count(a) > 0 from AdministrateurFedere a where a.compteLicenceId = :compteId and a.email = :email")
     boolean existsByCompteIdAndEmail(@Param("compteId") Long compteId, @Param("email") String email);
 }
