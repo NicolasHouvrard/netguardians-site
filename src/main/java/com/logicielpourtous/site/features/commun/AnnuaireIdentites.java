@@ -14,8 +14,13 @@ public interface AnnuaireIdentites {
     /** Cree l'identite SANS mot de passe : la personne le choisit via l'invitation. */
     IdentiteAnnuaire creer(String email, String nom) throws AnnuaireIndisponibleException;
 
-    /** Declenche l'e-mail de reinitialisation de mot de passe de l'annuaire pour cette adresse. */
-    void envoyerInvitation(String email) throws AnnuaireIndisponibleException;
+    /**
+     * Declenche l'e-mail de reinitialisation de mot de passe de l'annuaire pour cette adresse.
+     *
+     * @return {@code true} si la demande a ete acceptee par l'annuaire, {@code false} si aucune identite ne porte cette
+     *         adresse (ce n'est pas une indisponibilite : rien n'a ete demande a l'annuaire)
+     */
+    boolean envoyerInvitation(String email) throws AnnuaireIndisponibleException;
 
     record IdentiteAnnuaire(String uid, String email, boolean actif) {
     }

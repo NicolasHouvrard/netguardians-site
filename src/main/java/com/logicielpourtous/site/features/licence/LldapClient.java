@@ -2,6 +2,7 @@ package com.logicielpourtous.site.features.licence;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -11,6 +12,7 @@ import java.time.Duration;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -29,7 +31,8 @@ import com.logicielpourtous.site.features.commun.AnnuaireIndisponibleException;
  */
 @Component
 @Conditional(SurMaitre.class)
-@ConditionalOnExpression("!'${app.lldap.url:}'.trim().isEmpty()")
+@ConditionalOnExpression("!'${app.lldap.url:}'.trim().isEmpty() && !'${app.lldap.service-user:}'.trim().isEmpty()"
+        + " && !'${app.lldap.service-password:}'.trim().isEmpty()")
 @EnableConfigurationProperties(LldapProperties.class)
 class LldapClient implements AnnuaireIdentites {
 
@@ -42,12 +45,28 @@ class LldapClient implements AnnuaireIdentites {
     private final HttpClient http;
 
     LldapClient(LldapProperties p) {
-        String url = p.getUrl().trim();
-        this.base = url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+        this.base = validerUrl(p.getUrl());
         this.utilisateur = p.getServiceUser();
         this.motDePasse = p.getServicePassword();
         this.delaiLecture = Duration.ofMillis(p.getDelaiLectureMs());
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(p.getDelaiConnexionMs())).build();
+    }
+
+    /** Adresse absolue http(s) avec hote, sinon echec au demarrage (message sans la valeur : elle peut porter des identifiants). */
+    private static String validerUrl(String brute) {
+        String message = "app.lldap.url doit etre une adresse absolue http ou https avec un hote (adresse interne du serveur lldap)";
+        String url = brute == null ? "" : brute.trim();
+        try {
+            URI uri = new URI(url);
+            String schema = uri.getScheme();
+            if (uri.getHost() == null || schema == null
+                    || !(schema.equalsIgnoreCase("http") || schema.equalsIgnoreCase("https"))) {
+                throw new IllegalArgumentException(message);
+            }
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException(message);
+        }
+        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
     }
 
     @Override
@@ -82,23 +101,26 @@ class LldapClient implements AnnuaireIdentites {
     }
 
     @Override
-    public void envoyerInvitation(String email) throws AnnuaireIndisponibleException {
-        String uid = chercher(email).orElseThrow(() -> new AnnuaireIndisponibleException("Identite inconnue de l'annuaire"))
-                .uid();
-        HttpRequest requete = HttpRequest.newBuilder(URI.create(base + "/auth/reset/step1/"
-                + URLEncoder.encode(uid, StandardCharsets.UTF_8).replace("+", "%20"))).timeout(delaiLecture).GET().build();
-        HttpResponse<String> reponse = envoyer(requete);
+    public boolean envoyerInvitation(String email) throws AnnuaireIndisponibleException {
+        Optional<IdentiteAnnuaire> identite = chercher(email);
+        if (identite.isEmpty()) {
+            return false;
+        }
+        String uid = identite.get().uid();
+        HttpResponse<String> reponse = envoyer(() -> HttpRequest.newBuilder(URI.create(base + "/auth/reset/step1/"
+                + URLEncoder.encode(uid, StandardCharsets.UTF_8).replace("+", "%20"))).timeout(delaiLecture).GET().build());
         if (reponse.statusCode() / 100 != 2) {
             throw new AnnuaireIndisponibleException("lldap a refuse la reinitialisation (HTTP " + reponse.statusCode() + ")");
         }
+        return true;
     }
 
     private String jeton() throws AnnuaireIndisponibleException {
         try {
             String corps = JSON.writeValueAsString(Map.of("username", utilisateur, "password", motDePasse));
-            HttpRequest requete = HttpRequest.newBuilder(URI.create(base + "/auth/simple/login")).timeout(delaiLecture)
-                    .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(corps)).build();
-            HttpResponse<String> reponse = envoyer(requete);
+            HttpResponse<String> reponse = envoyer(() -> HttpRequest.newBuilder(URI.create(base + "/auth/simple/login"))
+                    .timeout(delaiLecture).header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(corps)).build());
             if (reponse.statusCode() / 100 != 2) {
                 throw new AnnuaireIndisponibleException("Authentification de service lldap refusee (HTTP " + reponse.statusCode() + ")");
             }
@@ -108,7 +130,7 @@ class LldapClient implements AnnuaireIdentites {
             }
             return jeton;
         } catch (IOException e) {
-            throw new AnnuaireIndisponibleException("Reponse lldap illisible", e);
+            throw new AnnuaireIndisponibleException("Reponse lldap illisible");
         }
     }
 
@@ -116,10 +138,9 @@ class LldapClient implements AnnuaireIdentites {
             throws AnnuaireIndisponibleException {
         try {
             String corps = JSON.writeValueAsString(Map.of("query", requeteGraphql, "variables", variables));
-            HttpRequest requete = HttpRequest.newBuilder(URI.create(base + "/api/graphql")).timeout(delaiLecture)
-                    .header("Content-Type", "application/json").header("Authorization", "Bearer " + jeton)
-                    .POST(HttpRequest.BodyPublishers.ofString(corps)).build();
-            HttpResponse<String> reponse = envoyer(requete);
+            HttpResponse<String> reponse = envoyer(() -> HttpRequest.newBuilder(URI.create(base + "/api/graphql"))
+                    .timeout(delaiLecture).header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer " + jeton).POST(HttpRequest.BodyPublishers.ofString(corps)).build());
             if (reponse.statusCode() / 100 != 2) {
                 throw new AnnuaireIndisponibleException("lldap a repondu HTTP " + reponse.statusCode());
             }
@@ -129,13 +150,17 @@ class LldapClient implements AnnuaireIdentites {
             }
             return racine.path("data");
         } catch (IOException e) {
-            throw new AnnuaireIndisponibleException("Reponse lldap illisible", e);
+            // Cause volontairement non chainee : l'extrait de corps de Jackson peut contenir des e-mails ou un jeton.
+            throw new AnnuaireIndisponibleException("Reponse lldap illisible");
         }
     }
 
-    private HttpResponse<String> envoyer(HttpRequest requete) throws AnnuaireIndisponibleException {
+    private HttpResponse<String> envoyer(Supplier<HttpRequest> construction) throws AnnuaireIndisponibleException {
         try {
-            return http.send(requete, HttpResponse.BodyHandlers.ofString());
+            return http.send(construction.get(), HttpResponse.BodyHandlers.ofString());
+        } catch (IllegalArgumentException | SecurityException e) {
+            // Requete impossible a construire ou a envoyer (jeton aux caracteres illegaux...) : pas de cause chainee.
+            throw new AnnuaireIndisponibleException("Requete lldap invalide");
         } catch (IOException e) {
             throw new AnnuaireIndisponibleException("lldap injoignable ou delai depasse", e);
         } catch (InterruptedException e) {

@@ -21,6 +21,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 class LldapClientTest {
 
@@ -104,7 +105,7 @@ class LldapClientTest {
     @Test
     void envoyer_invitation_declenche_la_reinitialisation_par_e_mail() throws Exception {
         reponseGraphql = "{\"data\":{\"users\":[{\"id\":\"jean\",\"email\":\"j@e.fr\"}]}}";
-        client(2000).envoyerInvitation("j@e.fr");
+        assertThat(client(2000).envoyerInvitation("j@e.fr")).isTrue();
         assertThat(requetes).contains("RESET GET /auth/reset/step1/jean");
     }
 
@@ -119,23 +120,109 @@ class LldapClientTest {
         assertThatThrownBy(() -> client(300).chercher("a@b.fr")).isInstanceOf(AnnuaireIndisponibleException.class);
     }
 
+    private LldapClient clientSur(String url) {
+        LldapProperties p = new LldapProperties();
+        p.setUrl(url);
+        p.setServiceUser("svc");
+        p.setServicePassword(MDP);
+        return new LldapClient(p);
+    }
+
+    @Test
+    void une_url_mal_formee_ou_au_schema_non_supporte_echoue_au_demarrage_sans_secret() {
+        for (String url : new String[] { "pas une url", "ftp://h:21", "file:///etc/x", "http://", "/relatif", "" }) {
+            assertThatThrownBy(() -> clientSur(url)).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("app.lldap.url").hasMessageNotContaining(MDP);
+        }
+    }
+
+    @Test
+    void un_jeton_aux_caracteres_illegaux_leve_AnnuaireIndisponibleException() {
+        serveur.removeContext("/auth/simple/login");
+        serveur.createContext("/auth/simple/login", ex -> repondre(ex, 200, "{\"token\":\"a\\nb\"}"));
+        assertThatThrownBy(() -> client(2000).chercher("a@b.fr")).isInstanceOf(AnnuaireIndisponibleException.class);
+    }
+
+    @Test
+    void connexion_impossible_ou_login_refuse_leve_AnnuaireIndisponibleException() {
+        LldapClient horsService = clientSur("http://127.0.0.1:1");
+        assertThatThrownBy(() -> horsService.chercher("a@b.fr")).isInstanceOf(AnnuaireIndisponibleException.class);
+        serveur.removeContext("/auth/simple/login");
+        serveur.createContext("/auth/simple/login", ex -> repondre(ex, 401, "{\"error\":\"" + MDP + "\"}"));
+        assertThatThrownBy(() -> client(2000).chercher("a@b.fr")).isInstanceOf(AnnuaireIndisponibleException.class)
+                .hasMessageNotContaining(MDP);
+    }
+
+    @Test
+    void creer_transmet_id_et_email_en_variables() throws Exception {
+        reponseGraphql = "{\"data\":{\"createUser\":{\"id\":\"a@b.fr\",\"email\":\"a@b.fr\"}}}";
+        client(2000).creer("A@B.fr", "Alice");
+        assertThat(requetes.get(1)).contains("\"id\":\"a@b.fr\"").contains("\"email\":\"a@b.fr\"");
+    }
+
+    @Test
+    void envoyer_invitation_pour_une_identite_inconnue_renvoie_false_sans_appel_de_reinitialisation() throws Exception {
+        assertThat(client(2000).envoyerInvitation("inconnu@x.fr")).isFalse();
+        assertThat(requetes).noneMatch(r -> r.startsWith("RESET"));
+    }
+
+    @Test
+    void la_cause_n_embarque_pas_le_corps_de_la_reponse() {
+        reponseGraphql = "{\"data\": SECRET-CORPS-jean@exemple.fr";
+        assertThatThrownBy(() -> client(2000).chercher("a@b.fr")).isInstanceOf(AnnuaireIndisponibleException.class)
+                .satisfies(e -> assertThat(chaine(e)).doesNotContain("SECRET-CORPS").doesNotContain("jean@exemple.fr"));
+    }
+
+    private static String chaine(Throwable t) {
+        StringBuilder sb = new StringBuilder();
+        for (Throwable c = t; c != null; c = c.getCause()) {
+            sb.append(c.getMessage()).append(' ');
+        }
+        return sb.toString();
+    }
+
     @Test
     void les_identifiants_de_service_ne_sont_jamais_journalises() {
         Logger racine = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
         racine.addAppender(appender);
+        StringBuilder sortie = new StringBuilder();
         try {
             reponseGraphql = "pas du json";
-            try { client(2000).chercher("a@b.fr"); } catch (AnnuaireIndisponibleException ignore) { }
-            LldapProperties p = new LldapProperties();
-            p.setServicePassword(MDP);
-            List<String> sorties = new ArrayList<>();
-            appender.list.forEach(e -> sorties.add(e.getFormattedMessage()));
-            sorties.add(p.toString());
-            assertThat(String.join("\n", sorties)).doesNotContain(MDP);
+            try { client(2000).chercher("a@b.fr"); } catch (AnnuaireIndisponibleException e) { sortie.append(chaine(e)); }
+            serveur.removeContext("/auth/simple/login");
+            serveur.createContext("/auth/simple/login", ex -> repondre(ex, 401, "{\"token\":\"jeton-1\"}"));
+            try { client(2000).chercher("a@b.fr"); } catch (AnnuaireIndisponibleException e) { sortie.append(chaine(e)); }
+            try { clientSur("http://127.0.0.1:1").creer("a@b.fr", "A"); } catch (AnnuaireIndisponibleException e) { sortie.append(chaine(e)); }
+            appender.list.forEach(e -> {
+                sortie.append(e.getFormattedMessage()).append(' ');
+                if (e.getThrowableProxy() != null) {
+                    sortie.append(e.getThrowableProxy().getMessage()).append(' ');
+                }
+            });
+            sortie.append(new LldapProperties().toString());
+            assertThat(sortie.toString()).doesNotContain(MDP).doesNotContain("jeton-1");
         } finally {
             racine.detachAppender(appender);
         }
+    }
+
+    private final ApplicationContextRunner contexte = new ApplicationContextRunner().withUserConfiguration(LldapClient.class);
+
+    @Test
+    void le_bean_n_existe_que_sur_le_maitre_avec_url_et_identifiants_de_service() {
+        String[] complet = { "app.lldap.url=http://127.0.0.1:1", "app.lldap.service-user=svc", "app.lldap.service-password=pw" };
+        contexte.withPropertyValues(complet).run(c -> assertThat(c).hasSingleBean(LldapClient.class));
+        contexte.withPropertyValues(complet).withPropertyValues("app.role=master")
+                .run(c -> assertThat(c).hasSingleBean(LldapClient.class));
+        contexte.withPropertyValues(complet).withPropertyValues("app.role=PARTNER")
+                .run(c -> assertThat(c).doesNotHaveBean(LldapClient.class));
+        contexte.withPropertyValues("app.lldap.url=", "app.lldap.service-user=svc", "app.lldap.service-password=pw")
+                .run(c -> assertThat(c).doesNotHaveBean(LldapClient.class));
+        contexte.withPropertyValues("app.lldap.url=http://127.0.0.1:1", "app.lldap.service-user= ", "app.lldap.service-password=pw")
+                .run(c -> assertThat(c).doesNotHaveBean(LldapClient.class));
+        contexte.withPropertyValues("app.lldap.url=http://127.0.0.1:1", "app.lldap.service-user=svc")
+                .run(c -> assertThat(c).doesNotHaveBean(LldapClient.class));
     }
 }
