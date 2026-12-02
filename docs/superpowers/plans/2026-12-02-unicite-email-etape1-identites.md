@@ -56,7 +56,7 @@
 - Test: `LldapClientTest` (faux lldap `HttpServer` local)
 
 **Interfaces:**
-- Produces: `interface AnnuaireIdentites { Optional<IdentiteAnnuaire> chercher(String email) throws AnnuaireIndisponibleException; IdentiteAnnuaire creer(String email, String nom) throws AnnuaireIndisponibleException; void envoyerInvitation(String email) throws AnnuaireIndisponibleException; }` avec `record IdentiteAnnuaire(String uid, String email, boolean actif)`. Bean `LldapClient` seulement si `app.lldap.url` non vide ET rôle MASTER (même lecture du rôle que `SurServeurNonMaitre`, condition inverse).
+- Produces: `interface AnnuaireIdentites { Optional<IdentiteAnnuaire> chercher(String email) throws AnnuaireIndisponibleException; IdentiteAnnuaire creer(String email, String nom) throws AnnuaireIndisponibleException; void envoyerInvitation(String email) throws AnnuaireIndisponibleException; }` avec `record IdentiteAnnuaire(String uid, String email, boolean actif)`. Bean `LldapClient` seulement si `app.lldap.url` non vide ET rôle MASTER : créer `features/licence/SurMaitre.java` (package-private `Condition`, même lecture du rôle que `SurServeurNonMaitre`, condition inverse) ; TOUS les beans « Maître » des tâches 3, 5 et 6 portent `@Conditional(SurMaitre.class)`.
 
 - [ ] **Step 1 : tests** `LldapClientTest` : `chercher_trouve_sans_tenir_compte_de_la_casse` ; `chercher_renvoie_vide_si_inconnu` ; `creer_envoie_une_mutation_createUser_sans_mot_de_passe` (le faux serveur vérifie qu'aucun champ mot de passe n'est transmis) ; `envoyer_invitation_declenche_la_reinitialisation_par_e_mail` ; `un_corps_invalide_ou_un_delai_depasse_leve_AnnuaireIndisponibleException` ; `les_identifiants_de_service_ne_sont_jamais_journalises` (capture du journal).
 - [ ] **Step 2 : run** — Expected : FAIL.
@@ -73,7 +73,7 @@
 
 **Interfaces:**
 - Consumes: Tasks 1 et 2 ; `AdressesEmail.normaliser`.
-- Produces: `ResultatCreation demanderCreation(Long licenceServeurId, DemandeCreation demande)` ; `record DemandeCreation(String email, String nom, Long societeIdServeur, String role)` ; `record ResultatCreation(Statut statut, Long rattachementId)` avec `Statut` = `INVITATION_ENVOYEE | ACCEPTATION_DEMANDEE | DEJA_ACTIF | REFUSEE` (jamais la raison dans `REFUSEE`). `PlafondRoles#autorise(String role)` : refuse `ROLE_ADMIN` et tout rôle inconnu de la liste fournie par configuration (`ROLE_USER`, `ROLE_GESTIONNAIRE`, `ROLE_COLLABORATEUR`, `ROLE_CLIENT` par défaut).
+- Produces: dans `features/commun` (contrat partagé avec la tâche 7, jamais d'import croisé) : `record DemandeCreation(String email, String nom, Long societeIdServeur, String role)`, `record ResultatCreation(Statut statut, Long rattachementId)` avec `enum Statut { INVITATION_ENVOYEE, ACCEPTATION_DEMANDEE, DEJA_ACTIF, REFUSEE }` (jamais la raison dans `REFUSEE`) et `interface ComptesIdentites { void assurerCompteLocal(String email, String nom); }` (implémentée dans `features/user` : crée, s'il n'existe pas, un `User` du Maître actif, `ssoSeulement`, sans rôle, sans mot de passe utilisable, e-mail vérifié, tenant du serveur — nécessaire pour que la personne puisse se connecter par Authelia à la page d'acceptation, car `rattacher` ne crée jamais de compte). Dans `licence` : `ResultatCreation demanderCreation(Long licenceServeurId, DemandeCreation demande)` ; `interface NotificationsCreation { void demanderAcceptation(RattachementCompte r, String jetonClair, String nomSociete); }` (implémentée par la tâche 4 ; la tâche 3 teste avec un faux) ; l'appel à `ComptesIdentites#assurerCompteLocal` a lieu pour toute demande acceptée (identité créée ou déjà dans lldap). Ajouter le test `un_compte_local_sans_droit_est_assure_au_maitre_pour_une_identite_existante_dans_lldap`. `PlafondRoles#autorise(String role)` : refuse `ROLE_ADMIN` et tout rôle inconnu de la liste fournie par configuration (`ROLE_USER`, `ROLE_GESTIONNAIRE`, `ROLE_COLLABORATEUR`, `ROLE_CLIENT` par défaut).
 
 - [ ] **Step 1 : tests** : `adresse_inconnue_cree_l_identite_envoie_l_invitation_et_un_rattachement_en_attente_d_activation` ; `adresse_deja_dans_lldap_cree_un_rattachement_en_attente_d_acceptation_sans_nouvelle_identite` ; `casse_et_blancs_differents_donnent_la_meme_identite` ; `deux_demandes_concurrentes_ne_creent_qu_une_identite_et_une_invitation` (deux threads, `CountDownLatch`) ; `adresse_d_un_administrateur_federe_est_refusee` ; `adresse_d_un_compte_local_du_Maitre_est_refusee` (comptes de secours compris, via le contrat `ComptesAdministrateurs#trouver`) ; `identite_bloquee_est_refusee` ; `role_admin_ou_inconnu_est_refuse` ; `lldap_indisponible_ne_cree_rien_chez_le_maitre` ; `une_demande_rejouee_ne_renvoie_pas_d_invitation_avant_le_delai` ; `un_rattachement_deja_actif_renvoie_DEJA_ACTIF`.
 - [ ] **Step 2 : run** — Expected : FAIL.
@@ -88,6 +88,7 @@
 - Test: `NotificationRattachementTest`
 
 **Interfaces:**
+- Consumes: `NotificationsCreation` (tâche 3), qu'elle implémente.
 - Produces: `NotificationRattachement#demanderAcceptation(RattachementCompte, String jetonClair, String nomSociete)` envoie un e-mail contenant `{base}/compte/acceptation/{jetonClair}` ; variables de gabarit `{{fullName}}, {{societe}}, {{acceptUrl}}, {{expiresIn}}`.
 
 - [ ] **Step 1 : tests** : `le_courriel_contient_le_lien_d_acceptation_et_le_nom_de_la_societe` ; `aucun_compte_mail_actif_ne_leve_pas_d_exception_et_journalise_sans_adresse_complete` ; `le_jeton_clair_n_est_jamais_journalise`.
@@ -121,7 +122,7 @@
 - Test: `AcceptationRattachementControllerTest`, `ExpirationRattachementsSchedulerTest`
 
 **Interfaces:**
-- Produces: `GET /compte/acceptation/{jeton}` (affiche société et boutons) ; `POST /compte/acceptation/{jeton}/accepter` et `/refuser` ; l'adresse de l'utilisateur connecté par Authelia DOIT égaler celle de l'identité du rattachement ; l'acceptation passe le rattachement à `EN_ATTENTE_ACTIVATION` ; refus → `REFUSE` ; expiration à 7 jours → `EXPIRE` (tâche toutes les heures, Maître seulement).
+- Produces: `GET /compte/acceptation/{jeton}` (affiche société et boutons) ; `POST /compte/acceptation/{jeton}/accepter` et `/refuser` ; l'adresse de l'utilisateur connecté par Authelia (compte local du Maître assuré par la tâche 3) DOIT égaler celle de l'identité du rattachement ; l'acceptation passe le rattachement à `EN_ATTENTE_ACTIVATION` ; refus → `REFUSE` ; expiration à 7 jours → `EXPIRE` (tâche toutes les heures, Maître seulement).
 
 - [ ] **Step 1 : tests** : `un_tiers_connecte_ne_peut_ni_voir_ni_accepter` ; `la_personne_concernee_accepte` ; `la_personne_concernee_refuse` ; `un_jeton_rejoue_ou_expire_ne_fait_rien` ; `un_jeton_inconnu_donne_la_meme_reponse_qu_un_jeton_expire` ; `les_post_exigent_csrf` ; `le_planificateur_expire_les_demandes_de_plus_de_7_jours` ; `le_planificateur_n_est_pas_cree_hors_du_Maitre`.
 - [ ] **Step 2 : run** — Expected : FAIL.
@@ -132,12 +133,12 @@
 ### Task 7 : Côté serveur — demande au Maître et compte en attente
 
 **Files:**
-- Create: `features/commun/CreationComptesMaitre.java` (contrat), `features/user/CreationCompteDistante.java` ; migration : colonne `users.invitation_en_attente boolean not null default false` ajoutée à `V22` (même fichier)
+- Create: `features/commun/CreationComptesMaitre.java` (contrat), `features/user/CreationCompteDistante.java` ; migration : dans `V22` (même fichier, idempotent) colonne `users.invitation_en_attente boolean not null default false` ET table locale `creation_compte_en_attente(rattachement_id bigint primary key, email text not null, nom text, societe_id bigint, role text, cree_a timestamp not null default now())` pour retrouver les demandes en attente d'acceptation (entité `CreationCompteEnAttente` + repository dans `features/user`)
 - Modify: `LicenceClient` (méthode `demanderCreationCompte(DemandeCreation)` et `statutCreation(Long)`, implémente le contrat), `User` (champ `invitationEnAttente`), `OidcSocialLoginUserService#rattacher` (un compte local `invitationEnAttente` + `ssoSeulement` s'active à la première connexion Authelia avec e-mail vérifié)
 - Test: `CreationCompteDistanteTest`, `OidcSocialLoginUserServiceTest` (cas ajoutés)
 
 **Interfaces:**
-- Produces: `CreationCompteDistante#creer(String email, String nom, Long societeId, String role): StatutDemande` : appelle le Maître ; sur `INVITATION_ENVOYEE` crée le `User` local (`active=false`, `invitationEnAttente=true`, `ssoSeulement=true`, mot de passe jetable, e-mail non vérifié) ; sur `ACCEPTATION_DEMANDEE` ne crée rien (le compte local est créé quand le statut passe à `EN_ATTENTE_ACTIVATION`, lu par `rafraichirEnAttente()`) ; Maître injoignable = `IllegalStateException` générique, aucun compte local.
+- Produces: `CreationCompteDistante#creer(String email, String nom, Long societeId, String role): StatutDemande` : appelle le Maître ; sur `INVITATION_ENVOYEE` crée le `User` local (`active=false`, `invitationEnAttente=true`, `ssoSeulement=true`, mot de passe jetable, e-mail non vérifié) ; sur `ACCEPTATION_DEMANDEE` enregistre une ligne `creation_compte_en_attente` sans créer de `User` ; `rafraichirEnAttente()` interroge `GET /api/licence/comptes/{id}` pour chaque ligne et, quand le statut devient `EN_ATTENTE_ACTIVATION`, crée le compte local en attente puis supprime la ligne (statut `REFUSE`/`EXPIRE` : supprime la ligne seulement) ; Maître injoignable = `IllegalStateException` générique, aucun compte local.
 
 - [ ] **Step 1 : tests** : `maitre_injoignable_ne_cree_aucun_compte_local` ; `invitation_envoyee_cree_un_compte_local_inactif_en_attente` ; `acceptation_demandee_ne_cree_rien_puis_cree_apres_acceptation` ; `la_premiere_connexion_authelia_active_le_compte_en_attente` ; `une_connexion_hors_authelia_ne_l_active_pas` ; `un_compte_en_attente_sans_email_verifie_n_est_pas_active`.
 - [ ] **Step 2 : run** — Expected : FAIL.
