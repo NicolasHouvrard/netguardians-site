@@ -164,6 +164,10 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/licence/aiguillage").hasRole(LicenceApiKeyAuthFilter.ROLE)
                 // Administrateurs federes : tout serveur actif relit la liste de son compte.
                 .requestMatchers(HttpMethod.GET, "/api/licence/administrateurs").hasRole(LicenceApiKeyAuthFilter.ROLE)
+                // Unicite de l'e-mail : un serveur enrole demande la creation d'un compte et relit l'etat de son
+                // rattachement (ComptesApiController, Maitre seulement ; ailleurs 404 apres authentification).
+                .requestMatchers(HttpMethod.POST, "/api/licence/comptes").hasRole(LicenceApiKeyAuthFilter.ROLE)
+                .requestMatchers(HttpMethod.GET, "/api/licence/comptes/*").hasRole(LicenceApiKeyAuthFilter.ROLE)
                 .anyRequest().denyAll()
             )
             .exceptionHandling(ex -> ex
