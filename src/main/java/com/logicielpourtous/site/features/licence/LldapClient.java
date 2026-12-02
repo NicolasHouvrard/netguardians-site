@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.logicielpourtous.site.features.commun.AnnuaireIdentites;
 import com.logicielpourtous.site.features.commun.AnnuaireIndisponibleException;
+import com.logicielpourtous.site.features.commun.SurMaitre;
 
 /**
  * Client GraphQL de lldap, present sur le Maitre seulement et si {@code app.lldap.url} est renseignee. Un jeton est

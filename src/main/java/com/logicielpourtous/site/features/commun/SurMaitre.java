@@ -1,14 +1,14 @@
-package com.logicielpourtous.site.features.licence;
+package com.logicielpourtous.site.features.commun;
 
 import org.springframework.context.annotation.Condition;
 import org.springframework.context.annotation.ConditionContext;
 import org.springframework.core.type.AnnotatedTypeMetadata;
 
-import com.logicielpourtous.site.features.commun.ServerRole;
-import com.logicielpourtous.site.features.commun.ServerRoleProperties;
-
-/** Condition « ce serveur est le Maitre » : {@code app.role} lu comme {@link ServerRoleProperties} (absent/invalide = MASTER). */
-class SurMaitre implements Condition {
+/**
+ * Condition « ce serveur est le Maitre » : {@code app.role} lu comme {@link ServerRoleProperties} (absent/invalide =
+ * MASTER). A poser ({@code @Conditional(SurMaitre.class)}) sur tout bean reserve au Maitre, quel que soit son module.
+ */
+public class SurMaitre implements Condition {
 
     @Override
     public boolean matches(ConditionContext contexte, AnnotatedTypeMetadata metadonnees) {

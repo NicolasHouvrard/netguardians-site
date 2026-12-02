@@ -14,4 +14,12 @@ public interface RattachementCompteRepository extends JpaRepository<Rattachement
     Optional<RattachementCompte> findByJetonHash(String jetonHash);
 
     List<RattachementCompte> findByEtatAndExpireABefore(RattachementCompte.Etat etat, Instant limite);
+
+    /** Rattachements d'une identite sur un serveur dans cet etat, encore valables apres {@code limite}. */
+    long countByIdentiteIdAndLicenceServeurIdAndEtatAndExpireAAfter(
+            Long identiteId, Long licenceServeurId, RattachementCompte.Etat etat, Instant limite);
+
+    /** Vrai si une decision dans cet etat a ete prise apres {@code limite} pour cette identite sur ce serveur. */
+    boolean existsByIdentiteIdAndLicenceServeurIdAndEtatAndDecideAAfter(
+            Long identiteId, Long licenceServeurId, RattachementCompte.Etat etat, Instant limite);
 }

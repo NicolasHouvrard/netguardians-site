@@ -4,6 +4,9 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -16,6 +19,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
 
@@ -29,25 +33,34 @@ import com.logicielpourtous.site.features.commun.ComptesIdentites;
 import com.logicielpourtous.site.features.commun.DemandeCreation;
 import com.logicielpourtous.site.features.commun.ResultatCreation;
 import com.logicielpourtous.site.features.commun.ResultatCreation.Statut;
+import com.logicielpourtous.site.features.commun.SurMaitre;
 
 /**
  * Sur le Maitre : traite la demande de creation d'un compte envoyee par un serveur enrole.
  * <ul>
  *   <li>Refus (toujours la meme reponse, sans raison) : serveur inconnu ou revoque, adresse invalide, societe absente,
- *       role hors du {@link PlafondRoles}, adresse d'un administrateur federe, adresse d'un compte local du Maitre qui
- *       n'est pas celui d'une identite (comptes de secours compris), identite bloquee, rattachement suspendu.</li>
+ *       role hors du {@link PlafondRoles} du type de ce serveur, trop d'adresses differentes demandees par ce serveur
+ *       dans l'heure, adresse d'un administrateur federe, adresse d'un compte local du Maitre qui n'est pas celui d'une
+ *       identite (comptes de secours compris), identite bloquee, rattachement suspendu, demande en attente rejouee
+ *       avec un autre role, limites de demandes d'acceptation atteintes (voir {@link Limites}), refus de la personne
+ *       envers ce serveur depuis moins de {@link Limites#refusRespecte()}. Un refus n'ecrit rien.</li>
  *   <li>Adresse inconnue de l'annuaire : l'identite est creee dans l'annuaire, PUIS enregistree chez le Maitre avec un
  *       rattachement en attente d'activation, et l'invitation a definir le mot de passe est envoyee par l'annuaire.</li>
  *   <li>Adresse deja connue : aucune nouvelle identite ; rattachement en attente d'acceptation (7 jours) avec un jeton
  *       aleatoire de 256 bits dont seule l'empreinte SHA-256 est stockee ; la personne recoit le lien.</li>
  *   <li>Dans les deux cas, un compte local du Maitre sans droit est assure ({@link ComptesIdentites}) pour que la
  *       personne puisse se connecter par Authelia a la page d'acceptation.</li>
- *   <li>Demande rejouee : meme rattachement, et aucun nouvel envoi avant {@code app.comptes.delai-renvoi} (15 minutes
- *       par defaut) depuis le dernier envoi de ce Maitre ; une relance de demande d'acceptation remplace le jeton.</li>
+ *   <li>Demande rejouee : meme rattachement, et aucun nouvel envoi avant {@link Limites#delaiRenvoi()} depuis le
+ *       dernier envoi ; une relance de demande d'acceptation remplace le jeton.</li>
  * </ul>
- * Une seule demande a la fois par adresse normalisee (verrous repartis par adresse), envois compris : deux demandes
- * simultanees pour la meme adresse donnent une seule identite et une seule invitation. Annuaire ou envoi indisponible :
- * {@link CreationCompteIndisponibleException}, rien n'est acquis et la demande peut etre rejouee.
+ * Une seule demande a la fois par adresse normalisee sur cette instance (verrous repartis par adresse), envois compris.
+ * Entre instances, les contraintes uniques de la base tranchent : la demande perdante est reprise une fois (elle
+ * retrouve alors l'identite et le rattachement gagnants). Annuaire, envoi ou base indisponibles :
+ * {@link CreationCompteIndisponibleException}, la demande peut etre rejouee.
+ * <p>
+ * Tenus en memoire, par instance : le nombre d'adresses distinctes demandees par serveur dans l'heure, le nombre de
+ * courriels d'acceptation par identite sur 24 heures et la date du dernier envoi d'invitation. Le delai de relance
+ * d'une demande d'acceptation est lu en base ({@code expireA} moins la validite).
  */
 @Service
 @Conditional(SurMaitre.class)
@@ -55,9 +68,22 @@ public class CreationCompteService {
 
     static final Duration VALIDITE_ACCEPTATION = Duration.ofDays(7);
 
+    /**
+     * Limites : delai entre deux envois pour un meme rattachement ; demandes d'acceptation en attente par identite et
+     * par serveur ; courriels d'acceptation par identite sur 24 heures (tous serveurs) ; duree pendant laquelle un
+     * serveur ne peut plus solliciter une personne qui a refuse ; adresses distinctes par serveur et par heure.
+     */
+    public record Limites(Duration delaiRenvoi, int attentesParServeur, int acceptationsParJour,
+                          Duration refusRespecte, int adressesParHeure) {
+
+        public static final Limites PAR_DEFAUT = new Limites(Duration.ofMinutes(15), 3, 5, Duration.ofDays(30), 60);
+    }
+
     private static final Logger log = LoggerFactory.getLogger(CreationCompteService.class);
     private static final int NOM_MAX = 200;
     private static final int NOMBRE_VERROUS = 64;
+    private static final Duration JOUR = Duration.ofHours(24);
+    private static final Duration HEURE = Duration.ofHours(1);
 
     private final IdentiteCompteRepository identites;
     private final RattachementCompteRepository rattachements;
@@ -70,11 +96,15 @@ public class CreationCompteService {
     private final PlafondRoles plafond;
     private final TransactionOperations transactions;
     private final Clock horloge;
-    private final Duration delaiRenvoi;
+    private final Limites limites;
 
     private final ReentrantLock[] verrous = new ReentrantLock[NOMBRE_VERROUS];
-    /** Dernier envoi (invitation ou demande d'acceptation) par rattachement, pour le delai de renvoi. */
-    private final Map<Long, Instant> derniersEnvois = new ConcurrentHashMap<>();
+    /** Dernier envoi d'invitation par rattachement. */
+    private final Map<Long, Instant> invitationsEnvoyees = new ConcurrentHashMap<>();
+    /** Courriels d'acceptation envoyes par identite (24 dernieres heures). */
+    private final Map<Long, Deque<Instant>> acceptationsEnvoyees = new ConcurrentHashMap<>();
+    /** Adresses distinctes demandees par serveur (derniere heure), avec leur premiere demande. */
+    private final Map<Long, Map<String, Instant>> adressesParServeur = new HashMap<>();
 
     @Autowired
     public CreationCompteService(IdentiteCompteRepository identites, RattachementCompteRepository rattachements,
@@ -83,17 +113,19 @@ public class CreationCompteService {
                                  ObjectProvider<AnnuaireIdentites> annuaire,
                                  ObjectProvider<NotificationsCreation> notifications, PlafondRoles plafond,
                                  TransactionOperations transactions,
-                                 @Value("${app.comptes.delai-renvoi:PT15M}") Duration delaiRenvoi) {
+                                 @Value("${app.comptes.delai-renvoi:PT15M}") Duration delaiRenvoi,
+                                 @Value("${app.comptes.adresses-par-heure:60}") int adressesParHeure) {
         this(identites, rattachements, serveurs, administrateursFederes, comptesAdministrateurs, comptesIdentites,
                 annuaire::getIfAvailable, notifications::getIfAvailable, plafond, transactions, Clock.systemUTC(),
-                delaiRenvoi);
+                new Limites(delaiRenvoi, Limites.PAR_DEFAUT.attentesParServeur(),
+                        Limites.PAR_DEFAUT.acceptationsParJour(), Limites.PAR_DEFAUT.refusRespecte(), adressesParHeure));
     }
 
     CreationCompteService(IdentiteCompteRepository identites, RattachementCompteRepository rattachements,
                           LicenceServeurRepository serveurs, AdministrateurFedereRepository administrateursFederes,
                           ComptesAdministrateurs comptesAdministrateurs, ComptesIdentites comptesIdentites,
                           Supplier<AnnuaireIdentites> annuaire, Supplier<NotificationsCreation> notifications,
-                          PlafondRoles plafond, TransactionOperations transactions, Clock horloge, Duration delaiRenvoi) {
+                          PlafondRoles plafond, TransactionOperations transactions, Clock horloge, Limites limites) {
         this.identites = identites;
         this.rattachements = rattachements;
         this.serveurs = serveurs;
@@ -105,7 +137,7 @@ public class CreationCompteService {
         this.plafond = plafond;
         this.transactions = transactions;
         this.horloge = horloge;
-        this.delaiRenvoi = delaiRenvoi;
+        this.limites = limites;
         for (int i = 0; i < NOMBRE_VERROUS; i++) {
             verrous[i] = new ReentrantLock();
         }
@@ -113,12 +145,17 @@ public class CreationCompteService {
 
     /**
      * Traite la demande du serveur {@code licenceServeurId} (tire de son authentification, jamais de la demande).
+     * L'appelant ne doit pas l'envelopper dans sa propre transaction : chaque etape valide la sienne.
      *
-     * @throws CreationCompteIndisponibleException annuaire ou envoi indisponible : demande a rejouer
+     * @throws CreationCompteIndisponibleException annuaire, envoi ou base indisponible : demande a rejouer
      */
     public ResultatCreation demanderCreation(Long licenceServeurId, DemandeCreation demande) {
         Optional<Demande> valide = valider(licenceServeurId, demande);
         if (valide.isEmpty()) {
+            return ResultatCreation.refusee();
+        }
+        Demande d = valide.get();
+        if (!adresseAdmise(d.serveur().getId(), d.email())) {
             return ResultatCreation.refusee();
         }
         AnnuaireIdentites annuaireDisponible = annuaire.get();
@@ -127,13 +164,18 @@ public class CreationCompteService {
             log.warn("Création de compte impossible : annuaire ou envoi non configuré");
             throw new CreationCompteIndisponibleException();
         }
-        Demande d = valide.get();
         ReentrantLock verrou = verrous[Math.floorMod(d.email().hashCode(), NOMBRE_VERROUS)];
         verrou.lock();
         try {
-            return traiter(d, annuaireDisponible, notificationsDisponibles);
-        } catch (AnnuaireIndisponibleException e) {
-            log.warn("Création de compte impossible : annuaire indisponible ({})", e.getClass().getSimpleName());
+            try {
+                return traiter(d, annuaireDisponible, notificationsDisponibles);
+            } catch (DataIntegrityViolationException premiere) {
+                // Course perdue contre une autre instance : on relit l'etat gagnant et on reprend une fois.
+                log.info("Création de compte : conflit concurrent, reprise");
+                return traiter(d, annuaireDisponible, notificationsDisponibles);
+            }
+        } catch (AnnuaireIndisponibleException | DataIntegrityViolationException e) {
+            log.warn("Création de compte impossible ({})", e.getClass().getSimpleName());
             throw new CreationCompteIndisponibleException();
         } finally {
             verrou.unlock();
@@ -150,16 +192,25 @@ public class CreationCompteService {
         static Decision sans(ResultatCreation resultat) {
             return new Decision(resultat, Envoi.AUCUN, null, null);
         }
+
+        static Decision refus() {
+            return sans(ResultatCreation.refusee());
+        }
+
+        boolean refusee() {
+            return resultat.statut() == Statut.REFUSEE;
+        }
     }
 
     private Optional<Demande> valider(Long licenceServeurId, DemandeCreation demande) {
         if (licenceServeurId == null || demande == null || demande.societeIdServeur() == null
-                || demande.societeIdServeur() <= 0 || !plafond.autorise(demande.role())) {
+                || demande.societeIdServeur() <= 0) {
             return Optional.empty();
         }
         Optional<String> email = AdressesEmail.normaliser(demande.email());
         Optional<LicenceServeur> serveur = serveurs.findById(licenceServeurId)
-                .filter(s -> s.getStatut() == LicenceServeur.LicenceServeurStatut.ACTIF);
+                .filter(s -> s.getStatut() == LicenceServeur.LicenceServeurStatut.ACTIF)
+                .filter(s -> plafond.autorise(s.getRole(), demande.role()));
         if (email.isEmpty() || serveur.isEmpty()) {
             return Optional.empty();
         }
@@ -199,29 +250,66 @@ public class CreationCompteService {
         }
         IdentiteAnnuaire identiteAnnuaire = dansAnnuaire;
         boolean nouvelle = creee;
-        Decision decision = transactions.execute(etat -> enregistrer(d, connue, identiteAnnuaire, nouvelle));
+        Instant maintenant = horloge.instant();
+        Decision decision = transactions.execute(etat -> {
+            Decision prise = enregistrer(d, connue, identiteAnnuaire, nouvelle, maintenant);
+            if (prise.refusee()) {
+                // Un refus n'ecrit rien, pas meme une identite lue dans l'annuaire.
+                etat.setRollbackOnly();
+            }
+            return prise;
+        });
 
         switch (decision.envoi()) {
             case INVITATION -> {
                 if (!annuaireDisponible.envoyerInvitation(d.email())) {
                     throw new AnnuaireIndisponibleException("Identite absente de l'annuaire");
                 }
-                noterEnvoi(decision.rattachement().getId());
+                invitationsEnvoyees.put(decision.rattachement().getId(), horloge.instant());
+                purgerInvitations();
             }
-            case ACCEPTATION -> {
-                notificationsDisponibles.demanderAcceptation(decision.rattachement(), decision.jetonClair(),
-                        libelleSociete(d.serveur()));
-                noterEnvoi(decision.rattachement().getId());
-            }
+            case ACCEPTATION -> envoyerAcceptation(decision, d, notificationsDisponibles);
             case AUCUN -> {
             }
         }
         return decision.resultat();
     }
 
-    /** Identite enregistree s'il le faut, compte local assure, rattachement cree ou relance : une transaction. */
+    /**
+     * Envoie la demande d'acceptation. En cas d'echec, le jeton est retire (le lien envoye, s'il est parti, ne vaut
+     * rien) pour que la demande suivante renvoie aussitot.
+     */
+    private void envoyerAcceptation(Decision decision, Demande d, NotificationsCreation notificationsDisponibles) {
+        RattachementCompte r = decision.rattachement();
+        try {
+            notificationsDisponibles.demanderAcceptation(r, decision.jetonClair(), libelleSociete(d.serveur()));
+        } catch (RuntimeException e) {
+            log.warn("Demande d'acceptation non envoyée ({})", e.getClass().getSimpleName());
+            retirerJeton(r.getId(), r.getJetonHash());
+            throw new CreationCompteIndisponibleException();
+        }
+        noterAcceptation(r.getIdentiteId());
+    }
+
+    private void retirerJeton(Long rattachementId, String jetonHash) {
+        try {
+            transactions.executeWithoutResult(etat -> rattachements.findById(rattachementId)
+                    .filter(r -> jetonHash != null && jetonHash.equals(r.getJetonHash()))
+                    .ifPresent(r -> {
+                        r.setJetonHash(null);
+                        rattachements.save(r);
+                    }));
+        } catch (RuntimeException e) {
+            log.warn("Jeton d'une demande non envoyée non retiré ({})", e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Identite enregistree s'il le faut, rattachement cree ou relance, compte local assure (sauf refus) : une
+     * transaction.
+     */
     private Decision enregistrer(Demande d, Optional<IdentiteCompte> connue, IdentiteAnnuaire dansAnnuaire,
-                                 boolean creee) {
+                                 boolean creee, Instant maintenant) {
         IdentiteCompte identite = connue.orElseGet(() -> {
             IdentiteCompte i = new IdentiteCompte();
             i.setEmail(d.email());
@@ -229,44 +317,75 @@ public class CreationCompteService {
             i.setNom(d.nom());
             return identites.saveAndFlush(i);
         });
-        comptesIdentites.assurerCompteLocal(d.email(), d.nom());
-
-        Instant maintenant = horloge.instant();
-        Optional<RattachementCompte> existant = rattachements.findByIdentiteIdAndLicenceServeurIdAndSocieteIdServeur(
-                identite.getId(), d.serveur().getId(), d.societe());
-        if (existant.isEmpty()) {
-            RattachementCompte r = new RattachementCompte();
-            r.setIdentiteId(identite.getId());
-            r.setLicenceServeurId(d.serveur().getId());
-            r.setSocieteIdServeur(d.societe());
-            r.setRole(d.role());
-            if (creee) {
-                r.setEtat(RattachementCompte.Etat.EN_ATTENTE_ACTIVATION);
-                rattachements.saveAndFlush(r);
-                return new Decision(new ResultatCreation(Statut.INVITATION_ENVOYEE, r.getId()), Envoi.INVITATION, r, null);
-            }
-            return demanderAcceptation(r, d, maintenant);
+        Optional<RattachementCompte> existant = connue.isEmpty() ? Optional.empty()
+                : rattachements.findByIdentiteIdAndLicenceServeurIdAndSocieteIdServeur(
+                        identite.getId(), d.serveur().getId(), d.societe());
+        Decision decision = existant.isPresent()
+                ? rejouer(existant.get(), d, maintenant)
+                : nouveau(identite, d, creee, maintenant);
+        if (!decision.refusee()) {
+            comptesIdentites.assurerCompteLocal(d.email(), d.nom());
         }
+        return decision;
+    }
 
-        RattachementCompte r = existant.get();
-        boolean renvoiPossible = !envoiRecent(r.getId(), maintenant);
+    private Decision nouveau(IdentiteCompte identite, Demande d, boolean creee, Instant maintenant) {
+        RattachementCompte r = new RattachementCompte();
+        r.setIdentiteId(identite.getId());
+        r.setLicenceServeurId(d.serveur().getId());
+        r.setSocieteIdServeur(d.societe());
+        r.setRole(d.role());
+        if (creee) {
+            r.setEtat(RattachementCompte.Etat.EN_ATTENTE_ACTIVATION);
+            rattachements.saveAndFlush(r);
+            return new Decision(new ResultatCreation(Statut.INVITATION_ENVOYEE, r.getId()), Envoi.INVITATION, r, null);
+        }
+        if (refusRecent(identite.getId(), d.serveur().getId(), maintenant)
+                || attentesSurServeur(identite.getId(), d.serveur().getId(), maintenant) >= limites.attentesParServeur()
+                || acceptationsDuJour(identite.getId(), maintenant) >= limites.acceptationsParJour()) {
+            return Decision.refus();
+        }
+        return demanderAcceptation(r, d.role(), maintenant);
+    }
+
+    private Decision rejouer(RattachementCompte r, Demande d, Instant maintenant) {
+        boolean memeRole = d.role().equals(r.getRole());
         return switch (r.getEtat()) {
             case ACTIF -> Decision.sans(new ResultatCreation(Statut.DEJA_ACTIF, r.getId()));
-            case SUSPENDU -> Decision.sans(ResultatCreation.refusee());
+            case SUSPENDU -> Decision.refus();
             // Invitation renvoyee seulement pour un rattachement ne d'une invitation (pas d'une acceptation).
-            case EN_ATTENTE_ACTIVATION -> new Decision(new ResultatCreation(Statut.INVITATION_ENVOYEE, r.getId()),
-                    renvoiPossible && r.getDecideA() == null ? Envoi.INVITATION : Envoi.AUCUN, r, null);
-            case EN_ATTENTE_ACCEPTATION, REFUSE, EXPIRE -> renvoiPossible
-                    ? demanderAcceptation(r, d, maintenant)
-                    : Decision.sans(new ResultatCreation(Statut.ACCEPTATION_DEMANDEE, r.getId()));
+            case EN_ATTENTE_ACTIVATION -> !memeRole ? Decision.refus()
+                    : new Decision(new ResultatCreation(Statut.INVITATION_ENVOYEE, r.getId()),
+                            r.getDecideA() == null && !invitationRecente(r.getId(), maintenant)
+                                    ? Envoi.INVITATION : Envoi.AUCUN, r, null);
+            case EN_ATTENTE_ACCEPTATION -> {
+                if (!memeRole) {
+                    yield Decision.refus();
+                }
+                if (acceptationRecente(r, maintenant)
+                        || acceptationsDuJour(r.getIdentiteId(), maintenant) >= limites.acceptationsParJour()) {
+                    yield Decision.sans(new ResultatCreation(Statut.ACCEPTATION_DEMANDEE, r.getId()));
+                }
+                yield demanderAcceptation(r, r.getRole(), maintenant);
+            }
+            case REFUSE, EXPIRE -> {
+                if ((r.getEtat() == RattachementCompte.Etat.REFUSE && r.getDecideA() == null)
+                        || refusRecent(r.getIdentiteId(), r.getLicenceServeurId(), maintenant)
+                        || attentesSurServeur(r.getIdentiteId(), r.getLicenceServeurId(), maintenant)
+                                >= limites.attentesParServeur()
+                        || acceptationsDuJour(r.getIdentiteId(), maintenant) >= limites.acceptationsParJour()) {
+                    yield Decision.refus();
+                }
+                yield demanderAcceptation(r, d.role(), maintenant);
+            }
         };
     }
 
     /** (Re)met le rattachement en attente d'acceptation avec un nouveau jeton : l'ancien lien ne vaut plus. */
-    private Decision demanderAcceptation(RattachementCompte r, Demande d, Instant maintenant) {
+    private Decision demanderAcceptation(RattachementCompte r, String role, Instant maintenant) {
         String jetonClair = LicenceCles.generate();
         r.setEtat(RattachementCompte.Etat.EN_ATTENTE_ACCEPTATION);
-        r.setRole(d.role());
+        r.setRole(role);
         r.setDecideA(null);
         r.setJetonHash(LicenceCles.hash(jetonClair));
         r.setExpireA(maintenant.plus(VALIDITE_ACCEPTATION));
@@ -293,15 +412,73 @@ public class CreationCompteService {
         return !(identiteConnue && s.ssoSeulement() && !s.administrateur());
     }
 
-    private boolean envoiRecent(Long rattachementId, Instant maintenant) {
-        Instant dernier = derniersEnvois.get(rattachementId);
-        return dernier != null && maintenant.isBefore(dernier.plus(delaiRenvoi));
+    private boolean refusRecent(Long identiteId, Long serveurId, Instant maintenant) {
+        return rattachements.existsByIdentiteIdAndLicenceServeurIdAndEtatAndDecideAAfter(identiteId, serveurId,
+                RattachementCompte.Etat.REFUSE, maintenant.minus(limites.refusRespecte()));
     }
 
-    private void noterEnvoi(Long rattachementId) {
+    private long attentesSurServeur(Long identiteId, Long serveurId, Instant maintenant) {
+        return rattachements.countByIdentiteIdAndLicenceServeurIdAndEtatAndExpireAAfter(identiteId, serveurId,
+                RattachementCompte.Etat.EN_ATTENTE_ACCEPTATION, maintenant);
+    }
+
+    /** Dernier envoi d'une demande d'acceptation, lu en base : date d'expiration moins la validite. */
+    private boolean acceptationRecente(RattachementCompte r, Instant maintenant) {
+        return r.getJetonHash() != null && r.getExpireA() != null
+                && maintenant.isBefore(r.getExpireA().minus(VALIDITE_ACCEPTATION).plus(limites.delaiRenvoi()));
+    }
+
+    private boolean invitationRecente(Long rattachementId, Instant maintenant) {
+        Instant dernier = invitationsEnvoyees.get(rattachementId);
+        return dernier != null && maintenant.isBefore(dernier.plus(limites.delaiRenvoi()));
+    }
+
+    private void purgerInvitations() {
         Instant maintenant = horloge.instant();
-        derniersEnvois.values().removeIf(t -> !maintenant.isBefore(t.plus(delaiRenvoi)));
-        derniersEnvois.put(rattachementId, maintenant);
+        invitationsEnvoyees.values().removeIf(t -> !maintenant.isBefore(t.plus(limites.delaiRenvoi())));
+    }
+
+    private int acceptationsDuJour(Long identiteId, Instant maintenant) {
+        Deque<Instant> envois = acceptationsEnvoyees.get(identiteId);
+        if (envois == null) {
+            return 0;
+        }
+        synchronized (envois) {
+            return (int) envois.stream().filter(t -> maintenant.isBefore(t.plus(JOUR))).count();
+        }
+    }
+
+    private void noterAcceptation(Long identiteId) {
+        Instant maintenant = horloge.instant();
+        acceptationsEnvoyees.values().removeIf(envois -> {
+            synchronized (envois) {
+                envois.removeIf(t -> !maintenant.isBefore(t.plus(JOUR)));
+                return envois.isEmpty();
+            }
+        });
+        Deque<Instant> envois = acceptationsEnvoyees.computeIfAbsent(identiteId, k -> new ArrayDeque<>());
+        synchronized (envois) {
+            envois.addLast(maintenant);
+        }
+    }
+
+    /**
+     * Limite les adresses distinctes qu'un serveur peut demander par heure (sur cette instance). Une adresse deja
+     * demandee dans l'heure reste admise.
+     */
+    private synchronized boolean adresseAdmise(Long serveurId, String email) {
+        Instant maintenant = horloge.instant();
+        Map<String, Instant> recentes = adressesParServeur.computeIfAbsent(serveurId, k -> new HashMap<>());
+        recentes.values().removeIf(t -> !maintenant.isBefore(t.plus(HEURE)));
+        if (recentes.containsKey(email)) {
+            return true;
+        }
+        if (recentes.size() >= limites.adressesParHeure()) {
+            log.warn("Création de compte : trop d'adresses demandées par le serveur {} dans l'heure", serveurId);
+            return false;
+        }
+        recentes.put(email, maintenant);
+        return true;
     }
 
     /** Le Maitre ne connait pas le nom des societes des serveurs : l'hote public du serveur, sinon rien. */
