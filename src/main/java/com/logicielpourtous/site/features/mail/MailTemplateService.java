@@ -86,6 +86,11 @@ public class MailTemplateService {
                 tpl.setHtmlBody(REGISTRATION_CONFIRMATION_HTML);
                 yield tpl;
             }
+            case DEMANDE_RATTACHEMENT -> {
+                tpl.setSubject("🔗 Demande de rattachement à {{societe}}");
+                tpl.setHtmlBody(DEMANDE_RATTACHEMENT_HTML);
+                yield tpl;
+            }
         };
     }
 
@@ -283,6 +288,44 @@ public class MailTemplateService {
             <p style="margin:0;color:#9ca3af;font-size:12px">
               Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :<br>
               <span style="color:#6b7280;word-break:break-all">{{verifyUrl}}</span>
+            </p>
+          </td></tr>
+        </table>
+        </td></tr></table>
+        </body></html>
+        """;
+
+    private static final String DEMANDE_RATTACHEMENT_HTML = """
+        <!DOCTYPE html>
+        <html><body style="margin:0;padding:0;background:#f8fafc;font-family:'Segoe UI',Arial,sans-serif">
+        <table width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;padding:32px 0">
+        <tr><td align="center">
+        <table width="600" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.06);overflow:hidden">
+          <tr><td style="background:#0d9488;padding:28px 32px">
+            <h1 style="margin:0;color:#fff;font-size:22px;font-weight:700">🔗 Demande de rattachement</h1>
+          </td></tr>
+          <tr><td style="padding:32px">
+            <p style="margin:0 0 16px;color:#374151;font-size:16px">Bonjour <strong>{{fullName}}</strong>,</p>
+            <p style="margin:0 0 24px;color:#374151">
+              <strong>{{societe}}</strong> souhaite vous rattacher à son espace avec votre adresse email.
+              Pour accepter, cliquez sur le bouton ci-dessous.
+            </p>
+            <p style="margin:0 0 24px;color:#374151">
+              Ce lien est valable <strong>{{expiresIn}}</strong>.
+            </p>
+            <div style="text-align:center;margin:0 0 24px">
+              <a href="{{acceptUrl}}"
+                 style="display:inline-block;padding:14px 32px;background:#0d9488;color:#fff;border-radius:8px;text-decoration:none;font-weight:700;font-size:16px">
+                Examiner la demande
+              </a>
+            </div>
+            <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0">
+            <p style="margin:0 0 8px;color:#9ca3af;font-size:12px">
+              Si vous n'êtes pas concerné(e) par cette demande, ignorez cet email : rien ne sera fait sans votre accord.
+            </p>
+            <p style="margin:0;color:#9ca3af;font-size:12px">
+              Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :<br>
+              <span style="color:#6b7280;word-break:break-all">{{acceptUrl}}</span>
             </p>
           </td></tr>
         </table>

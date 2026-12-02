@@ -33,6 +33,10 @@ public enum MailTemplateType {
     REGISTRATION_CONFIRMATION(
             "Validation de l'adresse email",
             "{{fullName}}, {{companyName}}, {{verifyUrl}}"
+    ),
+    DEMANDE_RATTACHEMENT(
+            "Demande de rattachement à une société",
+            "{{fullName}}, {{societe}}, {{acceptUrl}}, {{expiresIn}}"
     );
 
     public final String label;

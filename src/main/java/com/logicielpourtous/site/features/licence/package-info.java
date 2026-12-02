@@ -11,5 +11,5 @@
  * ({@code Request}/{@code RequestRepository}, pour resoudre un {@code SyncConflict.entitySyncId}
  * avant d'appliquer son payload — Task 5).
  */
-@org.springframework.modulith.ApplicationModule(allowedDependencies = {"commun", "customers", "identite", "sync", "request", "user"})
+@org.springframework.modulith.ApplicationModule(allowedDependencies = {"commun", "customers", "identite", "mail", "sync", "request", "user"})
 package com.logicielpourtous.site.features.licence;
