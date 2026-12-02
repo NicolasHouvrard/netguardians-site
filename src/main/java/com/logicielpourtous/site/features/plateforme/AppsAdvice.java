@@ -76,6 +76,10 @@ public class AppsAdvice {
 		private static final TuileApp TUILE_APPARENCE = new TuileApp("Apparence", "bi-palette", "primaire",
 				"/admin/apparence");
 
+		/** Écran du noyau d'un serveur enrôlé : comptes administrateurs synchronisés depuis le Maître (lecture seule). */
+		private static final TuileApp TUILE_ADMINS_FEDERES = new TuileApp("Administrateurs fédérés", "bi-people", "primaire",
+				"/admin/administrateurs-federes");
+
 		/** Écran du noyau : gestion des plugins, réservé à ROLE_ADMIN et au serveur Maître. */
 		private static final TuileApp TUILE_PLUGINS = new TuileApp("Plugins", "bi-puzzle", "primaire",
 				"/admin/plugins");
@@ -127,6 +131,9 @@ public class AppsAdvice {
 				}
 				if (adminDuServeur()) {
 					liste.add(TUILE_APPARENCE);
+					if (!maitre) {
+						liste.add(TUILE_ADMINS_FEDERES);
+					}
 					if (maitre) {
 						liste.add(TUILE_PLUGINS);
 						liste.addAll(TUILES_SERVEURS);

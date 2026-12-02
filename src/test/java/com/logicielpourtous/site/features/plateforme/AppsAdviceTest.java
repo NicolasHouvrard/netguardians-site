@@ -102,7 +102,7 @@ class AppsAdviceTest {
 			.extracting(TuileApp::libelle).contains("Plugins");
 		// Serveur annexe : Apparence reste, pas Plugins.
 		assertThat(apps(navigation, new MockEnvironment().withProperty("app.role", "PARTNER")).tuiles())
-			.extracting(TuileApp::libelle).containsExactly("Apparence", "Console admin");
+			.extracting(TuileApp::libelle).containsExactly("Apparence", "Administrateurs fédérés", "Console admin");
 	}
 
 	@Test
@@ -165,7 +165,7 @@ class AppsAdviceTest {
 	void admin_d_un_serveur_annexe_recoit_la_console_admin() {
 		connecte("ROLE_ADMIN");
 		assertThat(apps(navigationVide(), new MockEnvironment().withProperty("app.role", "PARTNER")).tuiles())
-			.extracting(TuileApp::libelle).containsExactly("Apparence", "Console admin");
+			.extracting(TuileApp::libelle).containsExactly("Apparence", "Administrateurs fédérés", "Console admin");
 	}
 
 	@Test

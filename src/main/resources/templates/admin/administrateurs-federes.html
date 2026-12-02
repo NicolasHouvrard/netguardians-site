@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{socle/layout}">
+<body>
+<div class="socle-panneau" layout:fragment="panneau">
+    <div th:replace="~{socle/fragments/control-panel :: control-panel(${titre}, ${fil}, null, null)}"></div>
+</div>
+<div class="socle-zone" layout:fragment="contenu">
+    <p class="text-muted small">Comptes de ce serveur créés ou promus par la synchronisation depuis le Maître. Cet écran est
+        en lecture seule : la liste des administrateurs fédérés se modifie sur la fiche du compte de licence du Maître
+        (relecture toutes les 10 minutes). Tous les comptes du serveur sont visibles dans
+        <a th:href="@{/intra/users}">la liste des utilisateurs</a>.</p>
+
+    <div class="alert alert-info" role="status" th:if="${estMaitre}">Ce serveur est le Maître : ses administrateurs sont
+        locaux et rien n'est synchronisé ici.</div>
+
+    <p class="text-muted" th:if="${!estMaitre and #lists.isEmpty(lignes)}">Aucun compte synchronisé pour l'instant.</p>
+
+    <div class="table-responsive" th:unless="${#lists.isEmpty(lignes)}">
+        <table class="table table-sm align-middle">
+            <thead>
+            <tr>
+                <th>Adresse</th>
+                <th>Origine</th>
+                <th>État du compte</th>
+                <th>Connexion</th>
+                <th>Synchronisé depuis le</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="l : ${lignes}">
+                <td th:text="${l.email}">a@exemple.fr</td>
+                <td th:text="${l.compteCreeParSynchro} ? 'Compte créé par la synchronisation' : 'Rôle ajouté à un compte existant'">Origine</td>
+                <td>
+                    <span class="badge bg-secondary" th:if="${!l.compteExiste}">Compte introuvable</span>
+                    <span class="badge bg-success" th:if="${l.compteExiste and l.actif and l.administrateur}">Administrateur actif</span>
+                    <span class="badge bg-warning text-dark" th:if="${l.compteExiste and l.actif and !l.administrateur}">Actif, sans rôle administrateur</span>
+                    <span class="badge bg-danger" th:if="${l.compteExiste and !l.actif}">Désactivé</span>
+                    <span class="small text-muted" th:if="${l.desactiveParSynchro}"> (par la synchronisation)</span>
+                </td>
+                <td th:text="${l.ssoSeulement} ? 'Authelia seulement' : 'Authelia ou mot de passe local'">Connexion</td>
+                <td th:text="${l.ajouteA != null} ? ${#temporals.format(l.ajouteA, 'dd/MM/yyyy HH:mm')} : '—'">—</td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+</body>
+</html>
