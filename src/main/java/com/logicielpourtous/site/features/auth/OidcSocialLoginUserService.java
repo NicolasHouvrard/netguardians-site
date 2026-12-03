@@ -57,6 +57,10 @@ public class OidcSocialLoginUserService extends OidcUserService {
      * (e-mail absent ou non verifie, compte inconnu, inactif ou ambigu, compte de connexion unique seulement par un
      * autre fournisseur qu'authelia) ont le meme message generique,
      * qui ne dit rien sur l'existence du compte.
+     * <p>
+     * Seule exception a « inactif = refuse » : un compte cree a la demande du Maitre, encore en attente de sa premiere
+     * connexion (invitation en attente ET ouvert seulement par la connexion unique), est active par sa premiere
+     * connexion Authelia avec l'adresse verifiee (actif, invitation close, e-mail verifie).
      */
     OidcUser rattacher(OidcUser oidcUser, String registrationId) {
         String email = oidcUser.getEmail();
@@ -75,15 +79,32 @@ public class OidcSocialLoginUserService extends OidcUserService {
             conserverJeton(oidcUser);
             throw new AiguillageRequis();
         }
-        if (comptes.size() != 1 || !comptes.get(0).isActive()) {
+        if (comptes.size() != 1) {
             throw refus();
         }
-        // Un compte ouvert seulement par la connexion unique (administrateur federe) ne s'ouvre que par Authelia.
-        if (comptes.get(0).isSsoSeulement() && !"authelia".equals(registrationId)) {
+        User compte = comptes.get(0);
+        // Un compte ouvert seulement par la connexion unique (administrateur federe, compte cree par le Maitre) ne
+        // s'ouvre que par Authelia.
+        if (compte.isSsoSeulement() && !"authelia".equals(registrationId)) {
             throw refus();
+        }
+        if (!compte.isActive()) {
+            if (!invitationActivable(compte, registrationId)) {
+                throw refus();
+            }
+            // Premiere connexion : l'adresse est verifiee (controle ci-dessus) et la personne a ouvert sa session.
+            compte.setActive(true);
+            compte.setInvitationEnAttente(false);
+            compte.marquerEmailVerifie();
+            userRepository.save(compte);
         }
 
-        return new CustomOidcUser(oidcUser, comptes.get(0), minuscules);
+        return new CustomOidcUser(oidcUser, compte, minuscules);
+    }
+
+    /** Compte cree par le Maitre en attente de sa premiere connexion, ouvert ici par Authelia. */
+    private static boolean invitationActivable(User compte, String registrationId) {
+        return compte.isInvitationEnAttente() && compte.isSsoSeulement() && "authelia".equals(registrationId);
     }
 
     /** Compte inconnu apres Authelia, sur un serveur secondaire pouvant interroger le Maitre (jamais le Maitre). */

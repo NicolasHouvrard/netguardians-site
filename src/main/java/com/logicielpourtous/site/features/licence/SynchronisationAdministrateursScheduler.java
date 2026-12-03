@@ -6,6 +6,8 @@ import org.springframework.context.annotation.Conditional;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import com.logicielpourtous.site.features.commun.SurServeurNonMaitre;
+
 /**
  * Cote serveur enrole : declenche {@link SynchronisationAdministrateurs#synchroniser()} peu apres le demarrage
  * puis toutes les 10 minutes (delai entre la fin d'un passage et le debut du suivant).

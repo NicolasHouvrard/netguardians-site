@@ -30,3 +30,16 @@ CREATE TABLE IF NOT EXISTS rattachement_compte (
 
 CREATE INDEX IF NOT EXISTS ix_rattachement_jeton_hash ON rattachement_compte (jeton_hash);
 CREATE INDEX IF NOT EXISTS ix_rattachement_etat_expire ON rattachement_compte (etat, expire_a);
+
+-- Serveur enrole : compte local cree a la demande du Maitre, inactif jusqu'a la premiere connexion unique.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS invitation_en_attente BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Serveur enrole : demandes de creation en attente d'acceptation par la personne (identite deja connue du Maitre).
+CREATE TABLE IF NOT EXISTS creation_compte_en_attente (
+    rattachement_id BIGINT    PRIMARY KEY,
+    email           TEXT      NOT NULL,
+    nom             TEXT,
+    societe_id      BIGINT,
+    role            TEXT,
+    cree_a          TIMESTAMP NOT NULL DEFAULT now()
+);

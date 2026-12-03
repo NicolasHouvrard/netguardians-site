@@ -123,6 +123,16 @@ public class User implements java.io.Serializable {
     public boolean isSsoSeulement() { return ssoSeulement; }
     public void setSsoSeulement(boolean ssoSeulement) { this.ssoSeulement = ssoSeulement; }
 
+    /**
+     * Compte cree a la demande du Maitre et pas encore ouvert : inactif jusqu'a la premiere connexion par la connexion
+     * unique avec cette adresse verifiee, qui l'active et efface cette marque.
+     */
+    @Column(name = "invitation_en_attente", nullable = false)
+    private boolean invitationEnAttente;
+
+    public boolean isInvitationEnAttente() { return invitationEnAttente; }
+    public void setInvitationEnAttente(boolean invitationEnAttente) { this.invitationEnAttente = invitationEnAttente; }
+
     /** Vrai si {@link #changerEmail} refuserait cette adresse (compte de la connexion unique, adresse differente). */
     public boolean changementEmailInterdit(String nouvelleAdresse) {
         return ssoSeulement && nouvelleAdresse != null && !nouvelleAdresse.equalsIgnoreCase(email);

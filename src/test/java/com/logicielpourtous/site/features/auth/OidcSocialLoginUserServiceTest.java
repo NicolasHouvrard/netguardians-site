@@ -116,6 +116,76 @@ class OidcSocialLoginUserServiceTest {
                 .isInstanceOf(CustomOidcUser.class);
     }
 
+    /** Compte cree a la demande du Maitre, en attente de la premiere connexion de la personne. */
+    private static User compteEnAttente(String email) {
+        User u = compte(email, false);
+        u.setSsoSeulement(true);
+        u.setInvitationEnAttente(true);
+        return u;
+    }
+
+    @Test
+    void la_premiere_connexion_authelia_active_le_compte_en_attente() {
+        User enAttente = compteEnAttente("invite@example.org");
+        when(repo.findAllByEmailIgnoreCase("invite@example.org")).thenReturn(List.of(enAttente));
+
+        OidcUser resultat = service.rattacher(identite("Invite@Example.org", true), "authelia");
+
+        assertThat(resultat).isInstanceOf(CustomOidcUser.class);
+        assertThat(enAttente.isActive()).isTrue();
+        assertThat(enAttente.isInvitationEnAttente()).isFalse();
+        assertThat(enAttente.getEmailVerifiedAt()).isNotNull();
+        verify(repo).save(enAttente);
+    }
+
+    @Test
+    void une_connexion_hors_authelia_ne_l_active_pas() {
+        User enAttente = compteEnAttente("invite@example.org");
+        when(repo.findAllByEmailIgnoreCase("invite@example.org")).thenReturn(List.of(enAttente));
+
+        for (String f : new String[] {"google", "microsoft", "inconnu"}) {
+            assertThat(refus(identite("invite@example.org", true), f).getMessage()).isEqualTo(MESSAGE);
+        }
+        refus(identite("invite@example.org", true), null);
+
+        assertThat(enAttente.isActive()).isFalse();
+        assertThat(enAttente.isInvitationEnAttente()).isTrue();
+        assertThat(enAttente.getEmailVerifiedAt()).isNull();
+        verify(repo, never()).save(any());
+    }
+
+    @Test
+    void un_compte_en_attente_sans_email_verifie_n_est_pas_active() {
+        User enAttente = compteEnAttente("invite@example.org");
+        when(repo.findAllByEmailIgnoreCase("invite@example.org")).thenReturn(List.of(enAttente));
+
+        assertThat(refus(identite("invite@example.org", false), "authelia").getMessage()).isEqualTo(MESSAGE);
+        refus(identite("invite@example.org", null), "authelia");
+
+        assertThat(enAttente.isActive()).isFalse();
+        assertThat(enAttente.isInvitationEnAttente()).isTrue();
+        verify(repo, never()).save(any());
+    }
+
+    @Test
+    void seul_un_compte_en_attente_de_connexion_unique_est_active() {
+        // Inactif sans invitation en attente (desactive par l'equipe) : refuse comme avant.
+        User desactive = compte("desactive@example.org", false);
+        desactive.setSsoSeulement(true);
+        when(repo.findAllByEmailIgnoreCase("desactive@example.org")).thenReturn(List.of(desactive));
+        // Invitation en attente mais compte ouvert aussi par mot de passe : jamais active par cette voie.
+        User local = compte("local@example.org", false);
+        local.setInvitationEnAttente(true);
+        when(repo.findAllByEmailIgnoreCase("local@example.org")).thenReturn(List.of(local));
+
+        refus(identite("desactive@example.org", true), "authelia");
+        refus(identite("local@example.org", true), "authelia");
+
+        assertThat(desactive.isActive()).isFalse();
+        assertThat(local.isActive()).isFalse();
+        verify(repo, never()).save(any());
+    }
+
     @Test
     void le_nom_du_fournisseur_est_transmis_a_loadUser() {
         OidcUser id = identite("alice@example.org", true);

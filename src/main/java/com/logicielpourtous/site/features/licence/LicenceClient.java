@@ -14,12 +14,16 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.logicielpourtous.site.features.commun.CreationComptesMaitre;
+import com.logicielpourtous.site.features.commun.DemandeCreation;
 import com.logicielpourtous.site.features.commun.ReessaiRetryAfter;
+import com.logicielpourtous.site.features.commun.ResultatCreation;
 
 /**
  * Client HTTP sortant vers le MAITRE, utilise par un serveur {@code PARTNER} deja enrole pour
@@ -47,21 +51,28 @@ import com.logicielpourtous.site.features.commun.ReessaiRetryAfter;
  */
 @Component
 @ConditionalOnProperty(name = "app.licence.master-url")
-public class LicenceClient implements com.logicielpourtous.site.features.commun.AiguillageMaitre {
+public class LicenceClient implements com.logicielpourtous.site.features.commun.AiguillageMaitre, CreationComptesMaitre {
 
     private static final String JETONS_PATH = "/api/licence/jetons";
     private static final String NOUVEAUX_SERVEURS_PATH = "/api/licence/nouveaux-serveurs";
     private static final String CODE_PARTENAIRE_PATH = "/api/licence/code-partenaire";
     private static final String AIGUILLAGE_PATH = "/api/licence/aiguillage";
     private static final String ADMINISTRATEURS_PATH = "/api/licence/administrateurs";
+    private static final String COMPTES_PATH = "/api/licence/comptes";
 
     private static final Logger log = LoggerFactory.getLogger(LicenceClient.class);
 
     /** Delai (connexion, pool, lecture) de l'appel d'aiguillage, fait pendant la requete de l'utilisateur. */
     private static final java.time.Duration DELAI_AIGUILLAGE = java.time.Duration.ofSeconds(3);
+    /**
+     * Delai (connexion, pool, lecture) des appels de creation de compte : la demande est faite pendant la requete de
+     * l'utilisateur, et le Maitre ecrit dans l'annuaire et envoie un courriel avant de repondre.
+     */
+    private static final java.time.Duration DELAI_COMPTES = java.time.Duration.ofSeconds(20);
 
     private final RestClient restClient;
     private final RestClient restClientAiguillage;
+    private final RestClient restClientComptes;
     private final EtatLicenceLocaleRepository etatLicenceLocaleRepository;
     private final ObjectMapper objectMapper;
     private final ReessaiRetryAfter reessai;
@@ -80,6 +91,8 @@ public class LicenceClient implements com.logicielpourtous.site.features.commun.
         this.restClient = RestClient.builder().requestFactory(ReessaiRetryAfter.fabriqueRequetes()).baseUrl(masterUrl).build();
         this.restClientAiguillage = RestClient.builder()
                 .requestFactory(ReessaiRetryAfter.fabriqueRequetes(DELAI_AIGUILLAGE)).baseUrl(masterUrl).build();
+        this.restClientComptes = RestClient.builder()
+                .requestFactory(ReessaiRetryAfter.fabriqueRequetes(DELAI_COMPTES)).baseUrl(masterUrl).build();
         this.etatLicenceLocaleRepository = etatLicenceLocaleRepository;
         this.objectMapper = objectMapper;
     }
@@ -206,6 +219,152 @@ public class LicenceClient implements com.logicielpourtous.site.features.commun.
         } catch (RuntimeException e) {
             log.warn("Administrateurs fédérés : lecture impossible auprès du Maître ({})", e.getClass().getSimpleName());
             return Optional.empty();
+        }
+    }
+
+    /**
+     * Demande la creation d'un compte au Maitre ({@code POST /api/licence/comptes}, meme cle API que {@link
+     * #lireAdministrateurs}), avec un delai borne ({@link #DELAI_COMPTES}). Jamais rejouee automatiquement : la personne
+     * qui a lance la demande peut la relancer (le Maitre traite une demande repetee sans doublon). Echec ferme : vide pour
+     * tout echec (pas de cle, Maitre injoignable, statut autre que 200, contenu inexploitable). Ni la cle ni le contenu
+     * ne sont journalises.
+     */
+    @Override
+    public Optional<ResultatCreation> demanderCreationCompte(DemandeCreation demande) {
+        if (demande == null) {
+            return Optional.empty();
+        }
+        try {
+            String cle = requireCleApi();
+            Map<String, Object> champs = new java.util.LinkedHashMap<>();
+            champs.put("email", demande.email());
+            if (demande.nom() != null) {
+                champs.put("nom", demande.nom());
+            }
+            champs.put("societeId", demande.societeIdServeur());
+            champs.put("role", demande.role());
+            String corps = write(champs);
+            ResponseEntity<String> reponse = restClientComptes.post()
+                    .uri(COMPTES_PATH)
+                    .header(LicenceApiKeyAuthFilter.HEADER, cle)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(corps)
+                    .retrieve()
+                    .toEntity(String.class);
+            if (reponse == null || reponse.getStatusCode().value() != 200) {
+                log.warn("Création de compte : réponse inattendue du Maître ({})",
+                        reponse == null ? "aucune" : reponse.getStatusCode().value());
+                return Optional.empty();
+            }
+            Optional<ResultatCreation> lu = lireResultat(reponse.getBody());
+            if (lu.isEmpty()) {
+                log.warn("Création de compte : contenu invalide reçu du Maître");
+            }
+            return lu;
+        } catch (RestClientResponseException e) {
+            log.warn("Création de compte : demande non traitée par le Maître ({})", e.getStatusCode().value());
+            return Optional.empty();
+        } catch (RuntimeException e) {
+            log.warn("Création de compte : appel impossible auprès du Maître ({})", e.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Lit l'etat du rattachement {@code rattachementId} de ce serveur ({@code GET /api/licence/comptes/{id}}, meme
+     * delai borne que {@link #demanderCreationCompte}, sans rejeu : la lecture periodique repassera). 404 =
+     * {@link EtatRattachement#INCONNU}, 403 = {@link EtatRattachement#NON_AUTORISE}, tout autre echec (Maitre
+     * injoignable, 429, 503, contenu inexploitable) = {@link EtatRattachement#INDISPONIBLE}.
+     */
+    @Override
+    public EtatRattachement statutCreation(Long rattachementId) {
+        if (rattachementId == null || rattachementId <= 0) {
+            throw new IllegalArgumentException("Identifiant de rattachement invalide.");
+        }
+        try {
+            String cle = requireCleApi();
+            ResponseEntity<String> reponse = restClientComptes.get()
+                    .uri(COMPTES_PATH + "/{id}", rattachementId)
+                    .header(LicenceApiKeyAuthFilter.HEADER, cle)
+                    .retrieve()
+                    .toEntity(String.class);
+            if (reponse == null || reponse.getStatusCode().value() != 200) {
+                log.warn("Rattachement : réponse inattendue du Maître ({})",
+                        reponse == null ? "aucune" : reponse.getStatusCode().value());
+                return EtatRattachement.INDISPONIBLE;
+            }
+            Optional<EtatRattachement> etat = lireEtat(reponse.getBody());
+            if (etat.isEmpty()) {
+                log.warn("Rattachement : contenu invalide reçu du Maître");
+            }
+            return etat.orElse(EtatRattachement.INDISPONIBLE);
+        } catch (RestClientResponseException e) {
+            int statut = e.getStatusCode().value();
+            if (statut == 404) {
+                return EtatRattachement.INCONNU;
+            }
+            log.warn("Rattachement : lecture non traitée par le Maître ({})", statut);
+            return statut == 403 ? EtatRattachement.NON_AUTORISE : EtatRattachement.INDISPONIBLE;
+        } catch (RuntimeException e) {
+            log.warn("Rattachement : lecture impossible auprès du Maître ({})", e.getClass().getSimpleName());
+            return EtatRattachement.INDISPONIBLE;
+        }
+    }
+
+    /** Etats que le Maitre peut renvoyer ; les autres valeurs de {@link EtatRattachement} sont propres au client. */
+    private static final java.util.Set<EtatRattachement> ETATS_DU_MAITRE = java.util.EnumSet.of(
+            EtatRattachement.EN_ATTENTE_ACCEPTATION, EtatRattachement.EN_ATTENTE_ACTIVATION, EtatRattachement.ACTIF,
+            EtatRattachement.REFUSE, EtatRattachement.EXPIRE, EtatRattachement.SUSPENDU);
+
+    /** Exactement {@code {"statut": <etat du Maitre>}} (autres champs ignores) ; vide sinon. */
+    private Optional<EtatRattachement> lireEtat(String json) {
+        JsonNode racine = objet(json);
+        JsonNode statut = racine == null ? null : racine.get("statut");
+        if (statut == null || !statut.isTextual()) {
+            return Optional.empty();
+        }
+        return ETATS_DU_MAITRE.stream().filter(e -> e.name().equals(statut.textValue())).findFirst();
+    }
+
+    /**
+     * {@code {"statut": <statut>, "rattachementId": <entier positif, facultatif>}} (autres champs ignores) ; vide pour
+     * tout ecart. {@code ACCEPTATION_DEMANDEE} exige l'identifiant ; {@code REFUSEE} n'en porte jamais.
+     */
+    private Optional<ResultatCreation> lireResultat(String json) {
+        JsonNode racine = objet(json);
+        JsonNode statut = racine == null ? null : racine.get("statut");
+        if (statut == null || !statut.isTextual()) {
+            return Optional.empty();
+        }
+        Optional<ResultatCreation.Statut> lu = java.util.Arrays.stream(ResultatCreation.Statut.values())
+                .filter(s -> s.name().equals(statut.textValue())).findFirst();
+        if (lu.isEmpty()) {
+            return Optional.empty();
+        }
+        if (lu.get() == ResultatCreation.Statut.REFUSEE) {
+            return Optional.of(ResultatCreation.refusee());
+        }
+        JsonNode id = racine.get("rattachementId");
+        Long rattachementId = null;
+        if (id != null && !id.isNull()) {
+            if (!id.isIntegralNumber() || !id.canConvertToLong() || id.longValue() <= 0) {
+                return Optional.empty();
+            }
+            rattachementId = id.longValue();
+        }
+        if (lu.get() == ResultatCreation.Statut.ACCEPTATION_DEMANDEE && rattachementId == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new ResultatCreation(lu.get(), rattachementId));
+    }
+
+    /** Objet JSON, ou {@code null} si le contenu n'en est pas un. */
+    private JsonNode objet(String json) {
+        try {
+            JsonNode racine = objectMapper.readTree(json == null ? "" : json);
+            return racine != null && racine.isObject() ? racine : null;
+        } catch (JsonProcessingException e) {
+            return null;
         }
     }
 
