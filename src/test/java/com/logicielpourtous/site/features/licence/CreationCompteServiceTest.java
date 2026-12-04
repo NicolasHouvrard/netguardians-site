@@ -177,8 +177,9 @@ class CreationCompteServiceTest {
                 new DemandeCreation(email, "Personne Test", 7L, "ROLE_USER", "  Acme SARL  "));
 
         assertThat(rattachements.findById(r.rattachementId()).orElseThrow().getNomSociete()).isEqualTo("Acme SARL");
+        // Hote du serveur (valeur de confiance) d'abord ; libelle entre guillemets, presente comme declare.
         assertThat(notifications.appels.get(0).nomSociete())
-                .contains("Acme SARL").contains("societe-test.exemple.org");
+                .startsWith("societe-test.exemple.org").contains("« Acme SARL »").contains("déclarée par ce serveur");
 
         // Libelle borne ; un caractere de controle le fait ignorer (seul l'hote reste affiche).
         String autre = adresse();
@@ -192,6 +193,13 @@ class CreationCompteServiceTest {
         ResultatCreation r3 = service.demanderCreation(serveur,
                 new DemandeCreation(troisieme, null, 7L, "ROLE_USER", "L".repeat(500)));
         assertThat(rattachements.findById(r3.rattachementId()).orElseThrow().getNomSociete()).hasSize(200);
+        // Caracteres de format (sens d'ecriture, largeur nulle) ou separateurs de ligne : libelle ignore.
+        for (String piege : new String[] { "Acme\u202eLRAS", "Ac\u200bme", "Acme\u2028Cie", "Acme\u2029Cie" }) {
+            String a = adresse();
+            annuaire.existante(a);
+            ResultatCreation rp = service.demanderCreation(serveur, new DemandeCreation(a, null, 7L, "ROLE_USER", piege));
+            assertThat(rattachements.findById(rp.rattachementId()).orElseThrow().getNomSociete()).isNull();
+        }
     }
 
     @Test

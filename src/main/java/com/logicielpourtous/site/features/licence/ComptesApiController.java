@@ -214,9 +214,15 @@ public class ComptesApiController {
         }
     }
 
-    /** Vrai si le texte contient un caractere de controle (retour a la ligne compris). */
+    /**
+     * Vrai si le texte contient un caractere de controle (retour a la ligne compris), un caractere de format (sens
+     * d'ecriture, largeur nulle...) ou un separateur de ligne ou de paragraphe.
+     */
     static boolean contientControle(String texte) {
-        return texte.chars().anyMatch(Character::isISOControl);
+        return texte.codePoints().anyMatch(c -> Character.isISOControl(c)
+                || Character.getType(c) == Character.FORMAT
+                || Character.getType(c) == Character.LINE_SEPARATOR
+                || Character.getType(c) == Character.PARAGRAPH_SEPARATOR);
     }
 
     /** Valeur texte du champ si c'est bien une chaine de longueur admise, sinon {@code null} (absent compris). */

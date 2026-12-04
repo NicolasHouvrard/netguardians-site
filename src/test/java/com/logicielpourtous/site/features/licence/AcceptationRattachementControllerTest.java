@@ -63,6 +63,8 @@ class AcceptationRattachementControllerTest {
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
                         .string(Matchers.allOf(Matchers.containsString("acme.exemple.test"),
                                 Matchers.containsString("&lt;b&gt;Acme&lt;/b&gt; &amp; Cie"),
+                                Matchers.matchesPattern("(?s).*acme\\.exemple\\.test.*déclarée par ce serveur.*"
+                                        + "« &lt;b&gt;Acme.*"),
                                 Matchers.not(Matchers.containsString("<b>Acme</b>")),
                                 Matchers.containsString("/accepter"), Matchers.containsString("/refuser"))));
 

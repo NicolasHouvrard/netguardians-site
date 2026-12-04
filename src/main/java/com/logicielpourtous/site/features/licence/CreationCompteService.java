@@ -582,14 +582,15 @@ public class CreationCompteService {
     }
 
     /**
-     * Ce que la personne lit dans la demande : le libelle declare par le serveur et l'hote du serveur, ou l'un des deux,
-     * sinon rien.
+     * Ce que la personne lit dans la demande : l'hote du serveur (connu du Maitre) d'abord, puis le libelle entre
+     * guillemets, presente comme declare par ce serveur ; l'un des deux s'il manque l'autre, sinon rien.
      */
     static String libelleDemande(String nomSociete, String hote) {
         if (nomSociete == null || nomSociete.isBlank()) {
             return hote;
         }
-        return hote == null ? nomSociete : nomSociete + " (serveur " + hote + ")";
+        String declare = "société déclarée par ce serveur : « " + nomSociete + " »";
+        return hote == null ? declare : hote + " (" + declare + ")";
     }
 
     /** Le Maitre ne connait pas le nom des societes des serveurs : l'hote public du serveur, sinon rien. */

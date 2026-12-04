@@ -178,7 +178,11 @@ class ComptesApiControllerTest {
                 "{\"email\":\"a@exemple.test\",\"societeId\":42,\"role\":\"EMPLOYE\",\"nomSociete\":\"" + "S".repeat(201) + "\"}",
                 "{\"email\":\"a@exemple.test\",\"societeId\":42,\"role\":\"EMPLOYE\",\"nomSociete\":\"Acme\\u0007\"}",
                 "{\"email\":\"a@exemple.test\",\"societeId\":42,\"role\":\"EMPLOYE\",\"nomSociete\":\"Acme\\nCie\"}",
-                "{\"email\":\"a@exemple.test\",\"societeId\":42,\"role\":\"EMPLOYE\",\"nomSociete\":12}");
+                "{\"email\":\"a@exemple.test\",\"societeId\":42,\"role\":\"EMPLOYE\",\"nomSociete\":12}",
+                "{\"email\":\"a@exemple.test\",\"societeId\":42,\"role\":\"EMPLOYE\",\"nomSociete\":\"Acme\\u202eLRAS\"}",
+                "{\"email\":\"a@exemple.test\",\"societeId\":42,\"role\":\"EMPLOYE\",\"nomSociete\":\"Ac\\u200bme\"}",
+                "{\"email\":\"a@exemple.test\",\"societeId\":42,\"role\":\"EMPLOYE\",\"nomSociete\":\"Acme\\u2028Cie\"}",
+                "{\"email\":\"a@exemple.test\",\"societeId\":42,\"role\":\"EMPLOYE\",\"nomSociete\":\"Acme\\u2029Cie\"}");
         for (String corps : corpsInvalides) {
             String reponse = mockMvc.perform(poster(serveur.getId(), corps))
                     .andExpect(status().isBadRequest())
