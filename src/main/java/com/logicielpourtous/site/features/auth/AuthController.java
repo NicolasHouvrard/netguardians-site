@@ -263,7 +263,8 @@ public class AuthController {
     public String resendVerification(@RequestParam String email) {
         userRepository.findByEmail(email.trim().toLowerCase()).ifPresent(user -> {
             // Jamais pour un compte deja verifie (puis desactive) : un jeton ne doit signifier « jamais verifie ».
-            if (!user.isActive() && user.getEmailVerifiedAt() == null) {
+            // Les comptes ouverts par la connexion unique ne passent pas par la verification d'inscription.
+            if (!user.isActive() && user.getEmailVerifiedAt() == null && !ouvertParConnexionUnique(user)) {
                 String token = UUID.randomUUID().toString();
                 user.setEmailVerificationToken(token);
                 userRepository.save(user);
@@ -282,11 +283,21 @@ public class AuthController {
             return "feature/auth/register-verify-error";
         }
         User user = opt.get();
+        if (ouvertParConnexionUnique(user)) {
+            // Meme reponse qu'un lien inconnu : ces comptes ne passent pas par la verification d'inscription.
+            model.addAttribute("error", "Lien invalide ou déjà utilisé.");
+            return "feature/auth/register-verify-error";
+        }
         user.setActive(true);
         user.setEmailVerificationToken(null);
         user.marquerEmailVerifie();
         userRepository.save(user);
         return "redirect:/login?verified=true";
+    }
+
+    /** Compte ouvert par la connexion unique (ou en attente de sa premiere connexion unique). */
+    private static boolean ouvertParConnexionUnique(User user) {
+        return user.isSsoSeulement() || user.isInvitationEnAttente();
     }
 
     @GetMapping("/login")

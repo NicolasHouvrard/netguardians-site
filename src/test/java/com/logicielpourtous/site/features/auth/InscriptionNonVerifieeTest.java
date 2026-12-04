@@ -422,6 +422,60 @@ class InscriptionNonVerifieeTest {
         assertThat(jetonDe(email)).isNotNull().isNotEqualTo(avant);
     }
 
+    // ── Comptes ouverts par la connexion unique : pas de verification d'inscription ──
+
+    @Test
+    void renvoiPublic_pourUnCompteConnexionUniqueSeulement_neRegenerePasDeJeton_reponseNeutre() throws Exception {
+        String email = nouvelEmail();
+        inscrire(email, nouveauSiren());
+        String avant = jetonDe(email);
+        jdbc.update("UPDATE users SET sso_seulement = TRUE WHERE email = ?", email);
+
+        mockMvc.perform(post("/register/resend").param("email", email))
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrlPattern("/register/email-sent?sent&email=*"));
+
+        assertThat(jetonDe(email)).isEqualTo(avant);
+    }
+
+    @Test
+    void renvoiPublic_pourUneInvitationEnAttente_neRegenerePasDeJeton_reponseNeutre() throws Exception {
+        String email = nouvelEmail();
+        inscrire(email, nouveauSiren());
+        jdbc.update("UPDATE users SET invitation_en_attente = TRUE, sso_seulement = TRUE, "
+                + "email_verification_token = NULL WHERE email = ?", email);
+
+        mockMvc.perform(post("/register/resend").param("email", email))
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrlPattern("/register/email-sent?sent&email=*"));
+
+        assertThat(jetonDe(email)).isNull();
+    }
+
+    @Test
+    void lienDeVerification_pourUnCompteConnexionUniqueOuEnAttente_nActiveRien_commeUnLienInconnu() throws Exception {
+        String inconnu = sansCsrf(mockMvc.perform(get("/register/verify").param("token", UUID.randomUUID().toString()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        for (String colonnes : List.of("sso_seulement = TRUE", "invitation_en_attente = TRUE, sso_seulement = TRUE")) {
+            String email = nouvelEmail();
+            inscrire(email, nouveauSiren());
+            jdbc.update("UPDATE users SET " + colonnes + " WHERE email = ?", email);
+
+            String reponse = sansCsrf(mockMvc.perform(get("/register/verify").param("token", jetonDe(email)))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+            assertThat(reponse).isEqualTo(inconnu);
+            assertThat(compter("SELECT COUNT(*) FROM users WHERE email = ? AND active = FALSE "
+                    + "AND email_verified_at IS NULL", email)).isEqualTo(1);
+        }
+    }
+
+    /** Page sans le jeton CSRF, qui change a chaque requete. */
+    private static String sansCsrf(String html) {
+        return html.replaceAll("<meta name=\"_csrf\"[^>]*>", "")
+                .replaceAll("<input type=\"hidden\" name=\"_csrf\"[^>]*>", "");
+    }
+
     @Test
     void dateDeVerification_videALInscription_renseigneeParLeLien_conserveeApresDesactivation() throws Exception {
         String email = nouvelEmail();
