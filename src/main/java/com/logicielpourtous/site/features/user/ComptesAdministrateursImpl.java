@@ -1,7 +1,5 @@
 package com.logicielpourtous.site.features.user;
 
-import java.security.SecureRandom;
-import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -29,8 +27,6 @@ import com.logicielpourtous.site.features.role.RoleRepository;
 public class ComptesAdministrateursImpl implements ComptesAdministrateurs {
 
     static final String ROLE_ADMIN = "ROLE_ADMIN";
-
-    private static final SecureRandom ALEA = new SecureRandom();
 
     private final UserRepository users;
     private final AppartenanceRepository appartenances;
@@ -219,12 +215,7 @@ public class ComptesAdministrateursImpl implements ComptesAdministrateurs {
     }
 
     private Tenant tenantDuServeur() {
-        return users.findActifsAvecRole(ROLE_ADMIN).stream()
-                .map(User::getTenant)
-                .filter(t -> t != null)
-                .findFirst()
-                .or(tenants::findFirstByOrderByIdAsc)
-                .orElseThrow(() -> new IllegalStateException("Aucun tenant sur ce serveur."));
+        return ComptesLocaux.tenantDuServeur(users, tenants);
     }
 
     private static String normaliser(String email) {
@@ -232,8 +223,6 @@ public class ComptesAdministrateursImpl implements ComptesAdministrateurs {
     }
 
     private static String secretJetable() {
-        byte[] octets = new byte[32];
-        ALEA.nextBytes(octets);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(octets);
+        return ComptesLocaux.secretJetable();
     }
 }

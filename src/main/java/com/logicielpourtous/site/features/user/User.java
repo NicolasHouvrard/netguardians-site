@@ -50,7 +50,12 @@ public class User implements java.io.Serializable {
     private boolean active = true;
 
     public boolean isActive() { return active; }
-    public void setActive(boolean active) { this.active = active; }
+
+    /** Tout changement explicite de l'etat actif clot l'invitation en attente (voir {@link #invitationEnAttente}). */
+    public void setActive(boolean active) {
+        this.active = active;
+        this.invitationEnAttente = false;
+    }
 
     @Column(name = "must_change_password")
     private Boolean mustChangePassword = false;
@@ -131,7 +136,28 @@ public class User implements java.io.Serializable {
     private boolean invitationEnAttente;
 
     public boolean isInvitationEnAttente() { return invitationEnAttente; }
-    public void setInvitationEnAttente(boolean invitationEnAttente) { this.invitationEnAttente = invitationEnAttente; }
+
+    /** Met le compte en attente de sa premiere connexion : inactif, invitation en attente, adresse non verifiee. */
+    public void creeEnAttenteInvitation() {
+        this.active = false;
+        this.invitationEnAttente = true;
+        this.emailVerifiedAt = null;
+    }
+
+    /**
+     * Premiere connexion d'un compte en attente (ouvert seulement par la connexion unique) : actif, invitation close,
+     * adresse verifiee.
+     *
+     * @throws IllegalStateException si le compte n'est pas un compte inactif en attente de connexion unique
+     */
+    public void activerInvitation() {
+        if (!invitationEnAttente || !ssoSeulement || active) {
+            throw new IllegalStateException("Ce compte n'est pas en attente d'activation.");
+        }
+        this.active = true;
+        this.invitationEnAttente = false;
+        marquerEmailVerifie();
+    }
 
     /** Vrai si {@link #changerEmail} refuserait cette adresse (compte de la connexion unique, adresse differente). */
     public boolean changementEmailInterdit(String nouvelleAdresse) {

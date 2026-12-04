@@ -1,9 +1,6 @@
 package com.logicielpourtous.site.features.user;
 
-import java.security.SecureRandom;
-import java.util.Base64;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 
 import org.slf4j.Logger;
@@ -32,17 +29,20 @@ import com.logicielpourtous.site.features.role.RoleRepository;
  *   <li>{@link Statut#INVITATION_ENVOYEE} : le compte local est cree en attente (voir {@link #creerCompteEnAttente}) ;
  *       la premiere connexion par la connexion unique avec l'adresse verifiee l'active.</li>
  *   <li>{@link Statut#ACCEPTATION_DEMANDEE} : la demande est gardee ({@link CreationCompteEnAttente}) sans compte ;
- *       {@link #rafraichirEnAttente()} cree le compte en attente une fois la demande acceptee.</li>
+ *       {@link #rafraichirEnAttente()} cree le compte en attente une fois la demande acceptee (ou, si le compte existe
+ *       deja, lui ajoute l'appartenance a cette societe).</li>
  *   <li>{@link Statut#DEJA_ACTIF}, {@link Statut#REFUSEE} : rien n'est cree.</li>
  *   <li>Maitre injoignable ou reponse inexploitable : {@link IllegalStateException} au message generique, rien n'est
  *       cree.</li>
  * </ul>
- * Le role demande est verifie AVANT l'appel : seulement {@link #ROLES_DEMANDABLES}, et present dans ce serveur.
+ * Verifies AVANT l'appel : l'adresse, le role (seulement {@link #ROLES_DEMANDABLES}, et present dans ce serveur) et la
+ * societe (presente dans le registre de ce serveur).
  * <p>
  * Compte en attente : inactif, invitation en attente, ouvert seulement par la connexion unique, e-mail non verifie, mot
- * de passe local = empreinte d'un secret aleatoire jetable (jamais conserve ni journalise), tenant de ce serveur (meme
- * regle que {@link ComptesAdministrateursImpl}), le role demande sur sa fiche et dans une {@link Appartenance} a ce
- * tenant (portant la societe si elle existe dans le registre de ce serveur).
+ * de passe local = empreinte d'un secret aleatoire jetable, le role demande sur sa fiche et dans une {@link Appartenance}
+ * a la societe. Tenant (fiche et appartenance) : le tenant proprietaire de la societe
+ * ({@code societes_identites.proprietaire_tenant_id}), a defaut celui de ce serveur (meme regle que {@code
+ * ManagersService}).
  */
 @Service
 @Conditional(SurServeurNonMaitre.class)
@@ -53,7 +53,6 @@ public class CreationCompteDistante {
             Set.of("ROLE_COLLABORATEUR", "ROLE_GESTIONNAIRE", "ROLE_USER", "ROLE_CLIENT");
 
     private static final Logger log = LoggerFactory.getLogger(CreationCompteDistante.class);
-    private static final SecureRandom ALEA = new SecureRandom();
     private static final int NOM_MAX = 200;
     private static final String MESSAGE_INDISPONIBLE = "Création de compte impossible pour le moment : réessayez plus tard.";
 
@@ -87,7 +86,7 @@ public class CreationCompteDistante {
      * transaction ne doit envelopper cet appel (appel reseau) : chaque ecriture locale a la sienne.
      *
      * @return la reponse du Maitre
-     * @throws IllegalArgumentException adresse invalide ou role non demandable (aucun appel au Maitre)
+     * @throws IllegalArgumentException adresse invalide, role non demandable, societe absente ou inconnue (aucun appel)
      * @throws IllegalStateException un compte existe deja pour cette adresse sur ce serveur (aucun appel), ou le Maitre
      *                               n'a pas pu traiter la demande (rien n'est cree)
      */
@@ -95,25 +94,31 @@ public class CreationCompteDistante {
         String adresse = AdressesEmail.normaliser(email)
                 .orElseThrow(() -> new IllegalArgumentException("Adresse invalide."));
         roleDemandable(role);
+        if (societeId == null || jdbc.queryForList("SELECT id FROM societes_identites WHERE id = ?", Long.class,
+                societeId).isEmpty()) {
+            throw new IllegalArgumentException("Société inconnue.");
+        }
         if (!users.findAllByEmailIgnoreCase(adresse).isEmpty()) {
             throw new IllegalStateException("Un compte existe déjà pour cette adresse sur ce serveur.");
         }
-        String nomNettoye = nom == null || nom.isBlank() ? null : nom.strip();
+        String nomNettoye = nom == null || nom.isBlank() ? null : borne(nom.strip());
         ResultatCreation resultat = maitre.demanderCreationCompte(
                         new DemandeCreation(adresse, nomNettoye, societeId, role))
                 .orElseThrow(() -> new IllegalStateException(MESSAGE_INDISPONIBLE));
         switch (resultat.statut()) {
             case INVITATION_ENVOYEE -> transactions.executeWithoutResult(
                     t -> creerCompteEnAttente(adresse, nomNettoye, societeId, role));
-            case ACCEPTATION_DEMANDEE -> transactions.executeWithoutResult(t -> {
+            case ACCEPTATION_DEMANDEE -> {
                 if (resultat.rattachementId() == null) {
                     throw new IllegalStateException(MESSAGE_INDISPONIBLE);
                 }
-                if (!enAttente.existsById(resultat.rattachementId())) {
-                    enAttente.save(new CreationCompteEnAttente(resultat.rattachementId(), adresse, nomNettoye,
-                            societeId, role));
-                }
-            });
+                transactions.executeWithoutResult(t -> {
+                    if (!enAttente.existsById(resultat.rattachementId())) {
+                        enAttente.save(new CreationCompteEnAttente(resultat.rattachementId(), adresse, nomNettoye,
+                                societeId, role));
+                    }
+                });
+            }
             case DEJA_ACTIF, REFUSEE -> {
                 // Rien a creer ici.
             }
@@ -122,31 +127,30 @@ public class CreationCompteDistante {
     }
 
     /**
-     * Relit sur le Maitre l'etat de chaque demande en attente d'acceptation :
+     * Relit sur le Maitre l'etat de chaque demande en attente d'acceptation, de la plus ancienne a la plus recente :
      * <ul>
      *   <li>acceptee ({@link EtatRattachement#EN_ATTENTE_ACTIVATION}, ou deja {@link EtatRattachement#ACTIF}) : le compte
-     *       local en attente est cree (s'il n'existe pas deja), puis la demande est supprimee ;</li>
+     *       local en attente est cree, ou, s'il existe deja, l'appartenance a cette societe lui est ajoutee si elle
+     *       manque ; puis la demande est supprimee (meme transaction) ;</li>
      *   <li>refusee, expiree ou inconnue du Maitre : la demande est supprimee, sans compte ;</li>
      *   <li>toujours en attente ou suspendue : gardee ;</li>
      *   <li>Maitre indisponible ou ce serveur non autorise : gardee, et le passage s'arrete (repris au suivant).</li>
      * </ul>
-     * L'echec d'une demande est journalise sans la donnee personnelle ; il n'empeche pas les suivantes.
+     * L'echec d'une demande (lecture comprise) est journalise sans donnee personnelle et la demande est gardee ; il
+     * n'empeche pas les suivantes.
      */
     public void rafraichirEnAttente() {
         for (CreationCompteEnAttente ligne : enAttente.findAllByOrderByCreeAAscRattachementIdAsc()) {
-            EtatRattachement etat = maitre.statutCreation(ligne.getRattachementId());
-            if (etat == null || etat == EtatRattachement.INDISPONIBLE || etat == EtatRattachement.NON_AUTORISE) {
-                return;
-            }
             try {
+                EtatRattachement etat = maitre.statutCreation(ligne.getRattachementId());
+                if (etat == null || etat == EtatRattachement.INDISPONIBLE || etat == EtatRattachement.NON_AUTORISE) {
+                    return;
+                }
                 switch (etat) {
                     case EN_ATTENTE_ACTIVATION, ACTIF -> {
                         roleDemandable(ligne.getRole());
                         transactions.executeWithoutResult(t -> {
-                            if (users.findAllByEmailIgnoreCase(ligne.getEmail()).isEmpty()) {
-                                creerCompteEnAttente(ligne.getEmail(), ligne.getNom(), ligne.getSocieteId(),
-                                        ligne.getRole());
-                            }
+                            accepter(ligne);
                             enAttente.deleteById(ligne.getRattachementId());
                         });
                     }
@@ -163,29 +167,51 @@ public class CreationCompteDistante {
         }
     }
 
+    /** Demande acceptee : compte en attente, ou appartenance ajoutee au compte existant si elle manque. */
+    private void accepter(CreationCompteEnAttente ligne) {
+        List<User> existants = users.findAllByEmailIgnoreCase(ligne.getEmail());
+        if (existants.isEmpty()) {
+            creerCompteEnAttente(ligne.getEmail(), ligne.getNom(), ligne.getSocieteId(), ligne.getRole());
+            return;
+        }
+        if (existants.size() > 1) {
+            throw new IllegalStateException("Plusieurs comptes pour cette adresse.");
+        }
+        User user = existants.get(0);
+        Tenant tenant = tenantDeLaSociete(ligne.getSocieteId());
+        boolean dejaMembre = appartenances.findByUserIdOrderById(user.getId()).stream()
+                .anyMatch(a -> ligne.getSocieteId().equals(a.getSocieteId()));
+        if (!dejaMembre) {
+            ajouterAppartenance(user.getId(), tenant, ligne.getSocieteId(), roleDemandable(ligne.getRole()));
+        }
+    }
+
     /** Cree le compte local en attente d'activation (voir la description de la classe). */
     private void creerCompteEnAttente(String adresse, String nom, Long societeId, String nomRole) {
         Role role = roleDemandable(nomRole);
-        Tenant tenant = tenantDuServeur();
-        String affiche = nom == null || nom.isBlank() ? adresse : nom.strip();
+        Tenant tenant = tenantDeLaSociete(societeId);
+        String affiche = nom == null || nom.isBlank() ? adresse : borne(nom.strip());
 
         User user = new User();
         user.setEmail(adresse);
-        user.setFullName(affiche.length() > NOM_MAX ? affiche.substring(0, NOM_MAX) : affiche);
+        user.setFullName(affiche);
         // Secret aleatoire jetable : seule son empreinte est enregistree, il n'est ni conserve ni journalise.
-        user.setPassword(passwordEncoder.encode(secretJetable()));
+        user.setPassword(passwordEncoder.encode(ComptesLocaux.secretJetable()));
         user.setMustChangePassword(false);
         user.setSsoSeulement(true);
-        user.setActive(false);
-        user.setInvitationEnAttente(true);
         user.setTenant(tenant);
         user.getRoles().add(role);
+        user.creeEnAttenteInvitation();
         User enregistre = users.saveAndFlush(user);
 
+        ajouterAppartenance(enregistre.getId(), tenant, societeId, role);
+    }
+
+    private void ajouterAppartenance(Long userId, Tenant tenant, Long societeId, Role role) {
         Appartenance appartenance = new Appartenance();
-        appartenance.setUserId(enregistre.getId());
+        appartenance.setUserId(userId);
         appartenance.setTenant(tenant);
-        appartenance.setSocieteId(societeDuRegistre(societeId).orElse(null));
+        appartenance.setSocieteId(societeId);
         appartenance.getRoles().add(role);
         appartenances.save(appartenance);
     }
@@ -203,27 +229,28 @@ public class CreationCompteDistante {
                 .orElseThrow(() -> new IllegalArgumentException("Rôle non disponible pour une création de compte."));
     }
 
-    /** La societe, seulement si elle figure dans le registre de ce serveur. */
-    private Optional<Long> societeDuRegistre(Long societeId) {
-        if (societeId == null) {
-            return Optional.empty();
+    /**
+     * Tenant proprietaire de la societe (ligne verrouillee en partage le temps de la transaction), a defaut celui de ce
+     * serveur.
+     *
+     * @throws IllegalStateException societe absente du registre, ou tenant proprietaire introuvable
+     */
+    private Tenant tenantDeLaSociete(Long societeId) {
+        List<Long> lignes = societeId == null ? List.of()
+                : jdbc.query("SELECT proprietaire_tenant_id FROM societes_identites WHERE id = ? FOR SHARE",
+                        (rs, i) -> rs.getObject(1, Long.class), societeId);
+        if (lignes.isEmpty()) {
+            throw new IllegalStateException("Société absente du registre.");
         }
-        List<Long> trouvees = jdbc.queryForList("SELECT id FROM societes_identites WHERE id = ?", Long.class, societeId);
-        return trouvees.stream().findFirst();
+        Long proprietaire = lignes.get(0);
+        if (proprietaire == null) {
+            return ComptesLocaux.tenantDuServeur(users, tenants);
+        }
+        return tenants.findById(proprietaire)
+                .orElseThrow(() -> new IllegalStateException("Tenant propriétaire de la société introuvable."));
     }
 
-    private Tenant tenantDuServeur() {
-        return users.findActifsAvecRole(ComptesAdministrateursImpl.ROLE_ADMIN).stream()
-                .map(User::getTenant)
-                .filter(t -> t != null)
-                .findFirst()
-                .or(tenants::findFirstByOrderByIdAsc)
-                .orElseThrow(() -> new IllegalStateException("Aucun tenant sur ce serveur."));
-    }
-
-    private static String secretJetable() {
-        byte[] octets = new byte[32];
-        ALEA.nextBytes(octets);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(octets);
+    private static String borne(String texte) {
+        return texte.length() > NOM_MAX ? texte.substring(0, NOM_MAX) : texte;
     }
 }

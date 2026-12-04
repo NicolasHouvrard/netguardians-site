@@ -120,8 +120,20 @@ class OidcSocialLoginUserServiceTest {
     private static User compteEnAttente(String email) {
         User u = compte(email, false);
         u.setSsoSeulement(true);
-        u.setInvitationEnAttente(true);
+        u.creeEnAttenteInvitation();
         return u;
+    }
+
+    @Test
+    void un_compte_en_attente_desactive_par_l_equipe_n_est_pas_active() {
+        User enAttente = compteEnAttente("invite@example.org");
+        enAttente.setActive(false);
+        when(repo.findAllByEmailIgnoreCase("invite@example.org")).thenReturn(List.of(enAttente));
+
+        assertThat(refus(identite("invite@example.org", true), "authelia").getMessage()).isEqualTo(MESSAGE);
+
+        assertThat(enAttente.isActive()).isFalse();
+        verify(repo, never()).save(any());
     }
 
     @Test
@@ -175,7 +187,7 @@ class OidcSocialLoginUserServiceTest {
         when(repo.findAllByEmailIgnoreCase("desactive@example.org")).thenReturn(List.of(desactive));
         // Invitation en attente mais compte ouvert aussi par mot de passe : jamais active par cette voie.
         User local = compte("local@example.org", false);
-        local.setInvitationEnAttente(true);
+        local.creeEnAttenteInvitation();
         when(repo.findAllByEmailIgnoreCase("local@example.org")).thenReturn(List.of(local));
 
         refus(identite("desactive@example.org", true), "authelia");

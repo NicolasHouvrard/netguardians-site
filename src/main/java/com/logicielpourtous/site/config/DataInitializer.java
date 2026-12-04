@@ -39,6 +39,7 @@ public class DataInitializer {
                 jdbc.execute("""
                     UPDATE public.users u SET active = true
                     WHERE (u.active IS NULL OR u.active = false)
+                    AND NOT COALESCE(u.invitation_en_attente, false)
                     AND (
                         u.email_verification_token IS NULL
                         OR EXISTS (
@@ -50,7 +51,8 @@ public class DataInitializer {
                 """);
             } catch (Exception e) {
                 // Fallback si les colonnes/tables n'existent pas encore
-                jdbc.execute("UPDATE public.users SET active = true WHERE active IS NULL OR active = false");
+                jdbc.execute("UPDATE public.users SET active = true WHERE (active IS NULL OR active = false) "
+                        + "AND NOT COALESCE(invitation_en_attente, false)");
             }
 
             // ── Déduplication admin_modules (évite IncorrectResultSizeDataAccessException) ──

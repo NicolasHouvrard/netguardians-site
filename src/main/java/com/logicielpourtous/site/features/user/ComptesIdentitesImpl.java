@@ -1,8 +1,5 @@
 package com.logicielpourtous.site.features.user;
 
-import java.security.SecureRandom;
-import java.util.Base64;
-
 import org.springframework.context.annotation.Conditional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -27,7 +24,6 @@ import com.logicielpourtous.site.features.commun.TenantRepository;
 @Conditional(SurMaitre.class)
 public class ComptesIdentitesImpl implements ComptesIdentites {
 
-    private static final SecureRandom ALEA = new SecureRandom();
     private static final int NOM_MAX = 200;
 
     private final UserRepository users;
@@ -62,17 +58,10 @@ public class ComptesIdentitesImpl implements ComptesIdentites {
     }
 
     private Tenant tenantDuServeur() {
-        return users.findActifsAvecRole(ComptesAdministrateursImpl.ROLE_ADMIN).stream()
-                .map(User::getTenant)
-                .filter(t -> t != null)
-                .findFirst()
-                .or(tenants::findFirstByOrderByIdAsc)
-                .orElseThrow(() -> new IllegalStateException("Aucun tenant sur ce serveur."));
+        return ComptesLocaux.tenantDuServeur(users, tenants);
     }
 
     private static String secretJetable() {
-        byte[] octets = new byte[32];
-        ALEA.nextBytes(octets);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(octets);
+        return ComptesLocaux.secretJetable();
     }
 }

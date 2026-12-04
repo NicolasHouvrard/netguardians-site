@@ -93,9 +93,7 @@ public class OidcSocialLoginUserService extends OidcUserService {
                 throw refus();
             }
             // Premiere connexion : l'adresse est verifiee (controle ci-dessus) et la personne a ouvert sa session.
-            compte.setActive(true);
-            compte.setInvitationEnAttente(false);
-            compte.marquerEmailVerifie();
+            compte.activerInvitation();
             userRepository.save(compte);
         }
 
