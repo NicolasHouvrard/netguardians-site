@@ -103,7 +103,7 @@ public class CreationCompteDistante {
         }
         String nomNettoye = nom == null || nom.isBlank() ? null : borne(nom.strip());
         ResultatCreation resultat = maitre.demanderCreationCompte(
-                        new DemandeCreation(adresse, nomNettoye, societeId, role))
+                        new DemandeCreation(adresse, nomNettoye, societeId, role, libelleSociete(societeId)))
                 .orElseThrow(() -> new IllegalStateException(MESSAGE_INDISPONIBLE));
         switch (resultat.statut()) {
             case INVITATION_ENVOYEE -> transactions.executeWithoutResult(
@@ -248,6 +248,32 @@ public class CreationCompteDistante {
         }
         return tenants.findById(proprietaire)
                 .orElseThrow(() -> new IllegalStateException("Tenant propriétaire de la société introuvable."));
+    }
+
+    /**
+     * Libelle de la societe montre a la personne par le Maitre : nom de sa fiche (client ou partenaire), a defaut nom du
+     * tenant proprietaire, a defaut celui de ce serveur. Facultatif : {@code null} s'il est introuvable (la demande part
+     * quand meme).
+     */
+    private String libelleSociete(Long societeId) {
+        try {
+            List<String> noms = jdbc.query("SELECT COALESCE("
+                    + "CASE si.fiche_type WHEN 'customers' THEN (SELECT c.companyname FROM customers c WHERE c.id = si.fiche_id) "
+                    + "WHEN 'partner_esns' THEN (SELECT p.company_name FROM partner_esns p WHERE p.id = si.fiche_id) END, "
+                    + "(SELECT t.name FROM tenants t WHERE t.id = si.proprietaire_tenant_id)) "
+                    + "FROM societes_identites si WHERE si.id = ?", (rs, i) -> rs.getString(1), societeId);
+            String nom = noms.isEmpty() ? null : noms.get(0);
+            if (nom == null || nom.isBlank()) {
+                nom = ComptesLocaux.tenantDuServeur(users, tenants).getName();
+            }
+            if (nom == null || nom.isBlank() || nom.chars().anyMatch(Character::isISOControl)) {
+                return null;
+            }
+            return borne(nom.strip());
+        } catch (RuntimeException e) {
+            log.warn("Libellé de société indisponible ({})", e.getClass().getSimpleName());
+            return null;
+        }
     }
 
     private static String borne(String texte) {

@@ -49,10 +49,11 @@ public class ComptesApiController {
     static final int EMAIL_MAX = 254;
     static final int NOM_MAX = 200;
     static final int ROLE_MAX = 50;
+    static final int NOM_SOCIETE_MAX = 200;
     private static final String RETRY_APRES_SECONDES = "30";
     /** La limite d'adresses est horaire : inutile de rejouer avant quelques minutes. */
     private static final String RETRY_APRES_LIMITE_SECONDES = "600";
-    private static final Set<String> CHAMPS = Set.of("email", "nom", "societeId", "role");
+    private static final Set<String> CHAMPS = Set.of("email", "nom", "societeId", "role", "nomSociete");
 
     /** Lecture stricte : doublons de cle et suite apres le premier objet refuses. */
     private static final ObjectMapper LECTEUR = new ObjectMapper()
@@ -198,16 +199,24 @@ public class ComptesApiController {
             String email = texte(corps, "email", EMAIL_MAX, true);
             String nom = texte(corps, "nom", NOM_MAX, false);
             String role = texte(corps, "role", ROLE_MAX, true);
+            String nomSociete = texte(corps, "nomSociete", NOM_SOCIETE_MAX, false);
             JsonNode societe = corps.get("societeId");
             if (email == null || role == null || societe == null || !societe.isIntegralNumber()
                     || !societe.canConvertToLong() || societe.asLong() <= 0
-                    || (corps.has("nom") && !corps.get("nom").isNull() && nom == null)) {
+                    || (corps.has("nom") && !corps.get("nom").isNull() && nom == null)
+                    || (corps.has("nomSociete") && !corps.get("nomSociete").isNull()
+                            && (nomSociete == null || contientControle(nomSociete)))) {
                 return null;
             }
-            return new DemandeCreation(email, nom, societe.asLong(), role);
+            return new DemandeCreation(email, nom, societe.asLong(), role, nomSociete);
         } catch (IOException | RuntimeException e) {
             return null;
         }
+    }
+
+    /** Vrai si le texte contient un caractere de controle (retour a la ligne compris). */
+    static boolean contientControle(String texte) {
+        return texte.chars().anyMatch(Character::isISOControl);
     }
 
     /** Valeur texte du champ si c'est bien une chaine de longueur admise, sinon {@code null} (absent compris). */

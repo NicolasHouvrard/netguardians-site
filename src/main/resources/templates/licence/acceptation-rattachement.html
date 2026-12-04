@@ -10,6 +10,8 @@
     <section class="mb-4" th:if="${mode == 'demande'}">
         <p>Une société souhaite vous donner accès à son espace avec votre adresse e-mail.</p>
         <dl class="row">
+            <dt class="col-sm-3" th:if="${nomSociete != null}">Société (déclarée par son serveur)</dt>
+            <dd class="col-sm-9" th:if="${nomSociete != null}" th:text="${nomSociete}">société</dd>
             <dt class="col-sm-3">Serveur de la société</dt>
             <dd class="col-sm-9" th:text="${societe != null ? societe : 'Non précisé'}">serveur</dd>
             <dt class="col-sm-3">Rôle proposé</dt>

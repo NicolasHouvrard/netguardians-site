@@ -92,10 +92,18 @@ class LicenceClientComptesTest {
     }
 
     @Test
+    void le_libelle_de_la_societe_est_envoye() throws IOException {
+        client.demanderCreationCompte(new DemandeCreation("marie@exemple.org", "Marie", 7L, "ROLE_USER", "Acme SARL"));
+
+        assertThat(JSON.readTree(corpsRecu).get("nomSociete").textValue()).isEqualTo("Acme SARL");
+    }
+
+    @Test
     void sans_nom_le_champ_n_est_pas_envoye() throws IOException {
         client.demanderCreationCompte(new DemandeCreation("marie@exemple.org", null, 7L, "ROLE_USER"));
 
         assertThat(JSON.readTree(corpsRecu).has("nom")).isFalse();
+        assertThat(JSON.readTree(corpsRecu).has("nomSociete")).isFalse();
     }
 
     @Test

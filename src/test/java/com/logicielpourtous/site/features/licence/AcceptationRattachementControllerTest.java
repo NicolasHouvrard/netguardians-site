@@ -62,6 +62,8 @@ class AcceptationRattachementControllerTest {
                 .andExpect(header().string("Referrer-Policy", "no-referrer"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
                         .string(Matchers.allOf(Matchers.containsString("acme.exemple.test"),
+                                Matchers.containsString("&lt;b&gt;Acme&lt;/b&gt; &amp; Cie"),
+                                Matchers.not(Matchers.containsString("<b>Acme</b>")),
                                 Matchers.containsString("/accepter"), Matchers.containsString("/refuser"))));
 
         mockMvc.perform(post(page(cas) + "/accepter").with(user(cas.personne())).with(csrf()).session(parAuthelia()))
@@ -253,6 +255,7 @@ class AcceptationRattachementControllerTest {
         r.setLicenceServeurId(serveur().getId());
         r.setSocieteIdServeur(42L);
         r.setRole("COLLABORATEUR");
+        r.setNomSociete("<b>Acme</b> & Cie");
         r.setEtat(RattachementCompte.Etat.EN_ATTENTE_ACCEPTATION);
         r.setJetonHash(LicenceCles.hash(jeton));
         r.setExpireA(expireA);

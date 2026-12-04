@@ -192,7 +192,8 @@ public class CreationCompteService {
         }
     }
 
-    private record Demande(LicenceServeur serveur, String email, String nom, Long societe, String role) {
+    private record Demande(LicenceServeur serveur, String email, String nom, Long societe, String role,
+                           String nomSociete) {
     }
 
     private enum Envoi { AUCUN, INVITATION, ACCEPTATION }
@@ -228,7 +229,8 @@ public class CreationCompteService {
         if (nom != null && nom.length() > NOM_MAX) {
             nom = nom.substring(0, NOM_MAX);
         }
-        return Optional.of(new Demande(serveur.get(), email.get(), nom, demande.societeIdServeur(), demande.role()));
+        return Optional.of(new Demande(serveur.get(), email.get(), nom, demande.societeIdServeur(), demande.role(),
+                libelleDeclare(demande.nomSociete())));
     }
 
     private ResultatCreation traiter(Demande d, AnnuaireIdentites annuaireDisponible,
@@ -324,7 +326,8 @@ public class CreationCompteService {
     private void envoyerAcceptation(Decision decision, Demande d, NotificationsCreation notificationsDisponibles) {
         RattachementCompte r = decision.rattachement();
         try {
-            notificationsDisponibles.demanderAcceptation(r, decision.jetonClair(), libelleSociete(d.serveur()));
+            notificationsDisponibles.demanderAcceptation(r, decision.jetonClair(),
+                    libelleDemande(r.getNomSociete(), libelleSociete(d.serveur())));
         } catch (RuntimeException e) {
             log.warn("Demande d'acceptation non envoyée ({})", e.getClass().getSimpleName());
             retirerJeton(r.getId(), r.getJetonHash());
@@ -380,6 +383,7 @@ public class CreationCompteService {
         r.setLicenceServeurId(d.serveur().getId());
         r.setSocieteIdServeur(d.societe());
         r.setRole(d.role());
+        r.setNomSociete(d.nomSociete());
         if (creee) {
             r.setEtat(RattachementCompte.Etat.EN_ATTENTE_ACTIVATION);
             rattachements.saveAndFlush(r);
@@ -421,6 +425,7 @@ public class CreationCompteService {
                         || acceptationsDuJour(r.getIdentiteId(), maintenant) >= limites.acceptationsParJour()) {
                     yield Decision.refus();
                 }
+                r.setNomSociete(d.nomSociete());
                 yield demanderAcceptation(r, d.role(), maintenant);
             }
         };
@@ -524,6 +529,26 @@ public class CreationCompteService {
         }
         recentes.put(email, maintenant);
         return true;
+    }
+
+    /** Libelle declare par le serveur : sans blancs autour, borne ; ignore s'il est vide ou porte un caractere de controle. */
+    static String libelleDeclare(String brut) {
+        if (brut == null || brut.isBlank() || ComptesApiController.contientControle(brut)) {
+            return null;
+        }
+        String libelle = brut.strip();
+        return libelle.length() > NOM_MAX ? libelle.substring(0, NOM_MAX) : libelle;
+    }
+
+    /**
+     * Ce que la personne lit dans la demande : le libelle declare par le serveur et l'hote du serveur, ou l'un des deux,
+     * sinon rien.
+     */
+    static String libelleDemande(String nomSociete, String hote) {
+        if (nomSociete == null || nomSociete.isBlank()) {
+            return hote;
+        }
+        return hote == null ? nomSociete : nomSociete + " (serveur " + hote + ")";
     }
 
     /** Le Maitre ne connait pas le nom des societes des serveurs : l'hote public du serveur, sinon rien. */

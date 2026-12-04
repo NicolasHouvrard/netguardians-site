@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS rattachement_compte (
         UNIQUE (identite_id, licence_serveur_id, societe_id_serveur)
 );
 
+-- Libelle de la societe declare par le serveur demandeur (affiche a la personne avec l'hote du serveur).
+ALTER TABLE rattachement_compte ADD COLUMN IF NOT EXISTS nom_societe VARCHAR(200);
+
 CREATE INDEX IF NOT EXISTS ix_rattachement_jeton_hash ON rattachement_compte (jeton_hash);
 CREATE INDEX IF NOT EXISTS ix_rattachement_etat_expire ON rattachement_compte (etat, expire_a);
 

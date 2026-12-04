@@ -150,9 +150,22 @@ class CreationCompteDistanteTest {
                 "ROLE_USER");
 
         assertThat(statut).isEqualTo(Statut.INVITATION_ENVOYEE);
-        assertThat(maitre.demandes).containsExactly(new DemandeCreation(email, "Marie Curie", societe, "ROLE_USER"));
+        String libelle = ComptesLocaux.tenantDuServeur(users, tenants).getName();
+        assertThat(maitre.demandes).containsExactly(
+                new DemandeCreation(email, "Marie Curie", societe, "ROLE_USER", libelle));
         assertCompteEnAttente(email, "Marie Curie");
         assertThat(enAttente.findAll()).noneMatch(l -> email.equals(l.getEmail()));
+    }
+
+    @Test
+    void le_libelle_de_la_societe_est_pris_sur_la_societe_locale() {
+        Tenant proprietaire = autreTenant();
+        long societeClient = societe(proprietaire.getId());
+        maitre.reponse = Optional.of(new ResultatCreation(Statut.ACCEPTATION_DEMANDEE, rattachementId()));
+
+        service.creer(email(), "Marie", societeClient, "ROLE_USER");
+
+        assertThat(maitre.demandes.get(0).nomSociete()).isEqualTo("Tenant de test");
     }
 
     @Test

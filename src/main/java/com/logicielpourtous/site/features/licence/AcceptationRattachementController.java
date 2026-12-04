@@ -102,6 +102,7 @@ public class AcceptationRattachementController {
         model.addAttribute("jeton", jeton);
         model.addAttribute("societe", serveurs.findById(r.getLicenceServeurId())
                 .map(CreationCompteService::libelleSociete).orElse(null));
+        model.addAttribute("nomSociete", r.getNomSociete());
         model.addAttribute("role", r.getRole());
         model.addAttribute("expireLe", FORMAT_DATE.format(r.getExpireA()));
         return vue(model);

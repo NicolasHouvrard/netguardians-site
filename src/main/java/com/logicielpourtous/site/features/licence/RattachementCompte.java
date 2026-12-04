@@ -42,6 +42,10 @@ public class RattachementCompte {
     @Column(nullable = false)
     private String role;
 
+    /** Libelle de la societe tel que declare par le serveur demandeur (affiche avec l'hote du serveur), peut etre nul. */
+    @Column(name = "nom_societe", length = 200)
+    private String nomSociete;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private Etat etat = Etat.EN_ATTENTE_ACCEPTATION;

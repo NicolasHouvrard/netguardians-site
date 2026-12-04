@@ -79,6 +79,19 @@ class ComptesApiControllerTest {
     }
 
     @Test
+    void le_libelle_de_la_societe_est_transmis_au_service() throws Exception {
+        LicenceServeur serveur = serveur(LicenceServeur.LicenceServeurStatut.ACTIF);
+        when(service.demanderCreation(any(), any())).thenReturn(new ResultatCreation(Statut.ACCEPTATION_DEMANDEE, 7L));
+        String corps = "{\"email\":\"alice@exemple.test\",\"nom\":\"Alice\",\"societeId\":42,\"role\":\"EMPLOYE\","
+                + "\"nomSociete\":\"Acme & Cie <SARL>\"}";
+
+        mockMvc.perform(poster(serveur.getId(), corps)).andExpect(status().isOk());
+
+        verify(service).demanderCreation(serveur.getId(),
+                new DemandeCreation("alice@exemple.test", "Alice", 42L, "EMPLOYE", "Acme & Cie <SARL>"));
+    }
+
+    @Test
     void le_serveur_appelant_vient_du_principal_pas_du_corps() throws Exception {
         LicenceServeur serveur = serveur(LicenceServeur.LicenceServeurStatut.ACTIF);
         LicenceServeur autre = serveur(LicenceServeur.LicenceServeurStatut.ACTIF);
@@ -161,7 +174,11 @@ class ComptesApiControllerTest {
                 "{\"email\":\"a@exemple.test\",\"nom\":\"A\",\"societeId\":42,\"role\":\"" + "R".repeat(51) + "\"}",
                 "{\"email\":\"a@exemple.test\",\"email\":\"b@exemple.test\",\"nom\":\"A\",\"societeId\":42,\"role\":\"EMPLOYE\"}",
                 CORPS_VALIDE + " {}",
-                "{\"email\":\"a@exemple.test\",\"nom\":\"" + "y".repeat(10_000) + "\",\"societeId\":42,\"role\":\"EMPLOYE\"}");
+                "{\"email\":\"a@exemple.test\",\"nom\":\"" + "y".repeat(10_000) + "\",\"societeId\":42,\"role\":\"EMPLOYE\"}",
+                "{\"email\":\"a@exemple.test\",\"societeId\":42,\"role\":\"EMPLOYE\",\"nomSociete\":\"" + "S".repeat(201) + "\"}",
+                "{\"email\":\"a@exemple.test\",\"societeId\":42,\"role\":\"EMPLOYE\",\"nomSociete\":\"Acme\\u0007\"}",
+                "{\"email\":\"a@exemple.test\",\"societeId\":42,\"role\":\"EMPLOYE\",\"nomSociete\":\"Acme\\nCie\"}",
+                "{\"email\":\"a@exemple.test\",\"societeId\":42,\"role\":\"EMPLOYE\",\"nomSociete\":12}");
         for (String corps : corpsInvalides) {
             String reponse = mockMvc.perform(poster(serveur.getId(), corps))
                     .andExpect(status().isBadRequest())

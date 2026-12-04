@@ -243,6 +243,9 @@ public class LicenceClient implements com.logicielpourtous.site.features.commun.
             }
             champs.put("societeId", demande.societeIdServeur());
             champs.put("role", demande.role());
+            if (demande.nomSociete() != null) {
+                champs.put("nomSociete", demande.nomSociete());
+            }
             String corps = write(champs);
             ResponseEntity<String> reponse = restClientComptes.post()
                     .uri(COMPTES_PATH)

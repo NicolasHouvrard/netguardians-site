@@ -167,6 +167,32 @@ class CreationCompteServiceTest {
     }
 
     @Test
+    void la_demande_d_acceptation_nomme_la_societe_declaree_par_le_serveur_avec_son_hote() {
+        String email = adresse();
+        annuaire.existante(email);
+
+        ResultatCreation r = service.demanderCreation(serveur,
+                new DemandeCreation(email, "Personne Test", 7L, "ROLE_USER", "  Acme SARL  "));
+
+        assertThat(rattachements.findById(r.rattachementId()).orElseThrow().getNomSociete()).isEqualTo("Acme SARL");
+        assertThat(notifications.appels.get(0).nomSociete())
+                .contains("Acme SARL").contains("societe-test.exemple.org");
+
+        // Libelle borne ; un caractere de controle le fait ignorer (seul l'hote reste affiche).
+        String autre = adresse();
+        annuaire.existante(autre);
+        ResultatCreation r2 = service.demanderCreation(serveur,
+                new DemandeCreation(autre, null, 7L, "ROLE_USER", "Acme\u0007Cie"));
+        assertThat(rattachements.findById(r2.rattachementId()).orElseThrow().getNomSociete()).isNull();
+        assertThat(notifications.appels.get(1).nomSociete()).isEqualTo("societe-test.exemple.org");
+        String troisieme = adresse();
+        annuaire.existante(troisieme);
+        ResultatCreation r3 = service.demanderCreation(serveur,
+                new DemandeCreation(troisieme, null, 7L, "ROLE_USER", "L".repeat(500)));
+        assertThat(rattachements.findById(r3.rattachementId()).orElseThrow().getNomSociete()).hasSize(200);
+    }
+
+    @Test
     void un_compte_local_sans_droit_est_assure_au_maitre_pour_une_identite_existante_dans_lldap() {
         String email = adresse();
         annuaire.existante(email);
