@@ -15,17 +15,38 @@ public interface IdentiteCompteRepository extends JpaRepository<IdentiteCompte, 
     Optional<IdentiteCompte> findByEmail(String email);
 
     /**
-     * Note, avant la creation dans l'annuaire, que le Maitre cree cette identite pour ce serveur et cette societe
-     * (remplace une note precedente). Adresse normalisee par l'appelant.
+     * Reserve la creation de cette adresse pour ce serveur et cette societe, avant l'appel a l'annuaire : 1 si la note
+     * est ecrite, 0 si une note existe deja (adresse normalisee par l'appelant).
      */
     @Modifying
     @Transactional
     @Query(value = "INSERT INTO identite_creation_en_cours (email, licence_serveur_id, societe_id_serveur, cree_a) "
-            + "VALUES (:email, :serveur, :societe, :creeA) ON CONFLICT (email) DO UPDATE SET "
-            + "licence_serveur_id = EXCLUDED.licence_serveur_id, societe_id_serveur = EXCLUDED.societe_id_serveur, "
-            + "cree_a = EXCLUDED.cree_a", nativeQuery = true)
-    int noterCreationEnCours(@Param("email") String email, @Param("serveur") Long serveur,
-                             @Param("societe") Long societe, @Param("creeA") Instant creeA);
+            + "VALUES (:email, :serveur, :societe, :creeA) ON CONFLICT (email) DO NOTHING", nativeQuery = true)
+    int reserverCreation(@Param("email") String email, @Param("serveur") Long serveur,
+                         @Param("societe") Long societe, @Param("creeA") Instant creeA);
+
+    /**
+     * Reprend une note existante si elle est de ce meme demandeur ou ecrite avant {@code perimeeAvant} : 1 si reprise,
+     * 0 si elle est d'un autre demandeur et encore valable.
+     */
+    @Modifying
+    @Transactional
+    @Query(value = "UPDATE identite_creation_en_cours SET licence_serveur_id = :serveur, societe_id_serveur = :societe, "
+            + "cree_a = :creeA WHERE email = :email AND (cree_a <= :perimeeAvant "
+            + "OR (licence_serveur_id = :serveur AND societe_id_serveur = :societe))", nativeQuery = true)
+    int reprendreCreation(@Param("email") String email, @Param("serveur") Long serveur, @Param("societe") Long societe,
+                          @Param("creeA") Instant creeA, @Param("perimeeAvant") Instant perimeeAvant);
+
+    /**
+     * Vrai si la note de ce demandeur, ecrite apres {@code depuis}, est anterieure ou egale a {@code auPlusTard} : la
+     * creation constatee dans l'annuaire peut alors venir de cette tentative.
+     */
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM identite_creation_en_cours WHERE email = :email "
+            + "AND licence_serveur_id = :serveur AND societe_id_serveur = :societe AND cree_a > :depuis "
+            + "AND cree_a <= :auPlusTard)", nativeQuery = true)
+    boolean creationEnCoursPourAvant(@Param("email") String email, @Param("serveur") Long serveur,
+                                     @Param("societe") Long societe, @Param("depuis") Instant depuis,
+                                     @Param("auPlusTard") Instant auPlusTard);
 
     /** Vrai si une note de creation pour cette adresse, ecrite apres {@code depuis}, existe. */
     @Query(value = "SELECT EXISTS (SELECT 1 FROM identite_creation_en_cours WHERE email = :email AND cree_a > :depuis)",

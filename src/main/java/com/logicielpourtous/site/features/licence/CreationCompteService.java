@@ -31,6 +31,7 @@ import com.logicielpourtous.site.features.commun.ComptesAdministrateurs;
 import com.logicielpourtous.site.features.commun.ComptesAdministrateurs.StatutCompte;
 import com.logicielpourtous.site.features.commun.ComptesIdentites;
 import com.logicielpourtous.site.features.commun.DemandeCreation;
+import com.logicielpourtous.site.features.commun.IdentiteDejaDansAnnuaireException;
 import com.logicielpourtous.site.features.commun.ResultatCreation;
 import com.logicielpourtous.site.features.commun.ResultatCreation.Statut;
 import com.logicielpourtous.site.features.commun.SurMaitre;
@@ -92,6 +93,8 @@ public class CreationCompteService {
     private static final Duration HEURE = Duration.ofHours(1);
     /** Au-dela, une note de creation dans l'annuaire est ignoree. */
     static final Duration DUREE_CREATION_EN_COURS = Duration.ofHours(24);
+    /** Ecart d'horloge admis entre le Maitre et l'annuaire pour dater une creation. */
+    static final Duration MARGE_HORLOGE = Duration.ofMinutes(2);
 
     private final IdentiteCompteRepository identites;
     private final RattachementCompteRepository rattachements;
@@ -256,9 +259,16 @@ public class CreationCompteService {
                 dansAnnuaire = trouvee.get();
                 Instant depuis = horloge.instant().minus(DUREE_CREATION_EN_COURS);
                 if (identites.creationEnCoursPour(d.email(), d.serveur().getId(), d.societe(), depuis)) {
-                    // Creee dans l'annuaire par un essai precedent de ce meme demandeur, dont la suite s'est perdue :
-                    // la creation est terminee (identite enregistree, invitation).
-                    creee = true;
+                    Instant creeeA = trouvee.get().creeeA();
+                    if (creeeA != null && identites.creationEnCoursPourAvant(d.email(), d.serveur().getId(),
+                            d.societe(), depuis, creeeA.plus(MARGE_HORLOGE))) {
+                        // Creee dans l'annuaire apres la note de ce meme demandeur, dont la suite s'est perdue : la
+                        // creation est terminee (identite enregistree, invitation).
+                        creee = true;
+                    } else {
+                        // Rien ne prouve que cette tentative l'a creee : demande d'acceptation.
+                        identites.retirerCreationEnCours(d.email());
+                    }
                 } else if (identites.creationEnCours(d.email(), depuis)) {
                     // Creation en cours pour un autre demandeur : a rejouer une fois celle-ci terminee.
                     throw new CreationCompteIndisponibleException();
@@ -267,9 +277,22 @@ public class CreationCompteService {
                 // Note ecrite avant l'appel : si la reponse de l'annuaire se perd, le nouvel essai du meme demandeur
                 // saura que cette identite vient du Maitre. L'identite n'est enregistree chez le Maitre qu'une fois
                 // creee.
-                identites.noterCreationEnCours(d.email(), d.serveur().getId(), d.societe(), horloge.instant());
-                dansAnnuaire = creerDansAnnuaire(d, annuaireDisponible);
-                creee = true;
+                reserverCreation(d);
+                try {
+                    dansAnnuaire = creerDansAnnuaire(d, annuaireDisponible);
+                    creee = true;
+                } catch (IdentiteDejaDansAnnuaireException e) {
+                    // Creee par un autre que cette tentative : demande d'acceptation.
+                    identites.retirerCreationEnCours(d.email());
+                    Optional<IdentiteAnnuaire> existante = annuaireDisponible.chercher(d.email());
+                    if (existante.isEmpty()) {
+                        throw new AnnuaireIndisponibleException("Identite introuvable apres un doublon");
+                    }
+                    if (!existante.get().actif()) {
+                        return ResultatCreation.refusee();
+                    }
+                    dansAnnuaire = existante.get();
+                }
             }
         }
         IdentiteAnnuaire identiteAnnuaire = dansAnnuaire;
@@ -300,6 +323,22 @@ public class CreationCompteService {
     }
 
     /**
+     * Pose la note de creation (ecriture atomique) : nouvelle, ou reprise si elle est de ce meme demandeur ou perimee.
+     * Note encore valable d'un autre demandeur : {@link CreationCompteIndisponibleException}, a rejouer.
+     */
+    private void reserverCreation(Demande d) {
+        Instant maintenant = horloge.instant();
+        if (identites.reserverCreation(d.email(), d.serveur().getId(), d.societe(), maintenant) == 1) {
+            return;
+        }
+        if (identites.reprendreCreation(d.email(), d.serveur().getId(), d.societe(), maintenant,
+                maintenant.minus(DUREE_CREATION_EN_COURS)) == 1) {
+            return;
+        }
+        throw new CreationCompteIndisponibleException();
+    }
+
+    /**
      * Cree l'identite dans l'annuaire. En cas d'echec, la note de creation n'est retiree que si l'annuaire confirme
      * n'avoir rien cree ; sinon (delai depasse, annuaire muet) elle est gardee pour le nouvel essai.
      */
@@ -307,6 +346,8 @@ public class CreationCompteService {
             throws AnnuaireIndisponibleException {
         try {
             return annuaireDisponible.creer(d.email(), d.nom());
+        } catch (IdentiteDejaDansAnnuaireException e) {
+            throw e;
         } catch (AnnuaireIndisponibleException e) {
             try {
                 if (annuaireDisponible.chercher(d.email()).isEmpty()) {

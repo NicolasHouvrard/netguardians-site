@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.commun;
 
+import java.time.Instant;
 import java.util.Optional;
 
 /**
@@ -11,7 +12,11 @@ public interface AnnuaireIdentites {
     /** Identite portant cet e-mail (casse indifferente), vide si inconnue. */
     Optional<IdentiteAnnuaire> chercher(String email) throws AnnuaireIndisponibleException;
 
-    /** Cree l'identite SANS mot de passe : la personne le choisit via l'invitation. */
+    /**
+     * Cree l'identite SANS mot de passe : la personne le choisit via l'invitation.
+     *
+     * @throws IdentiteDejaDansAnnuaireException l'annuaire indique qu'un utilisateur porte deja cet identifiant
+     */
     IdentiteAnnuaire creer(String email, String nom) throws AnnuaireIndisponibleException;
 
     /**
@@ -22,6 +27,11 @@ public interface AnnuaireIdentites {
      */
     boolean envoyerInvitation(String email) throws AnnuaireIndisponibleException;
 
-    record IdentiteAnnuaire(String uid, String email, boolean actif) {
+    /** {@code creeeA} : date de creation donnee par l'annuaire, {@code null} si inconnue. */
+    record IdentiteAnnuaire(String uid, String email, boolean actif, Instant creeeA) {
+
+        public IdentiteAnnuaire(String uid, String email, boolean actif) {
+            this(uid, email, actif, null);
+        }
     }
 }

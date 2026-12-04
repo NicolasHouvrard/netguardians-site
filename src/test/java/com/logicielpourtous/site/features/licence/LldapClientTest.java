@@ -89,6 +89,31 @@ class LldapClientTest {
     }
 
     @Test
+    void chercher_lit_la_date_de_creation() throws Exception {
+        reponseGraphql = "{\"data\":{\"users\":[{\"id\":\"jean\",\"email\":\"j@e.fr\","
+                + "\"creationDate\":\"2026-12-01T10:00:00.123456+00:00\"}]}}";
+        var r = client(2000).chercher("j@e.fr");
+        assertThat(r.get().creeeA()).isEqualTo(java.time.Instant.parse("2026-12-01T10:00:00.123456Z"));
+        assertThat(requetes.get(1)).contains("creationDate");
+        // Date absente ou illisible : inconnue (jamais une preuve de creation).
+        reponseGraphql = "{\"data\":{\"users\":[{\"id\":\"jean\",\"email\":\"j@e.fr\",\"creationDate\":\"hier\"}]}}";
+        assertThat(client(2000).chercher("j@e.fr").get().creeeA()).isNull();
+    }
+
+    @Test
+    void creer_un_utilisateur_deja_present_leve_IdentiteDejaDansAnnuaireException() {
+        reponseGraphql = "{\"errors\":[{\"message\":\"Database error: UNIQUE constraint failed: users.user_id\"}],"
+                + "\"data\":null}";
+        assertThatThrownBy(() -> client(2000).creer("a@b.fr", "A"))
+                .isInstanceOf(com.logicielpourtous.site.features.commun.IdentiteDejaDansAnnuaireException.class);
+        reponseGraphql = "{\"errors\":[{\"message\":\"duplicate key value violates unique constraint\"}],\"data\":null}";
+        assertThatThrownBy(() -> client(2000).creer("a@b.fr", "A"))
+                .isInstanceOf(com.logicielpourtous.site.features.commun.IdentiteDejaDansAnnuaireException.class);
+        reponseGraphql = "{\"errors\":[{\"message\":\"autre erreur\"}],\"data\":null}";
+        assertThatThrownBy(() -> client(2000).creer("a@b.fr", "A")).isInstanceOf(AnnuaireIndisponibleException.class);
+    }
+
+    @Test
     void chercher_renvoie_vide_si_inconnu() throws Exception {
         assertThat(client(2000).chercher("x@y.fr")).isEmpty();
     }

@@ -9,6 +9,9 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -22,6 +25,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.logicielpourtous.site.features.commun.AnnuaireIdentites;
 import com.logicielpourtous.site.features.commun.AnnuaireIndisponibleException;
+import com.logicielpourtous.site.features.commun.IdentiteDejaDansAnnuaireException;
 import com.logicielpourtous.site.features.commun.SurMaitre;
 
 /**
@@ -71,14 +75,15 @@ class LldapClient implements AnnuaireIdentites {
     public Optional<IdentiteAnnuaire> chercher(String email) throws AnnuaireIndisponibleException {
         String mail = normaliser(email);
         JsonNode data = graphql(jeton(),
-                "query($v:String!){users(filters:{eq:{field:\"mail\",value:$v}}){id email}}", Map.of("v", mail));
+                "query($v:String!){users(filters:{eq:{field:\"mail\",value:$v}}){id email creationDate}}", Map.of("v", mail));
         JsonNode users = data.path("users");
         if (!users.isArray()) {
             throw new AnnuaireIndisponibleException("Reponse lldap inattendue");
         }
         for (JsonNode u : users) {
             if (mail.equalsIgnoreCase(u.path("email").asText(""))) {
-                return Optional.of(new IdentiteAnnuaire(u.path("id").asText(), u.path("email").asText(), true));
+                return Optional.of(new IdentiteAnnuaire(u.path("id").asText(), u.path("email").asText(), true,
+                        date(u.path("creationDate").asText(""))));
             }
         }
         return Optional.empty();
@@ -90,12 +95,36 @@ class LldapClient implements AnnuaireIdentites {
         Map<String, Object> user = Map.of("id", mail, "email", mail, "displayName",
                 nom == null || nom.isBlank() ? mail : nom.trim());
         JsonNode data = graphql(jeton(),
-                "mutation($u:CreateUserInput!){createUser(user:$u){id email}}", Map.of("u", user));
+                "mutation($u:CreateUserInput!){createUser(user:$u){id email creationDate}}", Map.of("u", user));
         JsonNode cree = data.path("createUser");
         if (cree.path("id").asText("").isEmpty()) {
             throw new AnnuaireIndisponibleException("Reponse lldap inattendue");
         }
-        return new IdentiteAnnuaire(cree.path("id").asText(), cree.path("email").asText(mail), true);
+        return new IdentiteAnnuaire(cree.path("id").asText(), cree.path("email").asText(mail), true,
+                date(cree.path("creationDate").asText("")));
+    }
+
+    /** Date ISO-8601 avec decalage de lldap, {@code null} si absente ou illisible (jamais une preuve). */
+    private static Instant date(String texte) {
+        if (texte == null || texte.isEmpty()) {
+            return null;
+        }
+        try {
+            return OffsetDateTime.parse(texte).toInstant();
+        } catch (DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    /** Message d'erreur de lldap signalant un identifiant deja pris (base SQLite, PostgreSQL ou MySQL). */
+    private static boolean doublon(JsonNode erreurs) {
+        for (JsonNode e : erreurs) {
+            String m = e.path("message").asText("").toLowerCase(Locale.ROOT);
+            if (m.contains("unique constraint") || m.contains("duplicate") || m.contains("already exists")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -144,6 +173,9 @@ class LldapClient implements AnnuaireIdentites {
                 throw new AnnuaireIndisponibleException("lldap a repondu HTTP " + reponse.statusCode());
             }
             JsonNode racine = JSON.readTree(reponse.body());
+            if (racine != null && racine.path("errors").isArray() && doublon(racine.path("errors"))) {
+                throw new IdentiteDejaDansAnnuaireException();
+            }
             if (racine == null || racine.hasNonNull("errors") || !racine.path("data").isObject()) {
                 throw new AnnuaireIndisponibleException("lldap a renvoye une erreur GraphQL ou un corps invalide");
             }

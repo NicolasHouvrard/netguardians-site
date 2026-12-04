@@ -41,6 +41,7 @@ import com.logicielpourtous.site.features.commun.AnnuaireIndisponibleException;
 import com.logicielpourtous.site.features.commun.ComptesAdministrateurs;
 import com.logicielpourtous.site.features.commun.ComptesIdentites;
 import com.logicielpourtous.site.features.commun.DemandeCreation;
+import com.logicielpourtous.site.features.commun.IdentiteDejaDansAnnuaireException;
 import com.logicielpourtous.site.features.commun.ResultatCreation;
 import com.logicielpourtous.site.features.commun.ResultatCreation.Statut;
 import com.logicielpourtous.site.features.commun.ServerRole;
@@ -79,6 +80,7 @@ class CreationCompteServiceTest {
         annuaire = new AnnuaireEnMemoire();
         notifications = new NotificationsEnMemoire();
         horloge = new HorlogeReglable(Instant.parse("2026-12-02T10:00:00Z"));
+        annuaire.maintenant = horloge::instant;
         service = nouveauService(CreationCompteService.Limites.PAR_DEFAUT);
         serveur = creerServeur();
     }
@@ -493,6 +495,79 @@ class CreationCompteServiceTest {
         assertThat(notesDeCreation(incertain)).isEqualTo(1L);
     }
 
+    private void note(String email, Long serveurId, long societe, Instant creeA) {
+        jdbc.update("INSERT INTO identite_creation_en_cours (email, licence_serveur_id, societe_id_serveur, cree_a) "
+                + "VALUES (?, ?, ?, ?)", email, serveurId, societe, java.sql.Timestamp.from(creeA));
+    }
+
+    @Test
+    void une_creation_deja_reservee_par_un_autre_demandeur_n_est_pas_lancee() {
+        String email = adresse();
+        Long autreServeur = creerServeur();
+        note(email, autreServeur, 7L, horloge.instant());
+
+        assertThatThrownBy(() -> service.demanderCreation(serveur, demande(email, 7L, "ROLE_USER")))
+                .isInstanceOf(CreationCompteIndisponibleException.class);
+
+        assertThat(annuaire.creations.get()).isZero();
+        assertThat(jdbc.queryForObject("SELECT licence_serveur_id FROM identite_creation_en_cours WHERE email = ?",
+                Long.class, email)).isEqualTo(autreServeur);
+        assertRienCree(email);
+    }
+
+    @Test
+    void une_reservation_perimee_d_un_autre_demandeur_est_reprise() {
+        String email = adresse();
+        Long autreServeur = creerServeur();
+        note(email, autreServeur, 7L, horloge.instant().minus(Duration.ofHours(25)));
+
+        assertThat(service.demanderCreation(serveur, demande(email, 7L, "ROLE_USER")).statut())
+                .isEqualTo(Statut.INVITATION_ENVOYEE);
+        assertThat(notesDeCreation(email)).isZero();
+    }
+
+    @Test
+    void un_utilisateur_deja_present_a_la_creation_passe_par_la_demande_d_acceptation() {
+        String email = adresse();
+        annuaire.creeeParAilleurs = true;
+
+        ResultatCreation r = service.demanderCreation(serveur, demande(email, 7L, "ROLE_USER"));
+
+        assertThat(r.statut()).isEqualTo(Statut.ACCEPTATION_DEMANDEE);
+        assertThat(annuaire.invitations).isEmpty();
+        assertThat(notifications.appels).hasSize(1);
+        assertThat(notesDeCreation(email)).isZero();
+    }
+
+    @Test
+    void une_identite_anterieure_a_la_note_n_est_pas_traitee_comme_creee_par_le_demandeur() {
+        String email = adresse();
+        annuaire.existante(email);
+        note(email, serveur, 7L, horloge.instant());
+
+        ResultatCreation r = service.demanderCreation(serveur, demande(email, 7L, "ROLE_USER"));
+
+        assertThat(r.statut()).isEqualTo(Statut.ACCEPTATION_DEMANDEE);
+        assertThat(annuaire.invitations).isEmpty();
+        assertThat(notesDeCreation(email)).isZero();
+    }
+
+    @Test
+    void une_recherche_impossible_apres_une_note_ne_conclut_rien() {
+        String email = adresse();
+        annuaire.perteReponseCreation = true;
+        assertThatThrownBy(() -> service.demanderCreation(serveur, demande(email, 7L, "ROLE_USER")))
+                .isInstanceOf(CreationCompteIndisponibleException.class);
+        annuaire.perteReponseCreation = false;
+        annuaire.panneRecherche = true;
+
+        assertThatThrownBy(() -> service.demanderCreation(serveur, demande(email, 7L, "ROLE_USER")))
+                .isInstanceOf(CreationCompteIndisponibleException.class);
+
+        assertThat(notesDeCreation(email)).isEqualTo(1L);
+        assertThat(identites.findByEmail(email)).isEmpty();
+    }
+
     private Long notesDeCreation(String email) {
         return jdbc.queryForObject("SELECT count(*) FROM identite_creation_en_cours WHERE email = ?", Long.class, email);
     }
@@ -820,9 +895,13 @@ class CreationCompteServiceTest {
         volatile boolean panneInvitation;
         /** L'utilisateur est cree dans l'annuaire, mais la reponse ne parvient pas au Maitre. */
         volatile boolean perteReponseCreation;
+        /** Un autre acteur cree l'utilisateur juste avant : createUser repond « existe deja ». */
+        volatile boolean creeeParAilleurs;
+        /** Date de creation donnee par l'annuaire aux nouvelles identites. */
+        volatile java.util.function.Supplier<Instant> maintenant = Instant::now;
 
         void existante(String email) {
-            parEmail.put(email, new IdentiteAnnuaire("uid-" + email, email, true));
+            parEmail.put(email, new IdentiteAnnuaire("uid-" + email, email, true, Instant.parse("2020-01-01T00:00:00Z")));
         }
 
         @Override
@@ -846,16 +925,20 @@ class CreationCompteServiceTest {
         }
 
         @Override
-        public IdentiteAnnuaire creer(String email, String nom) throws AnnuaireIndisponibleException {
+        public IdentiteAnnuaire creer(String email, String nom)
+                throws AnnuaireIndisponibleException, IdentiteDejaDansAnnuaireException {
             if (panneCreation) {
                 throw new AnnuaireIndisponibleException("panne simulee");
             }
             String mail = email.toLowerCase(Locale.ROOT);
+            if (creeeParAilleurs) {
+                existante(mail);
+            }
             if (parEmail.containsKey(mail)) {
-                throw new AnnuaireIndisponibleException("doublon");
+                throw new IdentiteDejaDansAnnuaireException();
             }
             creations.incrementAndGet();
-            IdentiteAnnuaire i = new IdentiteAnnuaire("uid-" + mail, mail, true);
+            IdentiteAnnuaire i = new IdentiteAnnuaire("uid-" + mail, mail, true, maintenant.get());
             parEmail.put(mail, i);
             if (perteReponseCreation) {
                 throw new AnnuaireIndisponibleException("delai depasse (simule)");
