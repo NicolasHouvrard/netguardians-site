@@ -59,4 +59,31 @@ class DataInitializerComptesTest {
         assertThat(apres.isInvitationEnAttente()).isTrue();
         assertThat(apres.getEmailVerifiedAt()).isNull();
     }
+
+    // La colonne users.active est NOT NULL DEFAULT true : seul le cas « false » existe en base.
+
+    @Test
+    void un_compte_esn_desactive_reste_inactif() throws Exception {
+        User u = compte(false);
+        u.setEmailVerificationToken("jeton-" + UUID.randomUUID());
+        u.setActive(false);
+        u = users.saveAndFlush(u);
+
+        initialisation.run();
+
+        assertThat(relu(u).isActive()).isFalse();
+    }
+
+    @Test
+    void un_compte_sans_jeton_de_verification_desactive_reste_inactif() throws Exception {
+        User u = compte(false);
+        u.getRoles().clear();
+        u.setEmailVerificationToken(null);
+        u.setActive(false);
+        u = users.saveAndFlush(u);
+
+        initialisation.run();
+
+        assertThat(relu(u).isActive()).isFalse();
+    }
 }

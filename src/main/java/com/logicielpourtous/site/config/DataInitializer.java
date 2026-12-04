@@ -33,12 +33,13 @@ public class DataInitializer {
             // Boolean boxé → Hibernate crée la colonne nullable sans DEFAULT
             // On backfille les NULL pour les utilisateurs existants
             jdbc.execute("UPDATE public.users SET must_change_password = false WHERE must_change_password IS NULL");
-            // Backfill active=true pour les comptes créés avant la colonne (valeur NULL ou false par défaut DB)
+            // Backfill active=true pour les comptes créés avant la colonne (valeur NULL uniquement) :
+            // un compte désactivé (active = false) le reste au redémarrage.
             try {
-                // Utilisateurs ESN (rôles internes) : toujours actifs, même si email_verification_token est set
+                // Utilisateurs ESN (rôles internes) : actifs même si email_verification_token est set
                 jdbc.execute("""
                     UPDATE public.users u SET active = true
-                    WHERE (u.active IS NULL OR u.active = false)
+                    WHERE u.active IS NULL
                     AND NOT COALESCE(u.invitation_en_attente, false)
                     AND (
                         u.email_verification_token IS NULL
@@ -51,7 +52,7 @@ public class DataInitializer {
                 """);
             } catch (Exception e) {
                 // Fallback si les colonnes/tables n'existent pas encore
-                jdbc.execute("UPDATE public.users SET active = true WHERE (active IS NULL OR active = false) "
+                jdbc.execute("UPDATE public.users SET active = true WHERE active IS NULL "
                         + "AND NOT COALESCE(invitation_en_attente, false)");
             }
 
