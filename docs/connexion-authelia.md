@@ -363,6 +363,44 @@ Commencer avec UN utilisateur et UN serveur (le Maître), avant d'étendre.
 
 Le Maitre cree les identites dans lldap via son API GraphQL (client `LldapClient`, actif seulement si `app.lldap.url` est renseignee et si le serveur est le Maitre). Variables d'environnement : `LLDAP_URL`, `LLDAP_SERVICE_USER`, `LLDAP_SERVICE_PASSWORD` (jamais dans le depot ; compte de service lldap autorise a creer des utilisateurs).
 
+Seul le Maître crée des identités : un serveur enrôlé demande la création d'un compte au Maître (`POST /api/licence/comptes`, authentifié
+par la clé de licence du serveur) puis relit l'état de sa demande (`GET /api/licence/comptes/{id}`). Une adresse inconnue de lldap y est
+créée puis invitée ; une adresse déjà connue reçoit une demande d'acceptation.
+
+### Prérequis côté lldap
+
+1. **Compte de service** : créer dans lldap un utilisateur dédié au Maître, membre du groupe `lldap_admin` (c'est le seul groupe de lldap qui
+   peut créer des utilisateurs). Ne pas réutiliser un compte de personne. Mot de passe long et unique, conservé dans le gestionnaire de mots
+   de passe, jamais dans le dépôt.
+2. **SMTP de lldap** : l'invitation envoyée à une nouvelle identité est le **lien de réinitialisation du mot de passe de lldap**, envoyé par
+   lldap lui-même. Il faut donc, dans la configuration de lldap, le serveur SMTP (`LLDAP_SMTP_OPTIONS__SERVER`, `__PORT`, `__FROM`,
+   `__ENCRYPTION`, et les identifiants SMTP s'il en faut) et `LLDAP_SMTP_OPTIONS__ENABLE_PASSWORD_RESET=true`. Le réglage `http_url` de lldap
+   doit être son adresse publique (c'est elle qui figure dans le lien du mail). Vérifier une fois à la main, depuis l'interface de lldap,
+   qu'une réinitialisation de mot de passe envoie bien le mail.
+3. **Envoi de mails du Maître** : le mail de demande d'acceptation (adresse déjà connue) est envoyé par le site lui-même, avec la
+   configuration d'envoi de mails déjà utilisée par le Maître.
+
+### Variables d'environnement (Maître uniquement)
+
+À mettre **seulement sur le Maître**, dans le fichier d'environnement du conteneur du site (jamais dans `application.properties` ni dans le
+dépôt ; les lignes commentées de `application.properties.example` ne font que montrer la correspondance) :
+
+| Variable | Propriété | Contenu |
+|---|---|---|
+| `LLDAP_URL` | `app.lldap.url` | adresse interne de lldap, `http` ou `https` avec un hôte ; par exemple `http://127.0.0.1:17170` quand le conteneur du site tourne en réseau hôte sur le NAS, à côté de lldap |
+| `LLDAP_SERVICE_USER` | `app.lldap.service-user` | identifiant du compte de service ci-dessus |
+| `LLDAP_SERVICE_PASSWORD` | `app.lldap.service-password` | son mot de passe |
+
+Redémarrer le conteneur après modification. Les serveurs enrôlés n'ont besoin d'aucune de ces variables.
+
+**Sans ces variables** (ou si l'une est vide), le client lldap n'est pas créé : toute demande de création de compte reçoit la réponse
+`503` (indisponible, à réessayer), et rien d'autre ne change (connexion, administrateurs fédérés, pages existantes fonctionnent comme avant).
+
+### Opérations lldap utilisées
+
+Les opérations ci-dessous viennent de la documentation officielle de lldap (schéma GraphQL) et de ses discussions publiques : elles doivent
+être **vérifiées sur l'instance réelle lors du premier essai** (point « Essai de bout en bout » ci-dessous).
+
 Operations utilisees (d'apres le schema GraphQL officiel de lldap, a confirmer sur une instance reelle) :
 
 - Jeton : `POST /auth/simple/login` avec `{"username","password"}`, reponse `{"token", "refreshToken"}` ; jeton envoye en `Authorization: Bearer`.
@@ -373,3 +411,49 @@ Operations utilisees (d'apres le schema GraphQL officiel de lldap, a confirmer s
 - Le lien place par lldap dans l'e-mail de reinitialisation utilise son reglage `http_url`, qui doit etre l'adresse publique de lldap.
 - `app.lldap.url` doit etre une adresse interne absolue `http` ou `https` avec un hote (sinon le demarrage echoue) ; le client n'est cree que si l'URL, l'utilisateur et le mot de passe de service sont tous renseignes.
 - lldap n'a pas de notion de compte desactive : `actif` vaut toujours `true`.
+
+### Essai de bout en bout (adresse jetable)
+
+À faire une fois les prérequis en place, avec **une adresse e-mail jetable** dont on lit la boîte (jamais l'adresse d'une vraie personne),
+un serveur enrôlé actif et une société de ce serveur. Noter au fur et à mesure les écarts avec les opérations décrites ci-dessus.
+
+**Déclencher la demande.** L'étape 1 ne branche aucun écran (voir plus bas) : la demande part de `CreationCompteDistante` sur le serveur
+enrôlé, qui appelle `POST /api/licence/comptes` sur le Maître avec un corps JSON `{"email", "nom", "societeId", "role"}` (rôle parmi
+`ROLE_COLLABORATEUR`, `ROLE_GESTIONNAIRE`, `ROLE_USER`, `ROLE_CLIENT`, et admis pour ce type de serveur). Tant qu'aucun écran ne l'appelle,
+on peut contrôler la partie Maître seule en envoyant cette requête depuis le serveur enrôlé, avec sa clé de licence (en-tête
+`X-Licence-Api-Key`) ; ce qui se passe sur le serveur enrôlé (compte local en attente, puis activé) se vérifie alors au premier écran
+branché (étape 3 du chantier).
+
+1. **Adresse inconnue** : la réponse est `{"statut": "INVITATION_ENVOYEE", ...}`.
+   - Dans lldap : un utilisateur a été créé, d'identifiant l'adresse en minuscules, sans mot de passe. Contrôler aussi que la recherche par
+     adresse le retrouve (rejouer la même demande : pas de deuxième utilisateur).
+   - Sur le serveur enrôlé : le compte local existe, **inactif**, « invitation en attente », ouvert seulement par la connexion unique.
+   - La boîte jetable reçoit le **mail de lldap** (lien de réinitialisation) ; le suivre et définir le mot de passe.
+   - Se connecter sur le serveur enrôlé par « Se connecter » (Authelia) avec cette adresse : la première connexion **active** le compte
+     local. Une connexion par un autre moyen (formulaire local, Google) ne l'active pas.
+   - Rejouer la demande dans les 15 minutes : pas de nouveau mail.
+2. **Adresse déjà connue** (rejouer avec la même adresse jetable depuis un **autre** serveur enrôlé, ou une autre société) : la réponse est
+   `{"statut": "ACCEPTATION_DEMANDEE", "rattachementId": ...}` et **aucun** nouvel utilisateur n'est créé dans lldap.
+   - La boîte jetable reçoit le **mail de demande d'acceptation** envoyé par le Maître, avec un lien `/compte/acceptation/…`.
+   - Ouvrir le lien : la page, sur le Maître, exige d'être connecté **par Authelia avec cette même adresse** (le Maître a créé pour cela un
+     compte local sans droit à cette adresse). Connecté autrement (formulaire local, autre adresse), la page répond « demande introuvable ».
+   - Accepter : `GET /api/licence/comptes/{id}` passe à `EN_ATTENTE_ACTIVATION` ; au passage suivant de la tâche planifiée du serveur
+     enrôlé (peu après le démarrage, puis toutes les 10 minutes), le compte local est créé (ou reçoit l'appartenance à la société).
+   - Refaire l'essai avec « Refuser », depuis un troisième serveur enrôlé (après un refus, le même serveur ne peut plus solliciter cette
+     personne pendant 30 jours) : l'état passe à `REFUSE`, le serveur enrôlé abandonne sa demande, aucun compte n'est créé.
+   - Le lien ne sert qu'une fois, et une demande sans réponse **expire au bout de 7 jours** (état `EXPIRE`, contrôlé toutes les heures
+     par le Maître) : le lien affiche alors « demande introuvable ».
+3. **Nettoyage** : supprimer l'utilisateur jetable dans l'interface de lldap, et le compte local d'essai sur le serveur enrôlé.
+
+### Comptes de secours locaux
+
+Les comptes de secours locaux (`/login/secours`, point 5) restent **hors de cette règle** : ils ne passent pas par lldap. Ils doivent
+utiliser une adresse **distincte de toute identité lldap** ; le Maître refuse d'ailleurs de créer une identité pour l'adresse d'un compte
+local du Maître qui n'est pas celui d'une identité.
+
+### Ce que l'étape 1 ne change pas
+
+L'étape 1 pose le mécanisme (Maître, lldap, page d'acceptation, demande depuis un serveur enrôlé) mais **ne branche aucun écran existant** :
+les cinq points de création de comptes actuels (administrateurs fédérés, équipe du portail, inscription publique d'un client, premier
+gestionnaire d'une société, écran des utilisateurs de l'intranet) créent toujours leurs comptes comme avant. Ils seront branchés à
+l'étape 3 du chantier.
