@@ -237,7 +237,9 @@ app.clients.partenaire-defaut-societe-id=${CLIENTS_PARTENAIRE_DEFAUT_SOCIETE_ID:
 # app.auth.authelia.retour-deconnexion=${APP_AUTH_AUTHELIA_RETOUR_DECONNEXION:}
 # Vide = deduite de l'adresse publique du serveur reglee dans /admin/sso-config (<adresse publique>/login?logout).
 
-# Annuaire lldap (Maitre uniquement ; vide = client absent). Identifiants de service : environnement uniquement, jamais ici.
-# app.lldap.url=${LLDAP_URL:}
-# app.lldap.service-user=${LLDAP_SERVICE_USER:}
-# app.lldap.service-password=${LLDAP_SERVICE_PASSWORD:}
+# Annuaire lldap (Maitre uniquement). Identifiants de service : environnement uniquement, jamais ici.
+# Lignes actives pour que l'image lise LLDAP_URL, LLDAP_SERVICE_USER et LLDAP_SERVICE_PASSWORD ; si l'une des trois
+# est vide (cas par defaut), le client lldap n'est pas cree et la creation de comptes repond 503.
+app.lldap.url=${LLDAP_URL:}
+app.lldap.service-user=${LLDAP_SERVICE_USER:}
+app.lldap.service-password=${LLDAP_SERVICE_PASSWORD:}

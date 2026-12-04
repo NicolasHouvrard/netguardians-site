@@ -374,8 +374,9 @@ créée puis invitée ; une adresse déjà connue reçoit une demande d'acceptat
    de passe, jamais dans le dépôt.
 2. **SMTP de lldap** : l'invitation envoyée à une nouvelle identité est le **lien de réinitialisation du mot de passe de lldap**, envoyé par
    lldap lui-même. Il faut donc, dans la configuration de lldap, le serveur SMTP (`LLDAP_SMTP_OPTIONS__SERVER`, `__PORT`, `__FROM`,
-   `__ENCRYPTION`, et les identifiants SMTP s'il en faut) et `LLDAP_SMTP_OPTIONS__ENABLE_PASSWORD_RESET=true`. Le réglage `http_url` de lldap
-   doit être son adresse publique (c'est elle qui figure dans le lien du mail). Vérifier une fois à la main, depuis l'interface de lldap,
+   `__SMTP_ENCRYPTION`, et les identifiants SMTP s'il en faut) et `LLDAP_SMTP_OPTIONS__ENABLE_PASSWORD_RESET=true`. Le réglage `http_url` de
+   lldap (variable `LLDAP_HTTP_URL`) doit être son adresse publique (c'est elle qui figure dans le lien du mail). Un nom de variable inexact
+   est ignoré par lldap sans erreur : vérifier ces noms dans la documentation de la version installée. Vérifier une fois à la main, depuis l'interface de lldap,
    qu'une réinitialisation de mot de passe envoie bien le mail.
 3. **Envoi de mails du Maître** : le mail de demande d'acceptation (adresse déjà connue) est envoyé par le site lui-même, avec la
    configuration d'envoi de mails déjà utilisée par le Maître.
@@ -383,7 +384,8 @@ créée puis invitée ; une adresse déjà connue reçoit une demande d'acceptat
 ### Variables d'environnement (Maître uniquement)
 
 À mettre **seulement sur le Maître**, dans le fichier d'environnement du conteneur du site (jamais dans `application.properties` ni dans le
-dépôt ; les lignes commentées de `application.properties.example` ne font que montrer la correspondance) :
+dépôt). Les trois lignes `app.lldap.*=${LLDAP_…:}` de `application.properties.example`, actives dans l'image publiée, lisent ces variables ;
+vides par défaut :
 
 | Variable | Propriété | Contenu |
 |---|---|---|
@@ -393,8 +395,12 @@ dépôt ; les lignes commentées de `application.properties.example` ne font que
 
 Redémarrer le conteneur après modification. Les serveurs enrôlés n'ont besoin d'aucune de ces variables.
 
-**Sans ces variables** (ou si l'une est vide), le client lldap n'est pas créé : toute demande de création de compte reçoit la réponse
-`503` (indisponible, à réessayer), et rien d'autre ne change (connexion, administrateurs fédérés, pages existantes fonctionnent comme avant).
+**Sans ces variables** (ou si l'une est vide), le client lldap n'est pas créé : toute demande **valide** de création de compte reçoit la
+réponse `503` (indisponible, à réessayer), et rien d'autre ne change (connexion, administrateurs fédérés, pages existantes fonctionnent comme
+avant). Même `503` si l'envoi de mails du Maître n'est pas configuré, ou si lldap ou l'envoi est injoignable. Une demande invalide reçoit
+toujours `400` (corps mal formé) ou `200` avec le statut `REFUSEE`, et un serveur qui dépasse sa limite horaire d'adresses reçoit `429`.
+Un `503` persistant alors que les variables semblent renseignées : vérifier d'abord qu'elles sont bien présentes dans l'environnement du
+conteneur (noms exacts) et que le site a été redémarré.
 
 ### Opérations lldap utilisées
 
@@ -406,9 +412,9 @@ Operations utilisees (d'apres le schema GraphQL officiel de lldap, a confirmer s
 - Jeton : `POST /auth/simple/login` avec `{"username","password"}`, reponse `{"token", "refreshToken"}` ; jeton envoye en `Authorization: Bearer`.
 - Recherche par e-mail : `users(filters:{eq:{field:"mail", value:$v}}){id email}` sur `POST /api/graphql`. Le nom de champ `mail` est le point le moins certain ; la comparaison finale est faite cote Maitre sans tenir compte de la casse.
 - Creation : `createUser(user:{id, email, displayName})` (`CreateUserInput`), sans mot de passe. L'identifiant (`id`) choisi est l'e-mail en minuscules (a confirmer : lldap doit accepter ce format).
-- Invitation : `GET /auth/reset/step1/{uid}` (non documente officiellement, repere dans des discussions lldap) ; lldap envoie alors lui-meme l'e-mail de reinitialisation. Il faut activer cote lldap `smtp_options.enable_password_reset=true` (variable `LLDAP_SMTP_OPTIONS__ENABLE_PASSWORD_RESET`) avec le serveur SMTP (`SERVER`, `PORT`, `FROM`, `ENCRYPTION`). Si l'utilisateur n'existe pas, lldap n'envoie rien et ne le signale pas.
+- Invitation : `GET /auth/reset/step1/{uid}` (non documente officiellement, repere dans des discussions lldap) ; lldap envoie alors lui-meme l'e-mail de reinitialisation. Il faut activer cote lldap `smtp_options.enable_password_reset=true` (variable `LLDAP_SMTP_OPTIONS__ENABLE_PASSWORD_RESET`) avec le serveur SMTP (`SERVER`, `PORT`, `FROM`, `SMTP_ENCRYPTION`). Si l'utilisateur n'existe pas, lldap n'envoie rien et ne le signale pas.
 - A verifier sur une instance reelle : la casse du filtre `eq` sur `mail` (le Maitre envoie l'adresse en minuscules ; si lldap compare en respectant la casse, une adresse stockee en casse mixte ne serait pas trouvee).
-- Le lien place par lldap dans l'e-mail de reinitialisation utilise son reglage `http_url`, qui doit etre l'adresse publique de lldap.
+- Le lien place par lldap dans l'e-mail de reinitialisation utilise son reglage `http_url` (variable `LLDAP_HTTP_URL`), qui doit etre l'adresse publique de lldap.
 - `app.lldap.url` doit etre une adresse interne absolue `http` ou `https` avec un hote (sinon le demarrage echoue) ; le client n'est cree que si l'URL, l'utilisateur et le mot de passe de service sont tous renseignes.
 - lldap n'a pas de notion de compte desactive : `actif` vaut toujours `true`.
 
@@ -421,29 +427,34 @@ un serveur enrôlé actif et une société de ce serveur. Noter au fur et à mes
 enrôlé, qui appelle `POST /api/licence/comptes` sur le Maître avec un corps JSON `{"email", "nom", "societeId", "role"}` (rôle parmi
 `ROLE_COLLABORATEUR`, `ROLE_GESTIONNAIRE`, `ROLE_USER`, `ROLE_CLIENT`, et admis pour ce type de serveur). Tant qu'aucun écran ne l'appelle,
 on peut contrôler la partie Maître seule en envoyant cette requête depuis le serveur enrôlé, avec sa clé de licence (en-tête
-`X-Licence-Api-Key`) ; ce qui se passe sur le serveur enrôlé (compte local en attente, puis activé) se vérifie alors au premier écran
-branché (étape 3 du chantier).
+`X-Licence-Api-Key`) ; un tel appel manuel ne crée rien sur le serveur enrôlé. Les points marqués **(à partir de l'étape 3)** ne se
+vérifient qu'une fois un écran branché sur `CreationCompteDistante`.
 
 1. **Adresse inconnue** : la réponse est `{"statut": "INVITATION_ENVOYEE", ...}`.
    - Dans lldap : un utilisateur a été créé, d'identifiant l'adresse en minuscules, sans mot de passe. Contrôler aussi que la recherche par
      adresse le retrouve (rejouer la même demande : pas de deuxième utilisateur).
-   - Sur le serveur enrôlé : le compte local existe, **inactif**, « invitation en attente », ouvert seulement par la connexion unique.
+   - Sur le Maître : un compte local sans droit existe à cette adresse (il sert à se connecter à la page d'acceptation).
+   - **(À partir de l'étape 3)** Sur le serveur enrôlé : le compte local existe, **inactif**, « invitation en attente », ouvert seulement par
+     la connexion unique.
    - La boîte jetable reçoit le **mail de lldap** (lien de réinitialisation) ; le suivre et définir le mot de passe.
-   - Se connecter sur le serveur enrôlé par « Se connecter » (Authelia) avec cette adresse : la première connexion **active** le compte
-     local. Une connexion par un autre moyen (formulaire local, Google) ne l'active pas.
+   - **(À partir de l'étape 3)** Se connecter sur le serveur enrôlé par « Se connecter » (Authelia) avec cette adresse : la première
+     connexion **active** le compte local. Une connexion par un autre moyen (formulaire local, Google) ne l'active pas.
    - Rejouer la demande dans les 15 minutes : pas de nouveau mail.
 2. **Adresse déjà connue** (rejouer avec la même adresse jetable depuis un **autre** serveur enrôlé, ou une autre société) : la réponse est
    `{"statut": "ACCEPTATION_DEMANDEE", "rattachementId": ...}` et **aucun** nouvel utilisateur n'est créé dans lldap.
    - La boîte jetable reçoit le **mail de demande d'acceptation** envoyé par le Maître, avec un lien `/compte/acceptation/…`.
    - Ouvrir le lien : la page, sur le Maître, exige d'être connecté **par Authelia avec cette même adresse** (le Maître a créé pour cela un
      compte local sans droit à cette adresse). Connecté autrement (formulaire local, autre adresse), la page répond « demande introuvable ».
-   - Accepter : `GET /api/licence/comptes/{id}` passe à `EN_ATTENTE_ACTIVATION` ; au passage suivant de la tâche planifiée du serveur
-     enrôlé (peu après le démarrage, puis toutes les 10 minutes), le compte local est créé (ou reçoit l'appartenance à la société).
-   - Refaire l'essai avec « Refuser », depuis un troisième serveur enrôlé (après un refus, le même serveur ne peut plus solliciter cette
-     personne pendant 30 jours) : l'état passe à `REFUSE`, le serveur enrôlé abandonne sa demande, aucun compte n'est créé.
+   - Accepter : `GET /api/licence/comptes/{id}` passe à `EN_ATTENTE_ACTIVATION`. **(À partir de l'étape 3)** Au passage suivant de la
+     tâche planifiée du serveur enrôlé (peu après le démarrage, puis toutes les 10 minutes), le compte local est créé (ou reçoit
+     l'appartenance à la société).
+   - Refaire l'essai avec « Refuser », par une nouvelle demande pour une autre société (le même serveur convient tant qu'aucun refus n'a
+     eu lieu ; c'est seulement après un refus qu'il ne peut plus solliciter cette personne pendant 30 jours) : l'état passe à `REFUSE`.
+     **(À partir de l'étape 3)** Le serveur enrôlé abandonne sa demande, aucun compte n'est créé.
    - Le lien ne sert qu'une fois, et une demande sans réponse **expire au bout de 7 jours** (état `EXPIRE`, contrôlé toutes les heures
      par le Maître) : le lien affiche alors « demande introuvable ».
-3. **Nettoyage** : supprimer l'utilisateur jetable dans l'interface de lldap, et le compte local d'essai sur le serveur enrôlé.
+3. **Nettoyage** : supprimer l'utilisateur jetable dans l'interface de lldap, le compte local sans droit créé à cette adresse sur le
+   **Maître**, et le compte local d'essai sur le(s) serveur(s) enrôlé(s) s'il existe.
 
 ### Comptes de secours locaux
 
