@@ -44,9 +44,12 @@ CREATE TABLE IF NOT EXISTS creation_compte_en_attente (
     cree_a          TIMESTAMP NOT NULL DEFAULT now()
 );
 
--- Maitre : identites creees dans l'annuaire dont l'invitation n'est pas encore partie (adresse normalisee). Ecrite
--- avant la creation dans l'annuaire, retiree apres l'envoi : un nouvel essai termine la creation par une invitation.
-CREATE TABLE IF NOT EXISTS identite_invitation_due (
-    email   VARCHAR(320) PRIMARY KEY,
-    cree_a  TIMESTAMP(6) WITH TIME ZONE NOT NULL DEFAULT now()
+-- Maitre : creation en cours dans l'annuaire (adresse normalisee), avec le serveur et la societe qui l'ont demandee.
+-- Ecrite avant la creation dans l'annuaire, retiree avec l'enregistrement de l'identite (ou si l'annuaire n'a rien
+-- cree) : si la reponse de l'annuaire se perd, le nouvel essai du meme demandeur termine la creation.
+CREATE TABLE IF NOT EXISTS identite_creation_en_cours (
+    email               VARCHAR(320) PRIMARY KEY,
+    licence_serveur_id  BIGINT       NOT NULL,
+    societe_id_serveur  BIGINT       NOT NULL,
+    cree_a              TIMESTAMP(6) WITH TIME ZONE NOT NULL
 );

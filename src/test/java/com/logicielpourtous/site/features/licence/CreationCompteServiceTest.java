@@ -102,7 +102,7 @@ class CreationCompteServiceTest {
     void nettoyer() {
         for (String a : adresses) {
             jdbc.update("DELETE FROM identite_compte WHERE lower(email) = ?", a);
-            jdbc.update("DELETE FROM identite_invitation_due WHERE email = ?", a);
+            jdbc.update("DELETE FROM identite_creation_en_cours WHERE email = ?", a);
             jdbc.update("DELETE FROM users_roles WHERE user_id IN (SELECT id FROM users WHERE lower(email) = ?)", a);
             jdbc.update("DELETE FROM appartenances WHERE user_id IN (SELECT id FROM users WHERE lower(email) = ?)", a);
             jdbc.update("DELETE FROM users WHERE lower(email) = ?", a);
@@ -410,29 +410,65 @@ class CreationCompteServiceTest {
     }
 
     @Test
-    void une_identite_jamais_invitee_recoit_l_invitation_et_non_une_demande_d_acceptation() {
+    void une_creation_en_cours_ne_profite_qu_au_serveur_et_a_la_societe_qui_l_ont_lancee() {
         String email = adresse();
         Long autreServeur = creerServeur();
-        Long troisiemeServeur = creerServeur();
-        annuaire.panneInvitation = true;
+        annuaire.perteReponseCreation = true;
         assertThatThrownBy(() -> service.demanderCreation(serveur, demande(email, 7L, "ROLE_USER")))
                 .isInstanceOf(CreationCompteIndisponibleException.class);
-        annuaire.panneInvitation = false;
+        annuaire.perteReponseCreation = false;
 
-        // Un autre serveur demande la meme personne avant toute invitation : elle n'a pas de mot de passe.
-        ResultatCreation r = service.demanderCreation(autreServeur, demande(email, 9L, "ROLE_USER"));
-
-        assertThat(r.statut()).isEqualTo(Statut.INVITATION_ENVOYEE);
-        assertThat(annuaire.invitations).containsExactly(email);
+        // Autre serveur, ou autre societe du meme serveur : jamais de rattachement sans consentement, a rejouer.
+        assertThatThrownBy(() -> service.demanderCreation(autreServeur, demande(email, 7L, "ROLE_USER")))
+                .isInstanceOf(CreationCompteIndisponibleException.class);
+        assertThatThrownBy(() -> service.demanderCreation(serveur, demande(email, 8L, "ROLE_USER")))
+                .isInstanceOf(CreationCompteIndisponibleException.class);
+        assertThat(identites.findByEmail(email)).isEmpty();
+        assertThat(annuaire.invitations).isEmpty();
         assertThat(notifications.appels).isEmpty();
-        assertThat(rattachements.findById(r.rattachementId()).orElseThrow().getEtat())
-                .isEqualTo(RattachementCompte.Etat.EN_ATTENTE_ACTIVATION);
 
-        // Une fois l'invitation partie, un nouveau serveur passe par la demande d'acceptation.
-        assertThat(service.demanderCreation(troisiemeServeur, demande(email, 3L, "ROLE_USER")).statut())
+        // Le demandeur d'origine termine la creation ; la note disparait avec l'enregistrement de l'identite.
+        assertThat(service.demanderCreation(serveur, demande(email, 7L, "ROLE_USER")).statut())
+                .isEqualTo(Statut.INVITATION_ENVOYEE);
+        assertThat(notesDeCreation(email)).isZero();
+        // L'autre serveur passe ensuite par la demande d'acceptation.
+        assertThat(service.demanderCreation(autreServeur, demande(email, 7L, "ROLE_USER")).statut())
                 .isEqualTo(Statut.ACCEPTATION_DEMANDEE);
-        assertThat(notifications.appels).hasSize(1);
-        assertThat(annuaire.creations.get()).isEqualTo(1);
+    }
+
+    @Test
+    void une_note_de_creation_de_plus_de_24_heures_est_ignoree() {
+        String email = adresse();
+        annuaire.perteReponseCreation = true;
+        assertThatThrownBy(() -> service.demanderCreation(serveur, demande(email, 7L, "ROLE_USER")))
+                .isInstanceOf(CreationCompteIndisponibleException.class);
+        annuaire.perteReponseCreation = false;
+
+        horloge.avancer(Duration.ofHours(25));
+        ResultatCreation r = service.demanderCreation(serveur, demande(email, 7L, "ROLE_USER"));
+
+        assertThat(r.statut()).isEqualTo(Statut.ACCEPTATION_DEMANDEE);
+        assertThat(annuaire.invitations).isEmpty();
+    }
+
+    @Test
+    void la_note_de_creation_n_est_gardee_que_si_l_annuaire_a_pu_creer() {
+        String certain = adresse();
+        annuaire.panneCreation = true;
+        assertThatThrownBy(() -> service.demanderCreation(serveur, demande(certain, 7L, "ROLE_USER")))
+                .isInstanceOf(CreationCompteIndisponibleException.class);
+        assertThat(notesDeCreation(certain)).isZero();
+        annuaire.panneCreation = false;
+
+        String incertain = adresse();
+        annuaire.perteReponseCreation = true;
+        assertThatThrownBy(() -> service.demanderCreation(serveur, demande(incertain, 7L, "ROLE_USER")))
+                .isInstanceOf(CreationCompteIndisponibleException.class);
+        assertThat(notesDeCreation(incertain)).isEqualTo(1L);
+    }
+
+    private Long notesDeCreation(String email) {
+        return jdbc.queryForObject("SELECT count(*) FROM identite_creation_en_cours WHERE email = ?", Long.class, email);
     }
 
     @Test

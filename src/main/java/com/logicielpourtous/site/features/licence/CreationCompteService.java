@@ -45,9 +45,10 @@ import com.logicielpourtous.site.features.commun.SurMaitre;
  *       envers ce serveur depuis moins de {@link Limites#refusRespecte()}. Un refus n'ecrit rien.</li>
  *   <li>Adresse inconnue de l'annuaire : l'identite est creee dans l'annuaire, PUIS enregistree chez le Maitre avec un
  *       rattachement en attente d'activation, et l'invitation a definir le mot de passe est envoyee par l'annuaire.</li>
- *   <li>Identite creee par le Maitre dont l'invitation n'est pas encore partie (reponse de l'annuaire perdue, base
- *       indisponible ou envoi en echec, voir {@link IdentiteCompteRepository#noterInvitationDue}) : traitee comme une
- *       adresse inconnue (identite enregistree s'il le faut, rattachement en attente d'activation, invitation).</li>
+ *   <li>Adresse trouvee dans l'annuaire mais inconnue du Maitre, alors qu'une creation de moins de
+ *       {@link #DUREE_CREATION_EN_COURS} a ete lancee par ce meme serveur pour cette meme societe (reponse de l'annuaire
+ *       perdue, base indisponible) : la creation est terminee comme pour une adresse inconnue. Lancee par un autre
+ *       demandeur : {@link CreationCompteIndisponibleException}, a rejouer.</li>
  *   <li>Adresse deja connue : aucune nouvelle identite ; rattachement en attente d'acceptation (7 jours) avec un jeton
  *       aleatoire de 256 bits dont seule l'empreinte SHA-256 est stockee ; la personne recoit le lien.</li>
  *   <li>Dans les deux cas, un compte local du Maitre sans droit est assure ({@link ComptesIdentites}) pour que la
@@ -89,6 +90,8 @@ public class CreationCompteService {
     private static final int NOMBRE_VERROUS = 64;
     private static final Duration JOUR = Duration.ofHours(24);
     private static final Duration HEURE = Duration.ofHours(1);
+    /** Au-dela, une note de creation dans l'annuaire est ignoree. */
+    static final Duration DUREE_CREATION_EN_COURS = Duration.ofHours(24);
 
     private final IdentiteCompteRepository identites;
     private final RattachementCompteRepository rattachements;
@@ -241,23 +244,29 @@ public class CreationCompteService {
             return ResultatCreation.refusee();
         }
         IdentiteAnnuaire dansAnnuaire = null;
-        // Vrai si le Maitre a cree cette identite et lui doit encore l'invitation (elle n'a pas de mot de passe) :
-        // le rattachement suit alors le chemin de l'invitation, jamais celui de la demande d'acceptation.
-        boolean creee = identites.invitationDue(d.email());
+        boolean creee = false;
         if (connue.isEmpty()) {
             Optional<IdentiteAnnuaire> trouvee = annuaireDisponible.chercher(d.email());
             if (trouvee.isPresent() && !trouvee.get().actif()) {
                 return ResultatCreation.refusee();
             }
             if (trouvee.isPresent()) {
-                // Deja dans l'annuaire : creee par un essai precedent dont la suite s'est perdue (invitation due), ou
-                // identite existante (demande d'acceptation).
                 dansAnnuaire = trouvee.get();
+                Instant depuis = horloge.instant().minus(DUREE_CREATION_EN_COURS);
+                if (identites.creationEnCoursPour(d.email(), d.serveur().getId(), d.societe(), depuis)) {
+                    // Creee dans l'annuaire par un essai precedent de ce meme demandeur, dont la suite s'est perdue :
+                    // la creation est terminee (identite enregistree, invitation).
+                    creee = true;
+                } else if (identites.creationEnCours(d.email(), depuis)) {
+                    // Creation en cours pour un autre demandeur : a rejouer une fois celle-ci terminee.
+                    throw new CreationCompteIndisponibleException();
+                }
             } else {
-                // Note ecrite avant l'appel : si la reponse de l'annuaire se perd, le nouvel essai saura que cette
-                // identite vient du Maitre. L'identite n'est enregistree chez le Maitre qu'une fois creee.
-                identites.noterInvitationDue(d.email());
-                dansAnnuaire = annuaireDisponible.creer(d.email(), d.nom());
+                // Note ecrite avant l'appel : si la reponse de l'annuaire se perd, le nouvel essai du meme demandeur
+                // saura que cette identite vient du Maitre. L'identite n'est enregistree chez le Maitre qu'une fois
+                // creee.
+                identites.noterCreationEnCours(d.email(), d.serveur().getId(), d.societe(), horloge.instant());
+                dansAnnuaire = creerDansAnnuaire(d, annuaireDisponible);
                 creee = true;
             }
         }
@@ -280,7 +289,6 @@ public class CreationCompteService {
                 }
                 invitationsEnvoyees.put(decision.rattachement().getId(), horloge.instant());
                 purgerInvitations();
-                invitationPartie(d.email());
             }
             case ACCEPTATION -> envoyerAcceptation(decision, d, notificationsDisponibles);
             case AUCUN -> {
@@ -289,12 +297,23 @@ public class CreationCompteService {
         return decision.resultat();
     }
 
-    /** Retire la note d'invitation due ; un echec ne fait que provoquer une invitation de plus a l'essai suivant. */
-    private void invitationPartie(String email) {
+    /**
+     * Cree l'identite dans l'annuaire. En cas d'echec, la note de creation n'est retiree que si l'annuaire confirme
+     * n'avoir rien cree ; sinon (delai depasse, annuaire muet) elle est gardee pour le nouvel essai.
+     */
+    private IdentiteAnnuaire creerDansAnnuaire(Demande d, AnnuaireIdentites annuaireDisponible)
+            throws AnnuaireIndisponibleException {
         try {
-            identites.retirerInvitationDue(email);
-        } catch (RuntimeException e) {
-            log.warn("Note d'invitation non retirée ({})", e.getClass().getSimpleName());
+            return annuaireDisponible.creer(d.email(), d.nom());
+        } catch (AnnuaireIndisponibleException e) {
+            try {
+                if (annuaireDisponible.chercher(d.email()).isEmpty()) {
+                    identites.retirerCreationEnCours(d.email());
+                }
+            } catch (AnnuaireIndisponibleException | RuntimeException verification) {
+                log.warn("Création dans l'annuaire non vérifiable ({})", verification.getClass().getSimpleName());
+            }
+            throw e;
         }
     }
 
@@ -338,7 +357,10 @@ public class CreationCompteService {
             i.setEmail(d.email());
             i.setLldapUid(dansAnnuaire.uid());
             i.setNom(d.nom());
-            return identites.saveAndFlush(i);
+            IdentiteCompte enregistree = identites.saveAndFlush(i);
+            // Meme transaction : la note de creation disparait avec l'enregistrement de l'identite.
+            identites.retirerCreationEnCours(d.email());
+            return enregistree;
         });
         Optional<RattachementCompte> existant = connue.isEmpty() ? Optional.empty()
                 : rattachements.findByIdentiteIdAndLicenceServeurIdAndSocieteIdServeur(
