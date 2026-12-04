@@ -14,7 +14,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
@@ -26,14 +25,12 @@ import com.logicielpourtous.site.features.commun.AnnuaireIndisponibleException;
 import com.logicielpourtous.site.features.commun.SurMaitre;
 
 /**
- * Client GraphQL de lldap, present sur le Maitre seulement et si {@code app.lldap.url} est renseignee. Un jeton est
- * obtenu a chaque operation avec les identifiants de service ({@code POST /auth/simple/login}), une seule tentative,
- * delais bornes. Les identifiants ne sont jamais journalises ni inclus dans un message d'erreur.
+ * Client GraphQL de lldap, present sur le Maitre seulement et si l'adresse et les identifiants de service sont
+ * renseignes ({@link LldapConfigure}). Un jeton est obtenu a chaque operation avec les identifiants de service
+ * ({@code POST /auth/simple/login}), une seule tentative, delais bornes. Les identifiants ne sont jamais journalises ni inclus dans un message d'erreur.
  */
 @Component
-@Conditional(SurMaitre.class)
-@ConditionalOnExpression("!'${app.lldap.url:}'.trim().isEmpty() && !'${app.lldap.service-user:}'.trim().isEmpty()"
-        + " && !'${app.lldap.service-password:}'.trim().isEmpty()")
+@Conditional({ SurMaitre.class, LldapConfigure.class })
 @EnableConfigurationProperties(LldapProperties.class)
 class LldapClient implements AnnuaireIdentites {
 
@@ -109,7 +106,8 @@ class LldapClient implements AnnuaireIdentites {
         }
         String uid = identite.get().uid();
         HttpResponse<String> reponse = envoyer(() -> HttpRequest.newBuilder(URI.create(base + "/auth/reset/step1/"
-                + URLEncoder.encode(uid, StandardCharsets.UTF_8).replace("+", "%20"))).timeout(delaiLecture).GET().build());
+                + URLEncoder.encode(uid, StandardCharsets.UTF_8).replace("+", "%20"))).timeout(delaiLecture)
+                .POST(HttpRequest.BodyPublishers.noBody()).build());
         if (reponse.statusCode() / 100 != 2) {
             throw new AnnuaireIndisponibleException("lldap a refuse la reinitialisation (HTTP " + reponse.statusCode() + ")");
         }

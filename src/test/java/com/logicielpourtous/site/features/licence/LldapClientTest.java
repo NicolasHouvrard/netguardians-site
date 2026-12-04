@@ -49,7 +49,8 @@ class LldapClientTest {
         });
         serveur.createContext("/auth/reset/step1/", ex -> {
             requetes.add("RESET " + ex.getRequestMethod() + " " + ex.getRequestURI().getPath());
-            repondre(ex, 200, "");
+            // Comme lldap : la route n'existe qu'en POST.
+            repondre(ex, "POST".equals(ex.getRequestMethod()) ? 200 : 405, "");
         });
         serveur.start();
     }
@@ -106,7 +107,7 @@ class LldapClientTest {
     void envoyer_invitation_declenche_la_reinitialisation_par_e_mail() throws Exception {
         reponseGraphql = "{\"data\":{\"users\":[{\"id\":\"jean\",\"email\":\"j@e.fr\"}]}}";
         assertThat(client(2000).envoyerInvitation("j@e.fr")).isTrue();
-        assertThat(requetes).contains("RESET GET /auth/reset/step1/jean");
+        assertThat(requetes).contains("RESET POST /auth/reset/step1/jean");
     }
 
     @Test
@@ -224,5 +225,26 @@ class LldapClientTest {
                 .run(c -> assertThat(c).doesNotHaveBean(LldapClient.class));
         contexte.withPropertyValues("app.lldap.url=http://127.0.0.1:1", "app.lldap.service-user=svc")
                 .run(c -> assertThat(c).doesNotHaveBean(LldapClient.class));
+        contexte.withPropertyValues("app.lldap.url=http://127.0.0.1:1", "app.lldap.service-user=svc", "app.lldap.service-password=")
+                .run(c -> assertThat(c).doesNotHaveBean(LldapClient.class));
+        contexte.withPropertyValues("app.lldap.url=http://127.0.0.1:1", "app.lldap.service-user=svc", "app.lldap.service-password=   ")
+                .run(c -> assertThat(c).doesNotHaveBean(LldapClient.class));
+    }
+
+    @Test
+    void un_mot_de_passe_de_service_avec_apostrophe_guillemets_et_accolades_active_le_client_sans_fuite() {
+        String mdp = "ab'cd\"ef}gh#{1+1}ij";
+        contexte.withPropertyValues("app.lldap.url=http://127.0.0.1:1", "app.lldap.service-user=s'v\"c",
+                "app.lldap.service-password=" + mdp)
+                .run(c -> {
+                    assertThat(c).hasNotFailed();
+                    assertThat(c).hasSingleBean(LldapClient.class);
+                });
+        contexte.withPropertyValues("app.lldap.url=http://127.0.0.1:1", "app.lldap.service-user=svc",
+                "app.lldap.service-password=" + mdp, "app.role=PARTNER")
+                .run(c -> {
+                    assertThat(c).hasNotFailed();
+                    assertThat(c).doesNotHaveBean(LldapClient.class);
+                });
     }
 }
