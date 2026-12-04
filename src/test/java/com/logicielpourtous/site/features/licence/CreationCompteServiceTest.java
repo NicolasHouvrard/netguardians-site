@@ -102,6 +102,7 @@ class CreationCompteServiceTest {
     void nettoyer() {
         for (String a : adresses) {
             jdbc.update("DELETE FROM identite_compte WHERE lower(email) = ?", a);
+            jdbc.update("DELETE FROM identite_invitation_due WHERE email = ?", a);
             jdbc.update("DELETE FROM users_roles WHERE user_id IN (SELECT id FROM users WHERE lower(email) = ?)", a);
             jdbc.update("DELETE FROM appartenances WHERE user_id IN (SELECT id FROM users WHERE lower(email) = ?)", a);
             jdbc.update("DELETE FROM users WHERE lower(email) = ?", a);
@@ -384,6 +385,54 @@ class CreationCompteServiceTest {
         assertThat(r.statut()).isEqualTo(Statut.INVITATION_ENVOYEE);
         assertThat(annuaire.creations.get()).isEqualTo(1);
         assertThat(annuaire.invitations).containsExactly(email);
+    }
+
+    @Test
+    void une_creation_dans_lldap_dont_la_reponse_est_perdue_se_termine_par_une_invitation_au_nouvel_essai() {
+        String email = adresse();
+        annuaire.perteReponseCreation = true;
+
+        assertThatThrownBy(() -> service.demanderCreation(serveur, demande(email, 7L, "ROLE_USER")))
+                .isInstanceOf(CreationCompteIndisponibleException.class);
+        assertThat(identites.findByEmail(email)).isEmpty();
+        assertThat(annuaire.parEmail).containsKey(email);
+
+        annuaire.perteReponseCreation = false;
+        ResultatCreation r = service.demanderCreation(serveur, demande(email, 7L, "ROLE_USER"));
+
+        assertThat(r.statut()).isEqualTo(Statut.INVITATION_ENVOYEE);
+        assertThat(annuaire.creations.get()).isEqualTo(1);
+        assertThat(annuaire.invitations).containsExactly(email);
+        assertThat(notifications.appels).isEmpty();
+        assertThat(identites.findByEmail(email)).hasValueSatisfying(i -> assertThat(i.getLldapUid()).isEqualTo("uid-" + email));
+        assertThat(rattachements.findById(r.rattachementId()).orElseThrow().getEtat())
+                .isEqualTo(RattachementCompte.Etat.EN_ATTENTE_ACTIVATION);
+    }
+
+    @Test
+    void une_identite_jamais_invitee_recoit_l_invitation_et_non_une_demande_d_acceptation() {
+        String email = adresse();
+        Long autreServeur = creerServeur();
+        Long troisiemeServeur = creerServeur();
+        annuaire.panneInvitation = true;
+        assertThatThrownBy(() -> service.demanderCreation(serveur, demande(email, 7L, "ROLE_USER")))
+                .isInstanceOf(CreationCompteIndisponibleException.class);
+        annuaire.panneInvitation = false;
+
+        // Un autre serveur demande la meme personne avant toute invitation : elle n'a pas de mot de passe.
+        ResultatCreation r = service.demanderCreation(autreServeur, demande(email, 9L, "ROLE_USER"));
+
+        assertThat(r.statut()).isEqualTo(Statut.INVITATION_ENVOYEE);
+        assertThat(annuaire.invitations).containsExactly(email);
+        assertThat(notifications.appels).isEmpty();
+        assertThat(rattachements.findById(r.rattachementId()).orElseThrow().getEtat())
+                .isEqualTo(RattachementCompte.Etat.EN_ATTENTE_ACTIVATION);
+
+        // Une fois l'invitation partie, un nouveau serveur passe par la demande d'acceptation.
+        assertThat(service.demanderCreation(troisiemeServeur, demande(email, 3L, "ROLE_USER")).statut())
+                .isEqualTo(Statut.ACCEPTATION_DEMANDEE);
+        assertThat(notifications.appels).hasSize(1);
+        assertThat(annuaire.creations.get()).isEqualTo(1);
     }
 
     @Test
@@ -707,6 +756,8 @@ class CreationCompteServiceTest {
         volatile boolean panneRecherche;
         volatile boolean panneCreation;
         volatile boolean panneInvitation;
+        /** L'utilisateur est cree dans l'annuaire, mais la reponse ne parvient pas au Maitre. */
+        volatile boolean perteReponseCreation;
 
         void existante(String email) {
             parEmail.put(email, new IdentiteAnnuaire("uid-" + email, email, true));
@@ -744,6 +795,9 @@ class CreationCompteServiceTest {
             creations.incrementAndGet();
             IdentiteAnnuaire i = new IdentiteAnnuaire("uid-" + mail, mail, true);
             parEmail.put(mail, i);
+            if (perteReponseCreation) {
+                throw new AnnuaireIndisponibleException("delai depasse (simule)");
+            }
             return i;
         }
 

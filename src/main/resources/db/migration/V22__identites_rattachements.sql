@@ -43,3 +43,10 @@ CREATE TABLE IF NOT EXISTS creation_compte_en_attente (
     role            TEXT,
     cree_a          TIMESTAMP NOT NULL DEFAULT now()
 );
+
+-- Maitre : identites creees dans l'annuaire dont l'invitation n'est pas encore partie (adresse normalisee). Ecrite
+-- avant la creation dans l'annuaire, retiree apres l'envoi : un nouvel essai termine la creation par une invitation.
+CREATE TABLE IF NOT EXISTS identite_invitation_due (
+    email   VARCHAR(320) PRIMARY KEY,
+    cree_a  TIMESTAMP(6) WITH TIME ZONE NOT NULL DEFAULT now()
+);

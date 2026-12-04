@@ -45,6 +45,9 @@ import com.logicielpourtous.site.features.commun.SurMaitre;
  *       envers ce serveur depuis moins de {@link Limites#refusRespecte()}. Un refus n'ecrit rien.</li>
  *   <li>Adresse inconnue de l'annuaire : l'identite est creee dans l'annuaire, PUIS enregistree chez le Maitre avec un
  *       rattachement en attente d'activation, et l'invitation a definir le mot de passe est envoyee par l'annuaire.</li>
+ *   <li>Identite creee par le Maitre dont l'invitation n'est pas encore partie (reponse de l'annuaire perdue, base
+ *       indisponible ou envoi en echec, voir {@link IdentiteCompteRepository#noterInvitationDue}) : traitee comme une
+ *       adresse inconnue (identite enregistree s'il le faut, rattachement en attente d'activation, invitation).</li>
  *   <li>Adresse deja connue : aucune nouvelle identite ; rattachement en attente d'acceptation (7 jours) avec un jeton
  *       aleatoire de 256 bits dont seule l'empreinte SHA-256 est stockee ; la personne recoit le lien.</li>
  *   <li>Dans les deux cas, un compte local du Maitre sans droit est assure ({@link ComptesIdentites}) pour que la
@@ -238,16 +241,22 @@ public class CreationCompteService {
             return ResultatCreation.refusee();
         }
         IdentiteAnnuaire dansAnnuaire = null;
-        boolean creee = false;
+        // Vrai si le Maitre a cree cette identite et lui doit encore l'invitation (elle n'a pas de mot de passe) :
+        // le rattachement suit alors le chemin de l'invitation, jamais celui de la demande d'acceptation.
+        boolean creee = identites.invitationDue(d.email());
         if (connue.isEmpty()) {
             Optional<IdentiteAnnuaire> trouvee = annuaireDisponible.chercher(d.email());
             if (trouvee.isPresent() && !trouvee.get().actif()) {
                 return ResultatCreation.refusee();
             }
             if (trouvee.isPresent()) {
+                // Deja dans l'annuaire : creee par un essai precedent dont la suite s'est perdue (invitation due), ou
+                // identite existante (demande d'acceptation).
                 dansAnnuaire = trouvee.get();
             } else {
-                // L'identite n'est enregistree chez le Maitre qu'une fois creee dans l'annuaire.
+                // Note ecrite avant l'appel : si la reponse de l'annuaire se perd, le nouvel essai saura que cette
+                // identite vient du Maitre. L'identite n'est enregistree chez le Maitre qu'une fois creee.
+                identites.noterInvitationDue(d.email());
                 dansAnnuaire = annuaireDisponible.creer(d.email(), d.nom());
                 creee = true;
             }
@@ -271,12 +280,22 @@ public class CreationCompteService {
                 }
                 invitationsEnvoyees.put(decision.rattachement().getId(), horloge.instant());
                 purgerInvitations();
+                invitationPartie(d.email());
             }
             case ACCEPTATION -> envoyerAcceptation(decision, d, notificationsDisponibles);
             case AUCUN -> {
             }
         }
         return decision.resultat();
+    }
+
+    /** Retire la note d'invitation due ; un echec ne fait que provoquer une invitation de plus a l'essai suivant. */
+    private void invitationPartie(String email) {
+        try {
+            identites.retirerInvitationDue(email);
+        } catch (RuntimeException e) {
+            log.warn("Note d'invitation non retirée ({})", e.getClass().getSimpleName());
+        }
     }
 
     /**
