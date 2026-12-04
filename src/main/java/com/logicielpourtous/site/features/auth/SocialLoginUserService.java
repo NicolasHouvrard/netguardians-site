@@ -21,8 +21,11 @@ public class SocialLoginUserService extends DefaultOAuth2UserService {
     @Override
     public OAuth2User loadUser(OAuth2UserRequest request) throws OAuth2AuthenticationException {
         OAuth2User oAuth2User = super.loadUser(request);
+        return rattacher(oAuth2User, request.getClientRegistration().getRegistrationId());
+    }
 
-        String provider = request.getClientRegistration().getRegistrationId();
+    /** Compte local existant et utilisable pour cette identite, sinon refus. */
+    OAuth2User rattacher(OAuth2User oAuth2User, String provider) {
         String email = extractEmail(oAuth2User, provider);
 
         if (email == null || email.isBlank()) {
@@ -39,6 +42,11 @@ public class SocialLoginUserService extends DefaultOAuth2UserService {
             throw new OAuth2AuthenticationException(
                     new OAuth2Error("account_disabled"),
                     "Compte non activé. Vérifiez l'email de confirmation.");
+        }
+        if (user.isSsoSeulement()) {
+            // Ce compte ne s'ouvre que par la connexion unique (chemin OpenID Connect).
+            throw new OAuth2AuthenticationException(
+                    new OAuth2Error("connexion_refusee"), "Connexion impossible avec ce compte.");
         }
 
         return new CustomOAuth2User(oAuth2User, user, email.toLowerCase());
