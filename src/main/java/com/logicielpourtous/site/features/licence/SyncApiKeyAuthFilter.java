@@ -1,4 +1,4 @@
-package com.logicielpourtous.site.features.sync;
+package com.logicielpourtous.site.features.licence;
 
 import java.io.IOException;
 import java.util.List;

@@ -25,6 +25,8 @@ import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.customers.Customer;
 import com.logicielpourtous.site.features.customers.CustomerRepository;
+import com.logicielpourtous.site.features.licence.SecondaryServer;
+import com.logicielpourtous.site.features.licence.SecondaryServerRepository;
 import com.logicielpourtous.site.features.request.Comment;
 import com.logicielpourtous.site.features.request.CommentAddedEvent;
 import com.logicielpourtous.site.features.request.CommentRepository;

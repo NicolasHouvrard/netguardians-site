@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -36,26 +35,17 @@ import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.customers.Customer;
 import com.logicielpourtous.site.features.customers.CustomerRepository;
-import com.logicielpourtous.site.features.request.Request;
-import com.logicielpourtous.site.features.request.RequestPriority;
-import com.logicielpourtous.site.features.request.RequestRepository;
-import com.logicielpourtous.site.features.request.RequestStatus;
 import com.logicielpourtous.site.features.role.Role;
-import com.logicielpourtous.site.features.sync.RequestSyncPayload;
-import com.logicielpourtous.site.features.sync.SecondaryServer;
-import com.logicielpourtous.site.features.sync.SecondaryServerRepository;
-import com.logicielpourtous.site.features.sync.SyncConflict;
-import com.logicielpourtous.site.features.sync.SyncConflictRepository;
 import com.logicielpourtous.site.features.user.User;
 
 /**
- * Ecran I-4 {@code /intra/licence/serveurs} + {@code /intra/licence/conflits} : gestion des
- * {@code SecondaryServer}/{@code SyncConflict} (module {@code sync}, déjà livré), aujourd'hui
- * gérables seulement via SQL manuel, et generation de jeton d'installation cote PARTNER.
+ * Ecran I-4 {@code /intra/licence/serveurs} : gestion du registre local des {@code
+ * SecondaryServer} (module {@code licence}), sinon gerable seulement via SQL manuel, et generation
+ * de jeton d'installation cote PARTNER. (L'ecran des conflits de synchronisation a ete retire.)
  *
  * <p>Classe de test externe au role MASTER par defaut (aucun {@code app.role} configure dans les
- * proprietes de test — voir {@code ServerRoleProperties}) : les 2 ecrans principaux sont donc
- * testes ici SANS garde de role (coherent avec le fait qu'ils sont disponibles quel que soit le
+ * proprietes de test — voir {@code ServerRoleProperties}) : l'ecran principal est donc
+ * teste ici SANS garde de role (coherent avec le fait qu'il est disponible quel que soit le
  * role). Le role PARTNER (bouton de generation de jeton) est teste dans {@link PartnerRoleTest},
  * avec un {@link LicenceClient} de test (pas de vrai appel HTTP sortant) injecte via {@code
  * @TestConfiguration} — meme patron d'authentification admin que {@code CompteLicenceAdminControllerTest}.
@@ -67,11 +57,8 @@ class GestionServeursControllerTest {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private SecondaryServerRepository secondaryServerRepository;
-    @Autowired private SyncConflictRepository syncConflictRepository;
-    @Autowired private RequestRepository requestRepository;
     @Autowired private CustomerRepository customerRepository;
     @Autowired private TenantRepository tenantRepository;
-    @Autowired private ObjectMapper objectMapper;
 
     // ── Step 1 : écran serveurs ────────────────────────────────────────────────
 
@@ -154,66 +141,6 @@ class GestionServeursControllerTest {
         assertThat(secondaryServerRepository.findAll().stream().noneMatch(s -> nom.equals(s.getNom()))).isTrue();
     }
 
-    // ── Step 3 : écran conflits ────────────────────────────────────────────────
-
-    @Test
-    void listConflits_showsExpectedAndReceivedVersion() throws Exception {
-        Customer customer = customer("Client conflit liste");
-        Request request = request(customer, "Original");
-        SyncConflict conflit = creerConflit(request, "Modifie", 42L, 7L);
-
-        mockMvc.perform(get("/intra/licence/conflits").with(user(adminPrincipal(tenantRepository))).with(csrf()))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString(conflit.getEntitySyncId().toString())))
-                .andExpect(content().string(containsString("42")))
-                .andExpect(content().string(containsString("7")));
-    }
-
-    @Test
-    void resolveConflit_applyingReceivedPayload_callsRequestSyncApplierAndMarksConflitResolved() throws Exception {
-        Customer customer = customer("Client conflit appliquer");
-        Request request = request(customer, "Original");
-        SyncConflict conflit = creerConflit(request, "Titre recu du conflit", request.getVersion(), request.getVersion() + 1);
-
-        mockMvc.perform(post("/intra/licence/conflits/{id}/appliquer", conflit.getId())
-                        .with(user(adminPrincipal(tenantRepository))).with(csrf()))
-                .andExpect(status().is3xxRedirection());
-
-        assertThat(requestRepository.findById(request.getId()).orElseThrow().getTitle())
-                .isEqualTo("Titre recu du conflit");
-        assertThat(syncConflictRepository.findById(conflit.getId()).orElseThrow().isResolu()).isTrue();
-        assertThat(syncConflictRepository.findByResolu(false)).noneMatch(c -> c.getId().equals(conflit.getId()));
-    }
-
-    @Test
-    void resolveConflit_keepingCurrentState_justMarksConflitResolvedWithoutChangingTheRequest() throws Exception {
-        Customer customer = customer("Client conflit garder");
-        Request request = request(customer, "Original intact");
-        SyncConflict conflit = creerConflit(request, "Titre recu ignore", request.getVersion(), request.getVersion() + 1);
-
-        mockMvc.perform(post("/intra/licence/conflits/{id}/garder", conflit.getId())
-                        .with(user(adminPrincipal(tenantRepository))).with(csrf()))
-                .andExpect(status().is3xxRedirection());
-
-        assertThat(requestRepository.findById(request.getId()).orElseThrow().getTitle()).isEqualTo("Original intact");
-        assertThat(syncConflictRepository.findById(conflit.getId()).orElseThrow().isResolu()).isTrue();
-    }
-
-    @Test
-    void resolveConflit_alreadyResolved_isNoOp() throws Exception {
-        Customer customer = customer("Client conflit deja tranche");
-        Request request = request(customer, "Original");
-        SyncConflict conflit = creerConflit(request, "Titre recu", request.getVersion(), request.getVersion() + 1);
-        conflit.setResolu(true);
-        syncConflictRepository.save(conflit);
-
-        mockMvc.perform(post("/intra/licence/conflits/{id}/appliquer", conflit.getId())
-                        .with(user(adminPrincipal(tenantRepository))).with(csrf()))
-                .andExpect(status().is3xxRedirection());
-
-        assertThat(requestRepository.findById(request.getId()).orElseThrow().getTitle()).isEqualTo("Original");
-    }
-
     // ── Step 5 : bouton PARTNER masqué quand le rôle n'est pas PARTNER (rôle par défaut = MASTER) ──
 
     @Test
@@ -239,39 +166,12 @@ class GestionServeursControllerTest {
         return customerRepository.save(c);
     }
 
-    private Request request(Customer owner, String title) {
-        Request r = new Request();
-        r.setCustomer(owner);
-        r.setTitle(title);
-        return requestRepository.save(r);
-    }
-
     private SecondaryServer secondaryServer(String nom, ServerRole role, Long customerId) {
         SecondaryServer s = new SecondaryServer();
         s.setNom(nom);
         s.setRole(role);
         s.setCustomerId(customerId);
         return secondaryServerRepository.save(s);
-    }
-
-    private SyncConflict creerConflit(Request request, String titreRecu, long versionAttendue, long versionRecue) {
-        RequestSyncPayload payload = new RequestSyncPayload(request.getSyncId(), versionRecue, RequestStatus.IN_PROGRESS,
-                null, RequestPriority.HIGH, titreRecu, "desc", null, null, List.of());
-        SyncConflict conflit = new SyncConflict();
-        conflit.setEntitySyncId(request.getSyncId());
-        conflit.setVersionAttendue(versionAttendue);
-        conflit.setVersionRecue(versionRecue);
-        conflit.setPayloadRecu(ecrireJson(payload));
-        conflit.setResolu(false);
-        return syncConflictRepository.save(conflit);
-    }
-
-    private String ecrireJson(Object value) {
-        try {
-            return objectMapper.writeValueAsString(value);
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
     }
 
     private static CustomUserDetails adminPrincipal(TenantRepository tenantRepository) {

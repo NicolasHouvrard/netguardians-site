@@ -13,10 +13,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.logicielpourtous.site.features.commun.ServerRole;
-import com.logicielpourtous.site.features.sync.SecondaryServer;
-import com.logicielpourtous.site.features.sync.SecondaryServerRepository;
-import com.logicielpourtous.site.features.sync.SyncApiKeyAuthFilter;
-import com.logicielpourtous.site.features.sync.SyncApiKeys;
 
 /**
  * {@link LicenceApiKeyAuthFilter} : authentification des routes {@code /api/licence/**} par

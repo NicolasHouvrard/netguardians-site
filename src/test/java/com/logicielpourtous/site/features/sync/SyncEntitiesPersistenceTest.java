@@ -13,6 +13,8 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 
 import com.logicielpourtous.site.features.commun.ServerRole;
+import com.logicielpourtous.site.features.licence.SecondaryServer;
+import com.logicielpourtous.site.features.licence.SecondaryServerRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

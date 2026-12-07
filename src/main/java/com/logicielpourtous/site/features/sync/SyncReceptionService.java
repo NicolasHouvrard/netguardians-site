@@ -11,6 +11,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.logicielpourtous.site.features.licence.SecondaryServer;
+import com.logicielpourtous.site.features.licence.SecondaryServerRepository;
 import com.logicielpourtous.site.features.request.Request;
 import com.logicielpourtous.site.features.request.RequestRepository;
 

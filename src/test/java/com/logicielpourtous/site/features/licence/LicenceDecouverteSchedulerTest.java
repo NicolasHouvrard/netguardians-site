@@ -23,8 +23,6 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.logicielpourtous.site.features.commun.ServerRole;
 import com.logicielpourtous.site.features.commun.ServerRoleProperties;
-import com.logicielpourtous.site.features.sync.SecondaryServer;
-import com.logicielpourtous.site.features.sync.SecondaryServerRepository;
 
 /**
  * {@link LicenceDecouverteScheduler} : sondage cote PARTNER du MAITRE (Task 6), materialisation

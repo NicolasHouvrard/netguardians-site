@@ -50,10 +50,10 @@ import com.logicielpourtous.site.features.licence.LicenceApiKeyAuthFilter;
 import com.logicielpourtous.site.features.licence.LicenceCles;
 import com.logicielpourtous.site.features.licence.LicenceServeur;
 import com.logicielpourtous.site.features.licence.LicenceServeurRepository;
-import com.logicielpourtous.site.features.sync.SecondaryServer;
-import com.logicielpourtous.site.features.sync.SecondaryServerRepository;
-import com.logicielpourtous.site.features.sync.SyncApiKeyAuthFilter;
-import com.logicielpourtous.site.features.sync.SyncApiKeys;
+import com.logicielpourtous.site.features.licence.SecondaryServer;
+import com.logicielpourtous.site.features.licence.SecondaryServerRepository;
+import com.logicielpourtous.site.features.licence.SyncApiKeyAuthFilter;
+import com.logicielpourtous.site.features.licence.SyncApiKeys;
 
 /**
  * API des serveurs vers le Maître ({@code /api/licence/plugins/**}, clé {@code X-Licence-Api-Key}) et état rapporté

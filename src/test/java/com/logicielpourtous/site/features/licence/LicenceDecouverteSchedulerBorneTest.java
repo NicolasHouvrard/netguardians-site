@@ -20,8 +20,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.logicielpourtous.site.features.commun.ReessaiRetryAfter;
 import com.logicielpourtous.site.features.commun.ServerRole;
 import com.logicielpourtous.site.features.commun.ServerRoleProperties;
-import com.logicielpourtous.site.features.sync.SecondaryServer;
-import com.logicielpourtous.site.features.sync.SecondaryServerRepository;
 import com.sun.net.httpserver.HttpServer;
 
 /**

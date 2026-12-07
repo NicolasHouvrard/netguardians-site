@@ -19,7 +19,7 @@ import lombok.Setter;
 /**
  * Une installation (serveur secondaire {@code PARTNER} ou {@code CLIENT}) enrolee auprès de ce
  * maitre via le mecanisme de licence (login/mot de passe d'un {@link CompteLicence}), distinct de
- * l'enrolement {@code features.sync.SecondaryServer} (pre-cree par un admin).
+ * l'enrolement {@code SecondaryServer} (pre-cree par un admin).
  *
  * <p>Pas de relation JPA vers {@link CompteLicence} : {@code compteId} est un simple id, comme
  * {@code SecondaryServer.customerId} vers {@code Customer} — evite un couplage inutile et permet de

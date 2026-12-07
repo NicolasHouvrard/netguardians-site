@@ -31,7 +31,7 @@ import com.logicielpourtous.site.features.commun.ResultatCreation;
  * LicenceDecouverteScheduler} (Task 6) pour sonder les nouveaux clients enroles ({@code GET
  * /api/licence/nouveaux-serveurs}) et leur pousser un code local ({@code POST
  * /api/licence/code-partenaire}). DISTINCT de
- * {@code features.sync.RestSyncClient} : URL (propriete) et en-tete d'authentification differents,
+ * {@code sync/RestSyncClient} : URL (propriete) et en-tete d'authentification differents,
  * usage different (generation de jeton, pas de synchronisation de donnees metier) — volontairement
  * pas fusionne ni rendu dependant l'un de l'autre.
  *

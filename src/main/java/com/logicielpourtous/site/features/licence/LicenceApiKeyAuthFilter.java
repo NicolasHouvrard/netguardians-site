@@ -19,7 +19,7 @@ import jakarta.servlet.http.HttpServletResponse;
  * succes, le principal est l'id ({@code Long}) du {@code LicenceServeur}, avec l'autorite
  * {@value #AUTHORITY}. Sinon le filtre n'authentifie rien : la chaine de securite repond 401.
  *
- * <p>Meme patron que {@code features.sync.SyncApiKeyAuthFilter}, delibérement duplique (voir
+ * <p>Meme patron que {@code SyncApiKeyAuthFilter}, delibérement duplique (voir
  * {@link LicenceCles}) : une cle de ce module ne doit jamais authentifier {@code /api/sync/**},
  * et reciproquement.
  *

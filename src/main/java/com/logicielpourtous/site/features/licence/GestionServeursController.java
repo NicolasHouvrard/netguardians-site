@@ -8,7 +8,6 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,31 +17,22 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.logicielpourtous.site.features.commun.ServerRole;
 import com.logicielpourtous.site.features.commun.ServerRoleProperties;
 import com.logicielpourtous.site.features.customers.Customer;
 import com.logicielpourtous.site.features.customers.CustomerRepository;
-import com.logicielpourtous.site.features.request.Request;
-import com.logicielpourtous.site.features.request.RequestRepository;
-import com.logicielpourtous.site.features.sync.RequestSyncApplier;
-import com.logicielpourtous.site.features.sync.RequestSyncPayload;
-import com.logicielpourtous.site.features.sync.SecondaryServer;
-import com.logicielpourtous.site.features.sync.SecondaryServerRepository;
-import com.logicielpourtous.site.features.sync.SyncConflict;
-import com.logicielpourtous.site.features.sync.SyncConflictRepository;
 
 /**
- * Ecran I-4 : gestion administrative des {@code SecondaryServer}/{@code SyncConflict} du moteur de
- * synchronisation ({@code features.sync}, déjà livré et revu), aujourd'hui gérables seulement via du
- * SQL manuel. Reservé au role {@code ROLE_ADMIN} (meme garde que les autres ecrans {@code intra}
- * administratifs du depot), MAIS — contrairement a {@link CompteLicenceAdminController} (reserve au
- * role {@code app.role=MASTER}) — les deux ecrans principaux ({@code /serveurs}, {@code /conflits})
- * sont disponibles quel que soit le role de CETTE instance : un {@code PARTNER} gere lui aussi SES
- * propres {@code SecondaryServer} (ses {@code CLIENT} enroles) et fait autorite de resolution sur SES
- * propres {@code SyncConflict}, exactement comme un {@code MASTER} le fait pour ses {@code
- * PARTNER}/{@code CLIENT}. Seule la generation de jeton d'installation (bouton par {@code Customer})
- * est reservee aux instances {@code PARTNER} (voir {@link #genererJeton}).
+ * Ecran I-4 : gestion administrative du registre local des {@link SecondaryServer} (serveurs
+ * enroles aupres de CETTE instance), sinon gerable seulement via du SQL manuel. Reservé au role
+ * {@code ROLE_ADMIN} (meme garde que les autres ecrans {@code intra} administratifs du depot), MAIS
+ * — contrairement a {@link CompteLicenceAdminController} (reserve au role {@code app.role=MASTER})
+ * — l'ecran {@code /serveurs} est disponible quel que soit le role de CETTE instance : un {@code
+ * PARTNER} gere lui aussi SES propres {@code SecondaryServer} (ses {@code CLIENT} enroles),
+ * exactement comme un {@code MASTER} le fait pour ses {@code PARTNER}/{@code CLIENT}. Seule la
+ * generation de jeton d'installation (bouton par {@code Customer}) est reservee aux instances
+ * {@code PARTNER} (voir {@link #genererJeton}). L'ancien ecran des conflits de synchronisation a
+ * ete retire (reduction au socle, vague 0).
  */
 @Controller
 @RequestMapping("/intra/licence")
@@ -60,29 +50,17 @@ public class GestionServeursController {
     private static final Duration DUREE_CODE_MANUEL = Duration.ofDays(7);
 
     private final SecondaryServerRepository secondaryServerRepository;
-    private final SyncConflictRepository syncConflictRepository;
-    private final RequestRepository requestRepository;
-    private final RequestSyncApplier requestSyncApplier;
     private final CustomerRepository customerRepository;
     private final ServerRoleProperties serverRoleProperties;
-    private final ObjectMapper objectMapper;
     private final Optional<LicenceClient> licenceClient;
 
     public GestionServeursController(SecondaryServerRepository secondaryServerRepository,
-                                     SyncConflictRepository syncConflictRepository,
-                                     RequestRepository requestRepository,
-                                     RequestSyncApplier requestSyncApplier,
                                      CustomerRepository customerRepository,
                                      ServerRoleProperties serverRoleProperties,
-                                     ObjectMapper objectMapper,
                                      Optional<LicenceClient> licenceClient) {
         this.secondaryServerRepository = secondaryServerRepository;
-        this.syncConflictRepository = syncConflictRepository;
-        this.requestRepository = requestRepository;
-        this.requestSyncApplier = requestSyncApplier;
         this.customerRepository = customerRepository;
         this.serverRoleProperties = serverRoleProperties;
-        this.objectMapper = objectMapper;
         this.licenceClient = licenceClient;
     }
 
@@ -189,67 +167,4 @@ public class GestionServeursController {
         return "redirect:/intra/licence/serveurs";
     }
 
-    // ── Ecran /intra/licence/conflits ──────────────────────────────────────────
-
-    @GetMapping("/conflits")
-    public String conflits(Model model) {
-        model.addAttribute("conflits", syncConflictRepository.findByResolu(false));
-        return "feature/licence/conflits";
-    }
-
-    @PostMapping("/conflits/{id}/appliquer")
-    @Transactional
-    public String appliquerConflit(@PathVariable Long id, RedirectAttributes ra) {
-        SyncConflict conflit = conflitNonResoluOuNull(id);
-        if (conflit == null) {
-            ra.addFlashAttribute("errorMessage", "Conflit introuvable ou déjà tranché.");
-            return "redirect:/intra/licence/conflits";
-        }
-        Request cible = requestRepository.findBySyncId(conflit.getEntitySyncId()).orElse(null);
-        if (cible == null) {
-            ra.addFlashAttribute("errorMessage", "Demande associée introuvable (supprimée ?).");
-            return "redirect:/intra/licence/conflits";
-        }
-        RequestSyncPayload payload = lirePayload(conflit.getPayloadRecu());
-        requestSyncApplier.appliquer(cible, payload);
-        conflit.setResolu(true);
-        syncConflictRepository.save(conflit);
-        ra.addFlashAttribute("successMessage", "Conflit résolu : payload reçu appliqué.");
-        return "redirect:/intra/licence/conflits";
-    }
-
-    @PostMapping("/conflits/{id}/garder")
-    @Transactional
-    public String garderEtatActuel(@PathVariable Long id, RedirectAttributes ra) {
-        SyncConflict conflit = conflitNonResoluOuNull(id);
-        if (conflit == null) {
-            ra.addFlashAttribute("errorMessage", "Conflit introuvable ou déjà tranché.");
-            return "redirect:/intra/licence/conflits";
-        }
-        conflit.setResolu(true);
-        syncConflictRepository.save(conflit);
-        ra.addFlashAttribute("successMessage", "Conflit résolu : état actuel conservé.");
-        return "redirect:/intra/licence/conflits";
-    }
-
-    /**
-     * Verrou pessimiste (voir {@link SyncConflictRepository#findByIdForUpdate}) : deux resolutions
-     * concurrentes du MEME conflit (double-clic, ou "appliquer" et "garder" cliques presque en meme
-     * temps sur 2 onglets) ne peuvent pas toutes les deux s'executer — la 2e, apres avoir attendu,
-     * relit {@code resolu=true} et renvoie {@code null} sans rien refaire. A appeler dans une
-     * transaction (methodes {@code @Transactional} ci-dessus).
-     */
-    private SyncConflict conflitNonResoluOuNull(Long id) {
-        return syncConflictRepository.findByIdForUpdate(id)
-                .filter(c -> !c.isResolu())
-                .orElse(null);
-    }
-
-    private RequestSyncPayload lirePayload(String payloadRecu) {
-        try {
-            return objectMapper.readValue(payloadRecu, RequestSyncPayload.class);
-        } catch (Exception e) {
-            throw new IllegalStateException("Payload de conflit illisible", e);
-        }
-    }
 }

@@ -92,7 +92,6 @@ public class AppsAdvice {
 				new TuileApp("Serveurs", "bi-hdd-network", "primaire", "/intra/licence/serveurs"),
 				new TuileApp("Comptes licence", "bi-key", "primaire", "/intra/licence/comptes"),
 				new TuileApp("Fédération", "bi-diagram-3", "primaire", "/intra/licence/federation"),
-				new TuileApp("Conflits", "bi-exclamation-triangle", "primaire", "/intra/licence/conflits"),
 				new TuileApp("Doublons sociétés", "bi-files", "primaire", "/intra/societes/doublons"));
 
 		/** Ancien espace des administrateurs (destination de connexion d'avant {@code /accueil}). */

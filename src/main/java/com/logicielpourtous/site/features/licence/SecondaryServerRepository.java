@@ -1,4 +1,4 @@
-package com.logicielpourtous.site.features.sync;
+package com.logicielpourtous.site.features.licence;
 
 import java.util.List;
 import java.util.Optional;

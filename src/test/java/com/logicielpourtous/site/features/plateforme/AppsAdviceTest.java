@@ -52,7 +52,7 @@ class AppsAdviceTest {
 
 		List<TuileApp> tuiles = apps(navigation).tuiles();
 
-		assertThat(tuiles).extracting(TuileApp::libelle).containsExactly("Clients", "Apparence", "Plugins", "Serveurs", "Comptes licence", "Fédération", "Conflits", "Doublons sociétés", "Console admin");
+		assertThat(tuiles).extracting(TuileApp::libelle).containsExactly("Clients", "Apparence", "Plugins", "Serveurs", "Comptes licence", "Fédération", "Doublons sociétés", "Console admin");
 		TuileApp apparence = tuiles.get(1);
 		assertThat(apparence.url()).isEqualTo("/admin/apparence");
 		assertThat(apparence.icone()).isEqualTo("bi-palette");
@@ -82,7 +82,7 @@ class AppsAdviceTest {
 		when(navigation.tuilesAutorisees(null)).thenThrow(new IllegalStateException("panne"));
 		connecte("ROLE_ADMIN");
 
-		assertThat(apps(navigation).tuiles()).extracting(TuileApp::libelle).containsExactly("Apparence", "Plugins", "Serveurs", "Comptes licence", "Fédération", "Conflits", "Doublons sociétés", "Console admin");
+		assertThat(apps(navigation).tuiles()).extracting(TuileApp::libelle).containsExactly("Apparence", "Plugins", "Serveurs", "Comptes licence", "Fédération", "Doublons sociétés", "Console admin");
 	}
 
 	@Test
@@ -113,7 +113,7 @@ class AppsAdviceTest {
 
 		List<TuileApp> tuiles = apps(navigation).tuiles();
 		assertThat(tuiles).extracting(TuileApp::url).contains("/intra/licence/serveurs", "/intra/licence/comptes",
-				"/intra/licence/federation", "/intra/licence/conflits", "/intra/societes/doublons");
+				"/intra/licence/federation", "/intra/societes/doublons");
 		assertThat(tuiles).allSatisfy(t -> assertThat(t.icone()).startsWith("bi-"));
 
 		// serveur annexe : ni ces tuiles ni Plugins (seul Apparence reste, déjà testé plus haut)

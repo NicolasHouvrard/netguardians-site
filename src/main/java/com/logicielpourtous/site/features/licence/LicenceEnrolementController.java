@@ -27,7 +27,7 @@ import com.logicielpourtous.site.features.commun.ServerRole;
 /**
  * Enrolement automatique d'un serveur secondaire ({@code PARTNER} ou {@code CLIENT}) auprès de ce
  * maitre, en echange des identifiants (login/mot de passe) d'un {@link CompteLicence} — pendant,
- * pour le module {@code licence}, de {@code features.sync.EnrollmentController}.
+ * pour le module {@code licence}, de {@code EnrollmentController}.
  *
  * <p>Deux etapes :
  * <ol>
@@ -141,7 +141,7 @@ public class LicenceEnrolementController {
                                      LicenceServeur.LicenceServeurStatut statut) {}
 
     /** {@code codeLocal} : code d'enrolement du {@code SecondaryServer} local (module {@code
-     * features.sync}) que le PARTENAIRE appelant a materialise pour ce client (Task 6). */
+     * licence}) que le PARTENAIRE appelant a materialise pour ce client (Task 6). */
     public record CodePartenaireRequest(String identifiantInstallationStable, String codeLocal) {}
 
     /** Duree de validite d'un jeton d'installation CLIENT : plus longue que {@code

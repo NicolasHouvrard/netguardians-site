@@ -31,7 +31,7 @@ import com.logicielpourtous.site.features.commun.ServerRole;
  *
  * <p>Tests {@code @Transactional} : annules en fin de test. MockMvc s'execute dans le meme thread,
  * donc le filtre et le controleur participent a la transaction du test (meme patron que
- * {@code features.sync.EnrollmentControllerTest}).
+ * {@code EnrollmentControllerTest}).
  */
 @SpringBootTest
 @AutoConfigureMockMvc

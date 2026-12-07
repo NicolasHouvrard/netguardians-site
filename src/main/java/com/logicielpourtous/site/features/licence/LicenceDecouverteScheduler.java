@@ -12,15 +12,13 @@ import org.springframework.stereotype.Component;
 
 import com.logicielpourtous.site.features.commun.ServerRole;
 import com.logicielpourtous.site.features.commun.ServerRoleProperties;
-import com.logicielpourtous.site.features.sync.SecondaryServer;
-import com.logicielpourtous.site.features.sync.SecondaryServerRepository;
 
 /**
  * Cote PARTNER uniquement (Task 6) : sonde periodiquement le MAITRE ({@link
  * LicenceClient#listerNouveauxServeurs}) pour decouvrir ses {@link LicenceServeur} {@code CLIENT}
  * pas encore notifies, materialise localement le {@code SecondaryServer} correspondant
  * (toujours initie par le secondaire — meme principe que {@code
- * features.sync.SyncOutboxScheduler}, deja livre, pour la synchronisation de donnees), et pousse
+ * sync/SyncOutboxScheduler}, deja livre, pour la synchronisation de donnees), et pousse
  * en retour un {@code enrollmentCode} LOCAL (module {@code features.sync}, EXISTANT, {@code
  * POST /api/sync/enroll}) pour que le client concerne puisse terminer SA PROPRE inscription
  * auprès de ce {@code PARTNER}. La revocation d'un {@link LicenceServeur} cote maitre est

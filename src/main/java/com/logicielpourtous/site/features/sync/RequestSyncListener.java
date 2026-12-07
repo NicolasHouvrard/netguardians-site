@@ -15,6 +15,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import com.logicielpourtous.site.features.commun.ServerRole;
+import com.logicielpourtous.site.features.licence.SecondaryServer;
+import com.logicielpourtous.site.features.licence.SecondaryServerRepository;
 import com.logicielpourtous.site.features.request.Comment;
 import com.logicielpourtous.site.features.request.CommentAddedEvent;
 import com.logicielpourtous.site.features.request.CommentRepository;

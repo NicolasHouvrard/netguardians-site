@@ -19,7 +19,7 @@ import com.logicielpourtous.site.features.commun.ServerRoleProperties;
 
 /**
  * Cote SECONDAIRE uniquement (bean cree seulement si {@code app.licence.master-url} est
- * configure — meme patron que {@code features.sync.RestSyncClient}/{@code SyncOutboxScheduler} :
+ * configure — meme patron que {@code sync/RestSyncClient}/{@code SyncOutboxScheduler} :
  * absent de config = rien ne se passe, cohérent avec "un {@code MASTER} n'a besoin d'aucune
  * config {@code app.licence.*}").
  *
@@ -28,7 +28,7 @@ import com.logicielpourtous.site.features.commun.ServerRoleProperties;
  * {@code POST /api/licence/enregistrer} (login/mot de passe pour un {@code PARTNER}, ou jeton pour
  * un {@code CLIENT} — exactement un des deux configure) suivi de {@code POST /api/licence/cle},
  * et stocke la cle API recue. Pendant pour le module {@code licence} de l'enrolement
- * {@code features.sync.EnrollmentController} deja livre, mais entierement AUTOMATIQUE : aucune
+ * {@code EnrollmentController} deja livre, mais entierement AUTOMATIQUE : aucune
  * copie manuelle de cle n'est necessaire.
  *
  * <p><b>Pas de redemarrage programmatique</b> (contrainte globale du plan) : une fois la cle
@@ -55,7 +55,7 @@ import com.logicielpourtous.site.features.commun.ServerRoleProperties;
  *
  * <p><b>Fix round 1 — inscription sync automatique</b> : une fois {@code adressePartenaireResolue}+
  * {@code codeLocal} obtenus, un {@code CLIENT} appelle AUSSI, automatiquement, {@code POST
- * /api/sync/enroll} (module {@code features.sync}, DEJA EXISTANT, voir {@code EnrollmentController}
+ * /api/sync/enroll} (meme module {@code licence}, DEJA EXISTANT, voir {@code EnrollmentController}
  * — lu directement, jamais devine) sur l'adresse du partenaire, avec {@code codeLocal} comme {@code
  * enrollmentCode}, et stocke la cle API sync obtenue dans {@link EtatLicenceLocale#getCleApiSync()}.
  * Comme pour la cle licence elle-meme, elle n'est jamais re-demandee une fois obtenue ({@code
@@ -98,7 +98,7 @@ public class LicenceBootstrap {
     }
 
     /** {@code enrollmentCode} : nom de champ EXACT attendu par {@code
-     * features.sync.EnrollmentController.EnrollmentRequest} — lu directement, pas devine. */
+     * EnrollmentController.EnrollmentRequest} — lu directement, pas devine. */
     record SyncEnrollRequest(String enrollmentCode) {
     }
 
@@ -215,8 +215,8 @@ public class LicenceBootstrap {
     }
 
     /**
-     * Fix round 1 : termine l'inscription de ce {@code CLIENT} auprès du moteur de synchronisation
-     * {@code features.sync}, DEJA EXISTANT ({@code POST /api/sync/enroll}, {@code EnrollmentController}
+     * Fix round 1 : termine l'inscription de ce {@code CLIENT} auprès du registre local du
+     * partenaire (module {@code licence}), DEJA EXISTANT ({@code POST /api/sync/enroll}, {@code EnrollmentController}
      * — lu directement), en consommant {@code codeLocal} sur l'adresse du PARTENAIRE. A appeler
      * UNIQUEMENT quand {@code estPretPourUnClient} est vrai (donc {@code codeLocal} non vide).
      *
