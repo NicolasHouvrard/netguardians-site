@@ -1,15 +1,5 @@
 package com.logicielpourtous.site.features.supplier;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import com.google.gson.JsonParseException;
-import com.google.gson.TypeAdapter;
-import com.google.gson.TypeAdapterFactory;
-import com.google.gson.reflect.TypeToken;
-import com.google.gson.stream.JsonReader;
-import com.google.gson.stream.JsonWriter;
 import com.logicielpourtous.site.features.connector.PlatformConnector;
 import com.logicielpourtous.site.features.connector.PlatformConnectorRepository;
 import com.logicielpourtous.site.features.connector.SyncLog;
@@ -20,7 +10,9 @@ import com.logicielpourtous.site.features.product.Product;
 import com.logicielpourtous.site.features.product.ProductCategory;
 import com.logicielpourtous.site.features.product.ProductCategoryRepository;
 import com.logicielpourtous.site.features.product.ProductRepository;
-import jakarta.annotation.PostConstruct;
+import com.logicielpourtous.site.features.supplier.ingram.IngramApiException;
+import com.logicielpourtous.site.features.supplier.ingram.IngramCatalogue;
+import com.logicielpourtous.site.features.supplier.ingram.IngramClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Async;
@@ -28,21 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
-import xiresellers.client.ApiClient;
-import xiresellers.client.ApiException;
-import xiresellers.client.JSON;
-import xiresellers.client.api.AccesstokenApi;
-import xiresellers.client.api.ProductCatalogApi;
-import xiresellers.client.model.AccesstokenResponse;
-import xiresellers.client.model.PriceAndAvailabilityRequest;
-import xiresellers.client.model.PriceAndAvailabilityRequestProductsInner;
-import xiresellers.client.model.PriceAndAvailabilityResponseInner;
-import xiresellers.client.model.ProductSearchResponse;
-import xiresellers.client.model.ProductSearchResponseCatalogInner;
-
-import java.io.IOException;
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.net.URI;
 import java.time.LocalDateTime;
 import java.util.HashMap;
@@ -51,7 +29,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Connecteur Ingram Micro utilisant le SDK officiel xi.sdk.resellers.
+ * Connecteur Ingram Micro (catalogue, prix et stock), via le client HTTP {@link IngramClient}.
  *
  * Credentials nécessaires dans le fournisseur (Customer isSupplier=true) :
  *   - supplierApiClientId  → OAuth client_id Ingram
@@ -99,76 +77,6 @@ public class IngramMicroService {
         this.transactionTemplate       = new TransactionTemplate(txManager);
         this.syncLogRepository         = syncLogRepository;
         this.connectorRepository       = connectorRepository;
-    }
-
-    /**
-     * Configures the SDK's shared Gson to tolerate unknown JSON fields (e.g. isMsrpVisible,
-     * isPriceVisible) that the Ingram sandbox returns but the 1.1.0 SDK model doesn't define.
-     * Gson reverses user-registered factories, so our lenient factory is tried first and wraps
-     * the SDK's strict CustomTypeAdapterFactory with retry-after-strip logic.
-     */
-    @PostConstruct
-    void configureLenientGson() {
-        Gson lenientGson = JSON.createGson()
-                .registerTypeAdapterFactory(new LenientUnknownFieldsAdapterFactory())
-                .registerTypeAdapter(LocalDate.class, new LocalDateTypeAdapter())
-                .create();
-        JSON.setGson(lenientGson);
-        log.info("Ingram SDK Gson configured: unknown fields ignored, LocalDate adapter registered.");
-    }
-
-    private static class LocalDateTypeAdapter extends TypeAdapter<LocalDate> {
-        @Override
-        public void write(JsonWriter out, LocalDate value) throws IOException {
-            if (value == null) out.nullValue();
-            else out.value(value.toString());
-        }
-        @Override
-        public LocalDate read(JsonReader in) throws IOException {
-            if (in.peek() == com.google.gson.stream.JsonToken.NULL) {
-                in.nextNull();
-                return null;
-            }
-            return LocalDate.parse(in.nextString());
-        }
-    }
-
-    private static class LenientUnknownFieldsAdapterFactory implements TypeAdapterFactory {
-        @Override
-        public <T> TypeAdapter<T> create(Gson gson, TypeToken<T> type) {
-            TypeAdapter<T> delegate = gson.getDelegateAdapter(this, type);
-            return new TypeAdapter<T>() {
-                @Override
-                public void write(JsonWriter out, T value) throws IOException {
-                    delegate.write(out, value);
-                }
-                @Override
-                public T read(JsonReader in) throws IOException {
-                    JsonElement tree = JsonParser.parseReader(in);
-                    if (!tree.isJsonObject()) {
-                        return delegate.fromJsonTree(tree);
-                    }
-                    JsonObject obj = tree.getAsJsonObject();
-                    while (true) {
-                        try {
-                            return delegate.fromJsonTree(obj);
-                        } catch (IllegalArgumentException e) {
-                            // SDK strict adapter message: "The field `fieldName` in the JSON string is not defined..."
-                            String msg = e.getMessage();
-                            if (msg != null && msg.contains("`")) {
-                                int start = msg.indexOf('`') + 1;
-                                int end   = msg.indexOf('`', start);
-                                if (end > start) {
-                                    obj.remove(msg.substring(start, end));
-                                    continue;
-                                }
-                            }
-                            throw new JsonParseException("SDK strict validation failed: " + msg, e);
-                        }
-                    }
-                }
-            };
-        }
     }
 
     // ── Points d'entrée synchrones ───────────────────────────────────────────
@@ -304,23 +212,16 @@ public class IngramMicroService {
                         page, state.created, state.updated, state.errors);
 
                 // Fetch page (no transaction needed for API call)
-                List<ProductSearchResponseCatalogInner> items;
+                List<IngramCatalogue.CatalogItem> items;
                 try {
-                    ApiClient client = buildAuthenticatedClient(baseUrl, tokenHolder[0]);
-                    ProductCatalogApi catalogApi = new ProductCatalogApi(client);
-                    ProductSearchResponse response = catalogApi.getResellerV6Productsearch(
+                    IngramClient catalogApi = buildAuthenticatedClient(baseUrl, tokenHolder[0]);
+                    IngramCatalogue.ProductSearchResponse response = catalogApi.rechercherCatalogue(
                             custNumber, UUID.randomUUID().toString().replace("-", ""), countryCode,
                             currentPage, PAGE_SIZE,
                             clientId,       // imSenderID — identifiant app, obligatoire en v6
-                            null,           // type
-                            null,           // hasDiscounts
                             activeVendors,  // vendor(s)
-                            null,           // vendorPartNumber
-                            null,           // acceptLanguage
-                            null,           // vendorNumber
                             activeKeyword != null ? List.of(activeKeyword) : null, // keyword
-                            activeCategory, // category
-                            null            // skipAuthorisation
+                            activeCategory  // category
                     );
                     items = response.getCatalog() != null ? response.getCatalog() : List.of();
 
@@ -334,13 +235,13 @@ public class IngramMicroService {
                             || response.getNextPage() == null;
 
                     // Save this page in one transaction
-                    final List<ProductSearchResponseCatalogInner> pageItems = items;
+                    final List<IngramCatalogue.CatalogItem> pageItems = items;
                     int[] counts = transactionTemplate.execute(status -> {
                         int[] c = {0, 0, 0}; // created, updated, errors
                         // Reload supplier inside the transaction for a managed reference
                         Customer sup = customerRepository.findById(supplierId).orElse(null);
                         if (sup == null) { status.setRollbackOnly(); return c; }
-                        for (ProductSearchResponseCatalogInner item : pageItems) {
+                        for (IngramCatalogue.CatalogItem item : pageItems) {
                             try {
                                 boolean wasCreated = upsertProduct(sup, item, categoryIdCache);
                                 if (wasCreated) c[0]++; else c[1]++;
@@ -364,12 +265,12 @@ public class IngramMicroService {
 
                     // Fetch prices & stock for this page (reuses same catalogApi)
                     final List<String> pageRefs = pageItems.stream()
-                            .map(ProductSearchResponseCatalogInner::getIngramPartNumber)
+                            .map(IngramCatalogue.CatalogItem::getIngramPartNumber)
                             .filter(pn -> pn != null && !pn.isBlank())
                             .toList();
                     if (!pageRefs.isEmpty()) {
                         try {
-                            Map<String, PriceAndAvailabilityResponseInner> prices =
+                            Map<String, IngramCatalogue.PriceAndAvailability> prices =
                                     fetchPricesForPage(catalogApi, custNumber, countryCode, clientId, pageRefs);
                             if (!prices.isEmpty()) {
                                 transactionTemplate.execute(txStatus -> {
@@ -379,7 +280,7 @@ public class IngramMicroService {
                                 log.info("Ingram full sync page {} — prix/stock pour {} produits",
                                         currentPage, prices.size());
                             }
-                        } catch (ApiException e) {
+                        } catch (IngramApiException e) {
                             log.warn("Erreur P&A page {} (HTTP {}) : {}", currentPage, e.getCode(), e.getMessage());
                             state.errors++;
                         }
@@ -390,7 +291,7 @@ public class IngramMicroService {
                         break;
                     }
 
-                } catch (ApiException e) {
+                } catch (IngramApiException e) {
                     log.error("Erreur API Ingram page {} : {}", page, e.getMessage());
                     state.errors++;
                     if (e.getCode() == 401 || e.getCode() == 403) {
@@ -398,7 +299,7 @@ public class IngramMicroService {
                         try {
                             tokenHolder[0]     = getAccessToken(baseUrl, clientId, clientSecret);
                             tokenObtainedAt[0] = System.currentTimeMillis();
-                        } catch (ApiException e2) {
+                        } catch (IngramApiException e2) {
                             state.status  = IngramSyncTracker.SyncStatus.ERROR;
                             state.message = "Erreur d'authentification Ingram : " + e2.getMessage();
                             return;
@@ -419,7 +320,7 @@ public class IngramMicroService {
                     state.created, state.updated, state.errors);
             finalizeSyncLog(syncLogId, SyncLog.Status.SUCCESS, state);
 
-        } catch (ApiException e) {
+        } catch (IngramApiException e) {
             log.error("Erreur OAuth Ingram full sync : {}", e.getMessage());
             state.status  = IngramSyncTracker.SyncStatus.ERROR;
             state.message = "Erreur d'authentification Ingram : " + e.getMessage();
@@ -500,8 +401,7 @@ public class IngramMicroService {
 
             String[] tokenHolder = { getAccessToken(finalBaseUrl, clientId, clientSecret) };
             long[] tokenObtainedAt = { System.currentTimeMillis() };
-            ApiClient[] clientHolder = { buildAuthenticatedClient(finalBaseUrl, tokenHolder[0]) };
-            ProductCatalogApi[] apiHolder = { new ProductCatalogApi(clientHolder[0]) };
+            IngramClient[] apiHolder = { buildAuthenticatedClient(finalBaseUrl, tokenHolder[0]) };
 
             int totalUpdated = 0;
 
@@ -510,15 +410,14 @@ public class IngramMicroService {
                 if (System.currentTimeMillis() - tokenObtainedAt[0] > TOKEN_REFRESH_MS) {
                     tokenHolder[0]      = getAccessToken(finalBaseUrl, clientId, clientSecret);
                     tokenObtainedAt[0]  = System.currentTimeMillis();
-                    clientHolder[0]     = buildAuthenticatedClient(finalBaseUrl, tokenHolder[0]);
-                    apiHolder[0]        = new ProductCatalogApi(clientHolder[0]);
+                    apiHolder[0]        = buildAuthenticatedClient(finalBaseUrl, tokenHolder[0]);
                 }
 
                 state.page = i / 50 + 1;
                 List<String> chunk = List.copyOf(partNumbers.subList(i, Math.min(i + 50, partNumbers.size())));
 
                 try {
-                    Map<String, PriceAndAvailabilityResponseInner> prices =
+                    Map<String, IngramCatalogue.PriceAndAvailability> prices =
                             fetchPricesForPage(apiHolder[0], custNumber, countryCode, clientId, chunk);
 
                     if (!prices.isEmpty()) {
@@ -528,7 +427,7 @@ public class IngramMicroService {
                         });
                         totalUpdated += prices.size();
                     }
-                } catch (ApiException e) {
+                } catch (IngramApiException e) {
                     log.error("Erreur P&A lot {} (HTTP {}) : {} | body: {}",
                             state.page, e.getCode(), e.getMessage(), e.getResponseBody());
                     state.errors++;
@@ -555,7 +454,7 @@ public class IngramMicroService {
                     state.errors > 0 ? " (" + state.errors + " lots en erreur)" : "");
             finalizeSyncLog(syncLogId, SyncLog.Status.SUCCESS, state);
 
-        } catch (ApiException e) {
+        } catch (IngramApiException e) {
             log.error("Erreur OAuth refresh prix/stock Ingram : {}", e.getMessage());
             state.status  = IngramSyncTracker.SyncStatus.ERROR;
             state.message = "Erreur authentification : " + e.getMessage();
@@ -635,14 +534,13 @@ public class IngramMicroService {
         String bearerToken;
         try {
             bearerToken = getAccessToken(baseUrl, clientId, clientSecret);
-        } catch (ApiException e) {
+        } catch (IngramApiException e) {
             log.error("Erreur OAuth Ingram : {}", e.getMessage());
             return new SupplierSyncService.SyncResult(0, 0, 1,
                     "Erreur authentification Ingram : " + e.getMessage());
         }
 
-        ApiClient authenticated = buildAuthenticatedClient(baseUrl, bearerToken);
-        ProductCatalogApi catalogApi = new ProductCatalogApi(authenticated);
+        IngramClient catalogApi = buildAuthenticatedClient(baseUrl, bearerToken);
 
         int created = 0, updated = 0, errors = 0;
         Map<String, Long> categoryIdCache = new HashMap<>();
@@ -650,23 +548,21 @@ public class IngramMicroService {
         for (int page = 1; page <= maxPages; page++) {
             try {
                 String correlationId = UUID.randomUUID().toString().replace("-", "");
-                ProductSearchResponse response = catalogApi.getResellerV6Productsearch(
+                IngramCatalogue.ProductSearchResponse response = catalogApi.rechercherCatalogue(
                         custNumber, correlationId, countryCode, page, PAGE_SIZE,
                         clientId, // imSenderID — obligatoire v6
-                        null, null,
                         vendorFilter != null ? List.of(vendorFilter) : null,
-                        null, null, null,
                         keyword != null ? List.of(keyword) : null,
-                        null, null
+                        null      // category
                 );
 
-                List<ProductSearchResponseCatalogInner> items =
+                List<IngramCatalogue.CatalogItem> items =
                         response.getCatalog() != null ? response.getCatalog() : List.of();
 
                 if (items.isEmpty()) break;
 
                 List<String> pageRefs = new java.util.ArrayList<>();
-                for (ProductSearchResponseCatalogInner item : items) {
+                for (IngramCatalogue.CatalogItem item : items) {
                     try {
                         boolean wasCreated = upsertProduct(supplier, item, categoryIdCache);
                         if (wasCreated) created++; else updated++;
@@ -681,11 +577,11 @@ public class IngramMicroService {
 
                 if (supplier != null && !pageRefs.isEmpty()) {
                     try {
-                        Map<String, PriceAndAvailabilityResponseInner> prices =
+                        Map<String, IngramCatalogue.PriceAndAvailability> prices =
                                 fetchPricesForPage(catalogApi, custNumber, countryCode, clientId, pageRefs);
                         updatePricingFromResponse(supplier.getId(), pageRefs, prices);
                         log.info("Ingram page {} — prix/stock mis à jour pour {} produits", page, prices.size());
-                    } catch (ApiException e) {
+                    } catch (IngramApiException e) {
                         log.warn("Erreur P&A page {} (HTTP {}) : {}", page, e.getCode(), e.getMessage());
                     }
                 }
@@ -694,7 +590,7 @@ public class IngramMicroService {
                 if (recordsFound != null && page * PAGE_SIZE >= recordsFound) break;
                 if (response.getNextPage() == null) break;
 
-            } catch (ApiException e) {
+            } catch (IngramApiException e) {
                 log.error("Erreur API Ingram page {} : {}", page, e.getMessage());
                 errors++;
                 if (e.getCode() == 401 || e.getCode() == 403) break;
@@ -712,7 +608,7 @@ public class IngramMicroService {
     // ── Upsert d'un produit ───────────────────────────────────────────────────
 
     private boolean upsertProduct(Customer supplier,
-                                  ProductSearchResponseCatalogInner item,
+                                  IngramCatalogue.CatalogItem item,
                                   Map<String, Long> categoryIdCache) {
         String ingramRef = item.getIngramPartNumber();
         if (ingramRef == null || ingramRef.isBlank()) return false;
@@ -774,34 +670,34 @@ public class IngramMicroService {
 
     /**
      * Fetches customer price and stock for a list of Ingram part numbers (max 50 per call).
-     * Throws ApiException on the first HTTP error so the caller can surface it to the user.
+     * Throws IngramApiException on the first HTTP error so the caller can surface it to the user.
      */
-    private Map<String, PriceAndAvailabilityResponseInner> fetchPricesForPage(
-            ProductCatalogApi catalogApi,
+    private Map<String, IngramCatalogue.PriceAndAvailability> fetchPricesForPage(
+            IngramClient catalogApi,
             String custNumber, String countryCode, String clientId,
-            List<String> partNumbers) throws ApiException {
-        Map<String, PriceAndAvailabilityResponseInner> result = new HashMap<>();
+            List<String> partNumbers) throws IngramApiException {
+        Map<String, IngramCatalogue.PriceAndAvailability> result = new HashMap<>();
         if (partNumbers.isEmpty()) return result;
 
         for (int i = 0; i < partNumbers.size(); i += 50) {
             List<String> chunk = partNumbers.subList(i, Math.min(i + 50, partNumbers.size()));
-            List<PriceAndAvailabilityRequestProductsInner> requestItems = chunk.stream()
-                    .map(pn -> {
-                        PriceAndAvailabilityRequestProductsInner item =
-                                new PriceAndAvailabilityRequestProductsInner();
-                        item.setIngramPartNumber(pn);
-                        item.setQuantityRequested("1");
-                        return item;
-                    }).toList();
+            List<IngramCatalogue.PriceAndAvailabilityProduct> requestItems = chunk.stream()
+                    .map(pn -> new IngramCatalogue.PriceAndAvailabilityProduct(pn, "1"))
+                    .toList();
 
-            PriceAndAvailabilityRequest request = new PriceAndAvailabilityRequest();
-            request.setProducts(requestItems);
+            IngramCatalogue.PriceAndAvailabilityRequest request =
+                    new IngramCatalogue.PriceAndAvailabilityRequest(requestItems);
 
             log.info("P&A envoi lot {}/{} — {} refs, exemple: {}",
                     i / 50 + 1, (partNumbers.size() + 49) / 50,
                     chunk.size(), chunk.get(0));
 
-            List<PriceAndAvailabilityResponseInner> resp = catalogApi.postPriceandavailability(
+            // ATTENTION : appel reproduit a l'identique de l'ancien code SDK, dont la signature etait
+            // (includeAvailability, includePricing, IM-CustomerNumber, IM-CountryCode, IM-CorrelationID,
+            // corps, includeProductAttributes, IM-SenderID). L'identifiant de correlation part donc dans
+            // IM-CountryCode et le code pays dans IM-CorrelationID, avec includeAvailability/includePricing
+            // a false. Comportement historique conserve tel quel (voir rapport de migration).
+            List<IngramCatalogue.PriceAndAvailability> resp = catalogApi.prixEtDisponibilite(
                     false, false,
                     custNumber, UUID.randomUUID().toString().replace("-", ""), countryCode,
                     request, false, clientId);
@@ -811,7 +707,7 @@ public class IngramMicroService {
                     resp != null ? resp.size() : 0, chunk.size());
 
             if (resp != null) {
-                for (PriceAndAvailabilityResponseInner r : resp) {
+                for (IngramCatalogue.PriceAndAvailability r : resp) {
                     if (r.getIngramPartNumber() != null) {
                         result.put(r.getIngramPartNumber(), r);
                     } else {
@@ -829,9 +725,9 @@ public class IngramMicroService {
      * Must be called within an active transaction.
      */
     private void updatePricingFromResponse(Long supplierId, List<String> partNumbers,
-                                           Map<String, PriceAndAvailabilityResponseInner> prices) {
+                                           Map<String, IngramCatalogue.PriceAndAvailability> prices) {
         for (String pn : partNumbers) {
-            PriceAndAvailabilityResponseInner pr = prices.get(pn);
+            IngramCatalogue.PriceAndAvailability pr = prices.get(pn);
             if (pr == null) continue;
             supplierProductRepository.findBySupplierIdAndSupplierReference(supplierId, pn)
                     .ifPresent(sp -> {
@@ -876,29 +772,24 @@ public class IngramMicroService {
     }
 
     private String getAccessToken(String apiBaseUrl, String clientId, String clientSecret)
-            throws ApiException {
+            throws IngramApiException {
         String authUrl = extractAuthBaseUrl(apiBaseUrl);
-        ApiClient tokenClient = new ApiClient();
-        tokenClient.setBasePath(authUrl);
-        AccesstokenApi tokenApi = new AccesstokenApi(tokenClient);
         log.info("Ingram OAuth — authUrl={} apiUrl={} clientId={}…",
                 authUrl, apiBaseUrl, clientId.substring(0, Math.min(6, clientId.length())));
-        AccesstokenResponse resp = tokenApi.getAccesstoken("client_credentials", clientId, clientSecret);
+        IngramClient.AccessTokenResponse resp =
+                new IngramClient(authUrl, null, IngramClient.DELAI_DEFAUT, IngramClient.DELAI_DEFAUT)
+                        .obtenirJeton("client_credentials", clientId, clientSecret);
         if (resp == null || resp.getAccessToken() == null) {
-            throw new ApiException("Token Ingram null ou vide");
+            throw new IngramApiException("Token Ingram null ou vide");
         }
         log.info("Ingram OAuth — token obtenu ({}…)",
                 resp.getAccessToken().substring(0, Math.min(20, resp.getAccessToken().length())));
         return resp.getAccessToken();
     }
 
-    private ApiClient buildAuthenticatedClient(String baseUrl, String bearerToken) {
-        ApiClient client = new ApiClient();
-        client.setBasePath(baseUrl);
-        client.addDefaultHeader("Authorization", "Bearer " + bearerToken);
-        client.setConnectTimeout(30_000);
-        client.setReadTimeout(120_000);
-        client.setWriteTimeout(60_000);
+    private IngramClient buildAuthenticatedClient(String baseUrl, String bearerToken) {
+        IngramClient client = new IngramClient(baseUrl, bearerToken,
+                java.time.Duration.ofSeconds(30), java.time.Duration.ofSeconds(120));
         log.info("Ingram catalog client — basePath={}", baseUrl);
         return client;
     }

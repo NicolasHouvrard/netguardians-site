@@ -36,11 +36,6 @@
         <id>jitpack.io</id>
         <url>https://jitpack.io</url>
     </repository>
-    <repository>
-        <id>github-ingram</id>
-        <url>https://maven.pkg.github.com/ingrammicro-xvantage/xi-sdk-resellers-java</url>
-        <snapshots><enabled>false</enabled></snapshots>
-    </repository>
 </repositories>
 	<dependencies>
 	<dependency>
@@ -210,13 +205,6 @@
     <groupId>com.google.auth</groupId>
     <artifactId>google-auth-library-oauth2-http</artifactId>
     <version>1.30.0</version>
-</dependency>
-
-<dependency>
-    <groupId>xi.sdk.resellers</groupId>
-    <artifactId>xi.sdk.resellers</artifactId>
-    <version>1.1.0</version>
-    <scope>compile</scope>
 </dependency>
 
 <dependency>

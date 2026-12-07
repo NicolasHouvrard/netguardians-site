@@ -11,21 +11,12 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import xiresellers.client.ApiClient;
-import xiresellers.client.ApiException;
-import xiresellers.client.api.AccesstokenApi;
-import xiresellers.client.api.OrdersApi;
-import xiresellers.client.model.OrderDetailB2B;
-import xiresellers.client.model.AccesstokenResponse;
-import xiresellers.client.model.OrderCreateRequest;
-import xiresellers.client.model.OrderCreateRequestLinesInner;
-import xiresellers.client.model.OrderCreateRequestShipToInfo;
-import xiresellers.client.model.OrderCreateResponse;
-import xiresellers.client.model.OrderCreateResponseOrdersInner;
-import xiresellers.client.model.OrderSearchResponse;
-import xiresellers.client.model.OrderSearchResponseOrdersInner;
+import com.logicielpourtous.site.features.supplier.ingram.IngramApiException;
+import com.logicielpourtous.site.features.supplier.ingram.IngramClient;
+import com.logicielpourtous.site.features.supplier.ingram.IngramCommandes;
 
 import java.net.URI;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -99,7 +90,7 @@ public class IngramOrderService {
 
         // Construction des lignes Ingram (uniquement les produits avec une référence Ingram)
         Long supplierId = ingramSupplier.getId();
-        List<OrderCreateRequestLinesInner> ingramLines = new ArrayList<>();
+        List<IngramCommandes.OrderLineRequest> ingramLines = new ArrayList<>();
         int lineNum = 1;
         for (OrderLine ol : order.getLines()) {
             if (ol.getProduct() == null) continue;
@@ -108,7 +99,7 @@ public class IngramOrderService {
             if (sp.isEmpty() || sp.get().getSupplierReference() == null
                     || sp.get().getSupplierReference().isBlank()) continue;
 
-            OrderCreateRequestLinesInner line = new OrderCreateRequestLinesInner();
+            IngramCommandes.OrderLineRequest line = new IngramCommandes.OrderLineRequest();
             line.setCustomerLineNumber(String.valueOf(lineNum++));
             line.setIngramPartNumber(sp.get().getSupplierReference());
             line.setQuantity(ol.getQuantity());
@@ -125,7 +116,7 @@ public class IngramOrderService {
         }
 
         // Construction de la requête
-        OrderCreateRequest req = new OrderCreateRequest();
+        IngramCommandes.OrderCreateRequest req = new IngramCommandes.OrderCreateRequest();
         req.setCustomerOrderNumber(order.getOrderNumber());
         req.setAcceptBackOrder(true);
         if (order.getNotes() != null && !order.getNotes().isBlank()) {
@@ -144,7 +135,7 @@ public class IngramOrderService {
                         + "dans la section \"Adresse de livraison\" avant de commander chez Ingram.");
                 return;
             }
-            OrderCreateRequestShipToInfo shipTo = new OrderCreateRequestShipToInfo();
+            IngramCommandes.ShipToInfoRequest shipTo = new IngramCommandes.ShipToInfoRequest();
             String company = !isBlank(order.getDeliveryCompany())
                     ? order.getDeliveryCompany()
                     : (order.getCustomer() != null ? order.getCustomer().getCompanyName() : "");
@@ -168,18 +159,17 @@ public class IngramOrderService {
         // Appel API Ingram
         try {
             String bearerToken = getAccessToken(baseUrl, clientId, clientSecret);
-            ApiClient client = buildAuthenticatedClient(baseUrl, bearerToken);
-            OrdersApi ordersApi = new OrdersApi(client);
+            IngramClient ordersApi = buildAuthenticatedClient(baseUrl, bearerToken);
 
             String correlationId = UUID.randomUUID().toString().replace("-", "");
-            OrderCreateResponse response = ordersApi.postCreateorderV6(
+            IngramCommandes.OrderCreateResponse response = ordersApi.creerCommande(
                     custNumber, countryCode, correlationId, req, clientId);
 
             // Extraction du numéro de commande Ingram
             String ingramOrderNumber = null;
             if (response != null && response.getOrders() != null) {
                 ingramOrderNumber = response.getOrders().stream()
-                        .map(OrderCreateResponseOrdersInner::getIngramOrderNumber)
+                        .map(IngramCommandes.CreatedOrder::getIngramOrderNumber)
                         .filter(n -> n != null && !n.isBlank())
                         .findFirst().orElse(null);
             }
@@ -201,7 +191,7 @@ public class IngramOrderService {
                         + (response != null ? response.toString() : "null"));
             }
 
-        } catch (ApiException e) {
+        } catch (IngramApiException e) {
             log.error("Erreur API Ingram commande id={}: HTTP {} — {}", orderId, e.getCode(), e.getResponseBody());
             // CUSTOMER-PO-EXISTS : la commande existe déjà chez Ingram (ex. timeout lors d'un précédent envoi)
             // On tente de la retrouver via l'API de recherche
@@ -241,7 +231,7 @@ public class IngramOrderService {
      * Récupère les détails complets d'une commande Ingram (frais de port, lignes, statut…).
      * Appel synchrone — à utiliser depuis un contrôleur, pas depuis un thread async.
      */
-    public OrderDetailB2B fetchOrderDetails(Long orderId) throws ApiException {
+    public IngramCommandes.OrderDetail fetchOrderDetails(Long orderId) throws IngramApiException {
         Order order = transactionTemplate.execute(tx ->
                 orderRepository.findById(orderId).orElse(null));
         if (order == null || order.getIngramOrderNumber() == null) {
@@ -264,32 +254,27 @@ public class IngramOrderService {
         while (baseUrl.endsWith("/")) baseUrl = baseUrl.substring(0, baseUrl.length() - 1);
 
         String token = getAccessToken(baseUrl, clientId, clientSecret);
-        ApiClient client = buildAuthenticatedClient(baseUrl, token);
-        OrdersApi api = new OrdersApi(client);
+        IngramClient api = buildAuthenticatedClient(baseUrl, token);
 
         String correlationId = UUID.randomUUID().toString().replace("-", "");
-        return api.getOrderdetailsV61(
+        return api.detailCommande(
                 order.getIngramOrderNumber(),
                 custNumber, countryCode, correlationId,
-                clientId,
-                null, null, null, null, null);
+                clientId);
     }
 
-    private String findExistingIngramOrder(String customerOrderNumber, ApiClient client,
+    private String findExistingIngramOrder(String customerOrderNumber, IngramClient api,
                                             String custNumber, String countryCode, String clientId)
-            throws ApiException {
-        OrdersApi api = new OrdersApi(client);
+            throws IngramApiException {
         String correlationId = UUID.randomUUID().toString().replace("-", "");
-        OrderSearchResponse resp = api.getResellersV6Ordersearch(
+        IngramCommandes.OrderSearchResponse resp = api.rechercherCommandes(
                 custNumber, countryCode, correlationId,
-                null, null, null, null, null,
                 clientId,
                 customerOrderNumber,   // customerOrderNumber — critère de recherche
-                10, 1,
-                null, null, null, null, null, null, null, null, null, null);
+                10, 1);
         if (resp != null && resp.getOrders() != null) {
             return resp.getOrders().stream()
-                    .map(OrderSearchResponseOrdersInner::getIngramOrderNumber)
+                    .map(IngramCommandes.FoundOrder::getIngramOrderNumber)
                     .filter(n -> n != null && !n.isBlank())
                     .findFirst().orElse(null);
         }
@@ -311,26 +296,19 @@ public class IngramOrderService {
     }
 
     private String getAccessToken(String apiBaseUrl, String clientId, String clientSecret)
-            throws ApiException {
+            throws IngramApiException {
         String authUrl = extractAuthBaseUrl(apiBaseUrl);
-        ApiClient tokenClient = new ApiClient();
-        tokenClient.setBasePath(authUrl);
-        AccesstokenApi tokenApi = new AccesstokenApi(tokenClient);
-        AccesstokenResponse resp = tokenApi.getAccesstoken("client_credentials", clientId, clientSecret);
+        IngramClient.AccessTokenResponse resp =
+                new IngramClient(authUrl, null, IngramClient.DELAI_DEFAUT, IngramClient.DELAI_DEFAUT)
+                        .obtenirJeton("client_credentials", clientId, clientSecret);
         if (resp == null || resp.getAccessToken() == null) {
-            throw new ApiException("Token Ingram null ou vide");
+            throw new IngramApiException("Token Ingram null ou vide");
         }
         return resp.getAccessToken();
     }
 
-    private ApiClient buildAuthenticatedClient(String baseUrl, String bearerToken) {
-        ApiClient client = new ApiClient();
-        client.setBasePath(baseUrl);
-        client.addDefaultHeader("Authorization", "Bearer " + bearerToken);
-        client.setConnectTimeout(30_000);
-        client.setReadTimeout(60_000);
-        client.setWriteTimeout(60_000);
-        return client;
+    private IngramClient buildAuthenticatedClient(String baseUrl, String bearerToken) {
+        return new IngramClient(baseUrl, bearerToken, Duration.ofSeconds(30), Duration.ofSeconds(60));
     }
 
     private String extractAuthBaseUrl(String apiUrl) {

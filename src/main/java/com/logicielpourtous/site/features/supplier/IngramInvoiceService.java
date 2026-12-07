@@ -11,17 +11,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import xiresellers.client.ApiClient;
-import xiresellers.client.ApiException;
-import xiresellers.client.api.AccesstokenApi;
-import xiresellers.client.api.InvoicesApi;
-import xiresellers.client.model.AccesstokenResponse;
-import xiresellers.client.model.InvoiceDetailsv61Response;
-import xiresellers.client.model.InvoiceSearchResponse;
-import xiresellers.client.model.InvoiceSearchResponseInvoicesInner;
+import com.logicielpourtous.site.features.supplier.ingram.IngramApiException;
+import com.logicielpourtous.site.features.supplier.ingram.IngramClient;
+import com.logicielpourtous.site.features.supplier.ingram.IngramFactures;
 
 import java.math.BigDecimal;
 import java.net.URI;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -50,7 +46,7 @@ public class IngramInvoiceService {
      * @return nombre de factures importées (nouvelles uniquement)
      */
     @Transactional
-    public int importInvoicesForOrder(Long orderId, Tenant tenant) throws ApiException {
+    public int importInvoicesForOrder(Long orderId, Tenant tenant) throws IngramApiException {
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new IllegalArgumentException("Commande introuvable : " + orderId));
 
@@ -66,19 +62,16 @@ public class IngramInvoiceService {
         String baseUrl      = resolveBaseUrl(supplier);
 
         String token = getAccessToken(baseUrl, clientId, clientSecret);
-        ApiClient client = buildClient(baseUrl, token);
-        InvoicesApi api = new InvoicesApi(client);
+        IngramClient api = buildClient(baseUrl, token);
 
         String correlationId = UUID.randomUUID().toString().replace("-", "");
 
         // Recherche par customerOrderNumber (= notre orderNumber)
-        InvoiceSearchResponse searchResp = api.getResellersV6Invoicesearch(
+        IngramFactures.InvoiceSearchResponse searchResp = api.rechercherFactures(
                 clientId, custNumber, countryCode, correlationId,
-                null, null, null, null, null, null,
-                null, null, null, null, null,
+                null,                    // orderNumber
                 order.getOrderNumber(),  // customerOrderNumber
-                null, null, null, null, null, null,
-                50, 1, null, null, null);
+                50, 1);
 
         if (searchResp == null || searchResp.getInvoices() == null || searchResp.getInvoices().isEmpty()) {
             log.info("Aucune facture Ingram trouvée pour customerOrderNumber={}", order.getOrderNumber());
@@ -86,7 +79,7 @@ public class IngramInvoiceService {
         }
 
         int imported = 0;
-        for (InvoiceSearchResponseInvoicesInner item : searchResp.getInvoices()) {
+        for (IngramFactures.InvoiceSummary item : searchResp.getInvoices()) {
             String ingramInvNum = item.getInvoiceNumber();
             if (ingramInvNum == null || ingramInvNum.isBlank()) continue;
 
@@ -97,7 +90,7 @@ public class IngramInvoiceService {
             }
 
             // Récupérer le détail pour avoir les montants complets
-            InvoiceDetailsv61Response detail = fetchDetails(api, ingramInvNum, custNumber, countryCode, clientId);
+            IngramFactures.InvoiceDetail detail = fetchDetails(api, ingramInvNum, custNumber, countryCode, clientId);
 
             SupplierInvoice inv = new SupplierInvoice();
             inv.setTenant(tenant);
@@ -148,7 +141,7 @@ public class IngramInvoiceService {
      * Prévisualise les factures Ingram sans les enregistrer.
      * Retourne les résultats de la recherche brute pour diagnostic.
      */
-    public List<InvoiceSearchResponseInvoicesInner> previewInvoicesForOrder(Long orderId) throws ApiException {
+    public List<IngramFactures.InvoiceSummary> previewInvoicesForOrder(Long orderId) throws IngramApiException {
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new IllegalArgumentException("Commande introuvable : " + orderId));
 
@@ -164,31 +157,26 @@ public class IngramInvoiceService {
         String baseUrl     = resolveBaseUrl(supplier);
 
         String token = getAccessToken(baseUrl, clientId, clientSecret);
-        ApiClient client = buildClient(baseUrl, token);
-        InvoicesApi api = new InvoicesApi(client);
+        IngramClient api = buildClient(baseUrl, token);
 
         String correlationId = UUID.randomUUID().toString().replace("-", "");
 
         // Recherche 1 : par customerOrderNumber
-        InvoiceSearchResponse resp = api.getResellersV6Invoicesearch(
+        IngramFactures.InvoiceSearchResponse resp = api.rechercherFactures(
                 clientId, custNumber, countryCode, correlationId,
-                null, null, null, null, null, null,
-                null, null, null, null, null,
-                order.getOrderNumber(), null, null, null, null, null, null,
-                50, 1, null, null, null);
+                null, order.getOrderNumber(),
+                50, 1);
 
-        List<InvoiceSearchResponseInvoicesInner> results = new java.util.ArrayList<>();
+        List<IngramFactures.InvoiceSummary> results = new java.util.ArrayList<>();
         if (resp != null && resp.getInvoices() != null) results.addAll(resp.getInvoices());
 
         // Recherche 2 : par ingramOrderNumber si aucun résultat
         if (results.isEmpty()) {
             correlationId = UUID.randomUUID().toString().replace("-", "");
-            resp = api.getResellersV6Invoicesearch(
+            resp = api.rechercherFactures(
                     clientId, custNumber, countryCode, correlationId,
-                    null, null, null, null, null, null,
-                    order.getIngramOrderNumber(), null, null, null, null,
-                    null, null, null, null, null, null, null,
-                    50, 1, null, null, null);
+                    order.getIngramOrderNumber(), null,
+                    50, 1);
             if (resp != null && resp.getInvoices() != null) results.addAll(resp.getInvoices());
         }
 
@@ -198,7 +186,7 @@ public class IngramInvoiceService {
     /**
      * Récupère le détail d'une facture Ingram par son numéro.
      */
-    public InvoiceDetailsv61Response fetchInvoiceDetails(String ingramInvoiceNumber) throws ApiException {
+    public IngramFactures.InvoiceDetail fetchInvoiceDetails(String ingramInvoiceNumber) throws IngramApiException {
         Customer supplier = resolveSupplier();
         String clientId     = supplier.getSupplierApiClientId();
         String clientSecret = supplier.getSupplierApiKey();
@@ -207,19 +195,18 @@ public class IngramInvoiceService {
         String baseUrl      = resolveBaseUrl(supplier);
 
         String token = getAccessToken(baseUrl, clientId, clientSecret);
-        ApiClient client = buildClient(baseUrl, token);
-        InvoicesApi api = new InvoicesApi(client);
+        IngramClient api = buildClient(baseUrl, token);
 
         return fetchDetails(api, ingramInvoiceNumber, custNumber, countryCode, clientId);
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private InvoiceDetailsv61Response fetchDetails(InvoicesApi api, String invoiceNumber,
+    private IngramFactures.InvoiceDetail fetchDetails(IngramClient api, String invoiceNumber,
                                                     String custNumber, String countryCode, String clientId)
-            throws ApiException {
+            throws IngramApiException {
         String correlationId = UUID.randomUUID().toString().replace("-", "");
-        return api.getInvoicedetailsV61(invoiceNumber, custNumber, countryCode, correlationId, clientId, null, false);
+        return api.detailFacture(invoiceNumber, custNumber, countryCode, correlationId, clientId, false);
     }
 
     private Customer resolveSupplier() {
@@ -238,25 +225,18 @@ public class IngramInvoiceService {
         return url;
     }
 
-    private String getAccessToken(String baseUrl, String clientId, String clientSecret) throws ApiException {
+    private String getAccessToken(String baseUrl, String clientId, String clientSecret) throws IngramApiException {
         String authUrl = extractAuthBaseUrl(baseUrl);
-        ApiClient tokenClient = new ApiClient();
-        tokenClient.setBasePath(authUrl);
-        AccesstokenApi tokenApi = new AccesstokenApi(tokenClient);
-        AccesstokenResponse resp = tokenApi.getAccesstoken("client_credentials", clientId, clientSecret);
+        IngramClient.AccessTokenResponse resp =
+                new IngramClient(authUrl, null, IngramClient.DELAI_DEFAUT, IngramClient.DELAI_DEFAUT)
+                        .obtenirJeton("client_credentials", clientId, clientSecret);
         if (resp == null || resp.getAccessToken() == null)
-            throw new ApiException("Token Ingram null ou vide");
+            throw new IngramApiException("Token Ingram null ou vide");
         return resp.getAccessToken();
     }
 
-    private ApiClient buildClient(String baseUrl, String token) {
-        ApiClient client = new ApiClient();
-        client.setBasePath(baseUrl);
-        client.addDefaultHeader("Authorization", "Bearer " + token);
-        client.setConnectTimeout(30_000);
-        client.setReadTimeout(60_000);
-        client.setWriteTimeout(60_000);
-        return client;
+    private IngramClient buildClient(String baseUrl, String token) {
+        return new IngramClient(baseUrl, token, Duration.ofSeconds(30), Duration.ofSeconds(60));
     }
 
     private String extractAuthBaseUrl(String apiUrl) {
