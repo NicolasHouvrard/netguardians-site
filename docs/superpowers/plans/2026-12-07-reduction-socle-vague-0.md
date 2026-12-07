@@ -68,7 +68,7 @@ Aide (non autoritaire, erreurs corrigées ci-dessous) : carte d'analyse du 2026-
 
 ---
 
-### Tâche 1 : scripts de démarrage tolérants et `DataInitializer` sans candidat (hors menu)
+### Task 1: scripts de démarrage tolérants et `DataInitializer` sans candidat (hors menu)
 
 **Fichiers :**
 - Modifier : `src/main/resources/db/migration/beforeEachMigrate.sql:166-176`
@@ -112,7 +112,7 @@ Aide (non autoritaire, erreurs corrigées ci-dessous) : carte d'analyse du 2026-
 
 ---
 
-### Tâche 2 : suppression de l'intranet Angular et des API mobiles métier
+### Task 2: suppression de l'intranet Angular et des API mobiles métier
 
 **Fichiers :**
 - Supprimer : `frontend/` (142 fichiers suivis), `src/main/resources/static/app/` (62 fichiers suivis)
@@ -160,7 +160,7 @@ Aide (non autoritaire, erreurs corrigées ci-dessous) : carte d'analyse du 2026-
 
 ---
 
-### Tâche 3 : `team` sans types de demandes
+### Task 3: `team` sans types de demandes
 
 **Fichiers :**
 - Modifier : `features/team/Team.java:3,34,44-45`, `TeamController.java:3,41,54,99-102`, `TeamRepository.java:3,12`
@@ -186,7 +186,7 @@ Aide (non autoritaire, erreurs corrigées ci-dessous) : carte d'analyse du 2026-
 
 ---
 
-### Tâche 4 : `mail` ne dépend plus de `request`
+### Task 4: `mail` ne dépend plus de `request`
 
 Décision : `MailService` n'est **pas** utilisé pour le courriel système (seul consommateur : `request.TicketController`
 :9,55,350,638 ; le socle envoie par `mail.EnvoiMailSysteme` + `GoogleMailService`/`MicrosoftMailService`). C'est la
@@ -215,7 +215,7 @@ relève IMAP qui crée des tickets : elle part avec `request`. On la déplace da
 
 ---
 
-### Tâche 5 : `customers` purgé de ses liens métier
+### Task 5: `customers` purgé de ses liens métier
 
 **Fichiers :**
 - Modifier : `features/customers/Customer.java:10-12,224-230` (supprimer `requests`, `subscriptions` et leurs imports)
@@ -263,7 +263,7 @@ relève IMAP qui crée des tickets : elle part avec `request`. On la déplace da
 
 ---
 
-### Tâche 6 : `licence` garde le registre des serveurs et la clé d'API ; conflits de synchronisation retirés (option B)
+### Task 6: `licence` garde le registre des serveurs et la clé d'API ; conflits de synchronisation retirés (option B)
 
 Décision 4 de la conception, précisée : le registre **du Maître** (`LicenceServeur`, `LicenceApiKeyAuthFilter`,
 `LicenceCles`) est déjà dans `licence`. Ce qui vit encore dans `sync` et sert à la chaîne de licence est le registre
@@ -309,7 +309,7 @@ partenaire. Ces cinq classes passent dans `licence`, mêmes noms, même table, m
 
 ---
 
-### Tâche 7 : le registre des sociétés ne lit plus `partner_esns`
+### Task 7: le registre des sociétés ne lit plus `partner_esns`
 
 Décision 8 (type de fiche `esn` supprimé). Sort des fiches existantes, tranché : les lignes de `societes_identites`
 avec `fiche_type = 'partner_esns'` restent telles quelles (aucune écriture en base) ; elles ne sont plus relues ni
@@ -332,7 +332,7 @@ décidera de les supprimer.
 
 ---
 
-### Tâche 8 : tableaux de bord intra et espace remplacés par l'accueil à tuiles
+### Task 8: tableaux de bord intra et espace remplacés par l'accueil à tuiles
 
 **Fichiers :**
 - Supprimer `features/intra/` sauf `IntraController`, `IntraNavAdvice`, `IntraModulesAdvice` (ce dernier part en tâche 10) :
@@ -403,7 +403,7 @@ décidera de les supprimer.
 
 ---
 
-### Tâche 9 : `site` supprimé, `pages` seul CMS public
+### Task 9: `site` supprimé, `pages` seul CMS public
 
 **Fichiers :**
 - Déplacer dans `features/pages/PublicPageController.java` : la page d'accueil `GET /` (logique de
@@ -442,7 +442,7 @@ décidera de les supprimer.
 
 ---
 
-### Tâche 10 : un seul menu — suppression de `AdminModule` et des seeds de modules
+### Task 10: un seul menu — suppression de `AdminModule` et des seeds de modules
 
 **Fichiers :**
 - Supprimer `features/module/` entier, `config/ModuleSecurityInterceptor.java`, `features/intra/IntraModulesAdvice.java`,
@@ -498,7 +498,7 @@ décidera de les supprimer.
 
 ---
 
-### Tâche 11 : contrôle de fin de vague (sans code nouveau)
+### Task 11: contrôle de fin de vague (sans code nouveau)
 
 - [ ] **Étape 1 : imports** — pour chaque paquet du socle (`auth sso identite user role clients registration portal licence
   deploiement plateforme theme ui commun error audit settings customers team mail intra espace pages api`) et `config` :
