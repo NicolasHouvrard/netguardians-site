@@ -46,6 +46,8 @@ public class SubscriptionController {
     @GetMapping("/list")
     public String list(@PathVariable Long customerId, Model model) {
         addCustomer(model, customerId);
+        model.addAttribute("subscriptions",
+                subscriptionRepository.findByCustomerIdOrderByActiveDescStartDateDesc(customerId));
         return "feature/customers/subscriptions/_fragments :: subscriptions-list";
     }
 

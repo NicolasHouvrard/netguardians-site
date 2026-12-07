@@ -9,12 +9,12 @@
      hx-trigger="refreshSubscriptions from:body"
      hx-swap="outerHTML">
 
-    <div th:if="${#lists.isEmpty(customer.subscriptions)}" class="text-center py-4 text-muted">
+    <div th:if="${#lists.isEmpty(subscriptions)}" class="text-center py-4 text-muted">
         <i class="fas fa-file-invoice-dollar fa-2x mb-2 d-block"></i>
         Aucun abonnement pour ce client.
     </div>
 
-    <div th:each="sub : ${customer.subscriptions}" class="card mb-3"
+    <div th:each="sub : ${subscriptions}" class="card mb-3"
          th:classappend="${!sub.active ? ' opacity-50' : ''}">
         <div class="card-body py-2 px-3">
             <div class="d-flex align-items-start justify-content-between gap-2">

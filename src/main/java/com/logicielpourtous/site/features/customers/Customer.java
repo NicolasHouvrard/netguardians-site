@@ -7,9 +7,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.logicielpourtous.site.features.commun.Tenant;
-import com.logicielpourtous.site.features.request.Request;
-import com.logicielpourtous.site.features.subscription.Subscription;
-import com.logicielpourtous.site.features.supplier.ApiType;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -220,12 +217,4 @@ public class Customer {
 
     @OneToMany(mappedBy = "customer", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<Contact> contacts = new ArrayList<>();
-
-    @OneToMany(mappedBy = "customer", cascade = CascadeType.ALL)
-    @OrderBy("createdAt DESC")
-    private List<Request> requests = new ArrayList<>();
-
-    @OneToMany(mappedBy = "customer", fetch = jakarta.persistence.FetchType.LAZY)
-    @OrderBy("active DESC, startDate DESC")
-    private List<Subscription> subscriptions = new ArrayList<>();
 }

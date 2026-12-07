@@ -1,4 +1,4 @@
-package com.logicielpourtous.site.features.supplier;
+package com.logicielpourtous.site.features.customers;
 
 public enum ApiType {
     NONE("Aucune"),

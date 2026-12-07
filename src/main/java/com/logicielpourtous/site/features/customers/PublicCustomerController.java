@@ -1,13 +1,7 @@
 package com.logicielpourtous.site.features.customers;
 
 import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
 
-import com.logicielpourtous.site.features.ninja.NinjaOneClient;
-import com.logicielpourtous.site.features.ninja.NinjaOneConfig;
-import com.logicielpourtous.site.features.ninja.NinjaOneConfigRepository;
-import com.logicielpourtous.site.features.ninja.NinjaOrganization;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.role.RoleRepository;
 import com.logicielpourtous.site.features.commun.Tenant;
@@ -28,8 +22,6 @@ public class PublicCustomerController {
 
     private final CustomerRepository       customerRepository;
     private final SiteRepository           siteRepository;
-    private final NinjaOneConfigRepository ninjaConfigRepository;
-    private final NinjaOneClient           ninjaOneClient;
     private final UserRepository           userRepository;
     private final RoleRepository           roleRepository;
     private final TenantRepository         tenantRepository;
@@ -37,16 +29,12 @@ public class PublicCustomerController {
 
     public PublicCustomerController(CustomerRepository customerRepository,
                                     SiteRepository siteRepository,
-                                    NinjaOneConfigRepository ninjaConfigRepository,
-                                    NinjaOneClient ninjaOneClient,
                                     UserRepository userRepository,
                                     RoleRepository roleRepository,
                                     TenantRepository tenantRepository,
                                     PasswordEncoder passwordEncoder) {
         this.customerRepository   = customerRepository;
         this.siteRepository       = siteRepository;
-        this.ninjaConfigRepository = ninjaConfigRepository;
-        this.ninjaOneClient        = ninjaOneClient;
         this.userRepository        = userRepository;
         this.roleRepository        = roleRepository;
         this.tenantRepository      = tenantRepository;
@@ -56,7 +44,6 @@ public class PublicCustomerController {
     @GetMapping("/add")
     public String addForm(Model model) {
         model.addAttribute("customer", new Customer());
-        addNinjaOrgs(model);
         return "feature/customers/form";
     }
 
@@ -75,7 +62,6 @@ public class PublicCustomerController {
         if (!isNew) {
             customer.setContacts(new ArrayList<>());
             customer.setSites(new ArrayList<>());
-            customer.setRequests(new ArrayList<>());
         }
 
         try {
@@ -169,17 +155,5 @@ public class PublicCustomerController {
         customerRepository.deleteById(id);
         redirectAttributes.addFlashAttribute("message", "Client supprimé.");
         return "redirect:/intra/customers";
-    }
-
-    private void addNinjaOrgs(Model model) {
-        try {
-            NinjaOneConfig cfg = ninjaConfigRepository.findById(1L).orElse(null);
-            if (cfg != null && cfg.isEnabled()) {
-                List<NinjaOrganization> orgs = ninjaOneClient.getOrganizations(cfg);
-                model.addAttribute("ninjaOrgs", orgs);
-            }
-        } catch (Exception e) {
-            // NinjaOne indisponible — on affiche le formulaire sans le select
-        }
     }
 }

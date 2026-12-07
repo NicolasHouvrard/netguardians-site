@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.supplier;
 
+import com.logicielpourtous.site.features.customers.ApiType;
 import com.logicielpourtous.site.features.customers.Customer;
 import com.logicielpourtous.site.features.customers.CustomerRepository;
 import org.slf4j.Logger;

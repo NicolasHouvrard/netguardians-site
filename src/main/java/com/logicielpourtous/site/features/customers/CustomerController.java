@@ -1,14 +1,6 @@
 package com.logicielpourtous.site.features.customers;
 
-import com.logicielpourtous.site.features.ninja.NinjaOneClient;
-import com.logicielpourtous.site.features.ninja.NinjaOneConfig;
-import com.logicielpourtous.site.features.ninja.NinjaOneConfigRepository;
-import com.logicielpourtous.site.features.ninja.NinjaOrganization;
 import com.logicielpourtous.site.features.portal.PortalUserService;
-import com.logicielpourtous.site.features.request.RequestRepository;
-import com.logicielpourtous.site.features.request.RequestStatus;
-import com.logicielpourtous.site.features.subscription.SubscriptionRepository;
-import com.logicielpourtous.site.features.team.TeamRepository;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -18,9 +10,6 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -36,132 +25,60 @@ public class CustomerController {
     private static final String ACTION_IMPOSSIBLE = "Action impossible pour ce compte.";
 
     private final CustomerRepository        customerRepository;
-    private final RequestRepository         requestRepository;
-    private final SubscriptionRepository    subscriptionRepository;
     private final UserRepository            userRepository;
     private final PortalUserService         portalUserService;
     private final PasswordEncoder           passwordEncoder;
     private final ContactRepository         contactRepository;
     private final SiteRepository            siteRepository;
-    private final NinjaOneConfigRepository  ninjaConfigRepository;
-    private final NinjaOneClient            ninjaOneClient;
-    private final com.logicielpourtous.site.features.esn.PartnerEsnRepository esnRepository;
-    private final TeamRepository            teamRepository;
 
     public CustomerController(CustomerRepository customerRepository,
-                              RequestRepository requestRepository,
-                              SubscriptionRepository subscriptionRepository,
                               UserRepository userRepository,
                               PortalUserService portalUserService,
                               PasswordEncoder passwordEncoder,
                               ContactRepository contactRepository,
-                              SiteRepository siteRepository,
-                              NinjaOneConfigRepository ninjaConfigRepository,
-                              NinjaOneClient ninjaOneClient,
-                              com.logicielpourtous.site.features.esn.PartnerEsnRepository esnRepository,
-                              TeamRepository teamRepository) {
+                              SiteRepository siteRepository) {
         this.customerRepository     = customerRepository;
-        this.requestRepository      = requestRepository;
-        this.subscriptionRepository = subscriptionRepository;
         this.userRepository         = userRepository;
         this.portalUserService      = portalUserService;
         this.passwordEncoder        = passwordEncoder;
         this.contactRepository      = contactRepository;
         this.siteRepository         = siteRepository;
-        this.ninjaConfigRepository  = ninjaConfigRepository;
-        this.ninjaOneClient         = ninjaOneClient;
-        this.esnRepository          = esnRepository;
-        this.teamRepository         = teamRepository;
     }
 
     @GetMapping
-    public String list(@RequestParam(required = false) String q,
-                       @RequestParam(required = false) String type,
-                       Model model) {
+    public String list(@RequestParam(required = false) String q, Model model) {
         List<Customer> all = (q != null && !q.isBlank())
                 ? customerRepository.searchAllContacts(q)
                 : customerRepository.findAllContacts();
 
-        List<Customer> filtered = switch (type != null ? type : "") {
-            case "prospects" -> all.stream().filter(c ->  c.isProspect() && !c.isCustomer()).toList();
-            case "clients"   -> all.stream().filter(Customer::isCustomer).toList();
-            case "esn"       -> all.stream().filter(Customer::isEsn).toList();
-            default          -> all;
-        };
-
-        model.addAttribute("customers", filtered);
-        model.addAttribute("prospects", filtered.stream().filter(c -> c.isProspect() && !c.isCustomer()).toList());
-        model.addAttribute("clients",   filtered.stream().filter(Customer::isCustomer).toList());
-        model.addAttribute("esns",      filtered.stream().filter(c -> c.isEsn() && !c.isCustomer()).toList());
-        model.addAttribute("totalAll",  all.size());
-        model.addAttribute("totalP",    all.stream().filter(c -> c.isProspect() && !c.isCustomer()).count());
-        model.addAttribute("totalC",    all.stream().filter(Customer::isCustomer).count());
-        model.addAttribute("totalE",    all.stream().filter(Customer::isEsn).count());
-        model.addAttribute("q",    q    != null ? q    : "");
-        model.addAttribute("type", type != null ? type : "");
+        model.addAttribute("customers", all);
+        model.addAttribute("q", q != null ? q : "");
         return "intra/customers/list";
     }
 
     @GetMapping("/new")
-    public String newForm(@RequestParam(required = false) String email,
-                          @RequestParam(required = false) Long ticketId,
-                          Model model) {
-        model.addAttribute("sources",     ProspectSource.values());
-        model.addAttribute("teams",       teamRepository.findAll());
-        model.addAttribute("commercials", userRepository.findByRoleNameIn(
-                List.of("ROLE_ADMIN", "ROLE_USER", "ROLE_COMMERCIAL")));
-        model.addAttribute("prefillEmail",    email);
-        model.addAttribute("prefillTicketId", ticketId);
+    public String newForm(@RequestParam(required = false) String email, Model model) {
+        model.addAttribute("prefillEmail", email);
         return "intra/customers/new";
     }
 
     @PostMapping
-    public String create(@RequestParam(defaultValue = "client") String type,
-                         @RequestParam String companyName,
+    public String create(@RequestParam String companyName,
                          @RequestParam(required = false) String contactName,
                          @RequestParam(required = false) String email,
                          @RequestParam(required = false) String phone,
                          @RequestParam(required = false) String website,
-                         @RequestParam(required = false) ProspectSource prospectSource,
-                         @RequestParam(required = false) Long teamId,
-                         @RequestParam(required = false) Long assignedCommercialId,
-                         @RequestParam(required = false) BigDecimal estimatedValue,
-                         @RequestParam(required = false) LocalDate expectedCloseDate,
-                         @RequestParam(required = false) String prospectNotes,
-                         @RequestParam(required = false) Long ticketId,
                          RedirectAttributes ra) {
-        boolean isProspect = "prospect".equals(type);
         Customer c = new Customer();
         c.setCompanyName(companyName);
         c.setContactName(contactName);
         c.setEmail(email);
         c.setPhone(phone);
         c.setWebsite(website);
-        c.setProspect(isProspect);
-        c.setCustomer(!isProspect);
-        if (isProspect) {
-            c.setProspectStatus(ProspectStatus.NOUVEAU);
-            c.setProspectSource(prospectSource);
-            c.setAssignedTeamId(teamId);
-            c.setAssignedCommercialId(assignedCommercialId);
-            c.setEstimatedValue(estimatedValue);
-            c.setExpectedCloseDate(expectedCloseDate);
-            c.setProspectNotes(prospectNotes);
-        }
+        c.setCustomer(true);
         customerRepository.save(c);
-        String label = isProspect ? "Prospect" : "Client";
-        ra.addFlashAttribute("successMessage", label + " « " + companyName + " » créé.");
-        if (ticketId != null) {
-            requestRepository.findById(ticketId).ifPresent(req -> {
-                req.setCustomer(c);
-                req.registerChange();
-                requestRepository.save(req);
-            });
-            return "redirect:/intra/tickets/" + ticketId;
-        }
-        return isProspect
-                ? "redirect:/intra/prospects/" + c.getId()
-                : "redirect:/intra/customers/" + c.getId();
+        ra.addFlashAttribute("successMessage", "Client « " + companyName + " » créé.");
+        return "redirect:/intra/customers/" + c.getId();
     }
 
     @GetMapping("/{id}")
@@ -172,13 +89,6 @@ public class CustomerController {
 
         customer.getContacts().size();
         customer.getSites().size();
-
-        long openTickets = requestRepository.countByCustomerIdAndStatusIn(
-                id, List.of(RequestStatus.NEW, RequestStatus.IN_PROGRESS));
-        var recentRequests = requestRepository.findByCustomerIdOrderByCreatedAtDesc(id)
-                .stream().limit(5).toList();
-        var activeSubs = subscriptionRepository
-                .findByCustomerIdAndActiveTrueOrderByStartDateDesc(id);
 
         List<User> teamUsers = userRepository.findByCustomerId(id);
         Map<Long, User> userMap = new HashMap<>();
@@ -191,9 +101,6 @@ public class CustomerController {
         }
 
         model.addAttribute("customer",            customer);
-        model.addAttribute("openTickets",         openTickets);
-        model.addAttribute("recentRequests",      recentRequests);
-        model.addAttribute("activeSubs",          activeSubs);
         model.addAttribute("userMap",             userMap);
         model.addAttribute("gestionnaireUserIds", gestionnaireUserIds);
         model.addAttribute("fiscalZones",         Customer.FiscalZone.values());
@@ -207,7 +114,6 @@ public class CustomerController {
                        @RequestParam(required = false) String email,
                        @RequestParam(required = false) String phone,
                        @RequestParam(required = false) String address,
-                       @RequestParam(required = false) Integer ninjaOrganizationId,
                        @RequestParam(required = false) Customer.FiscalZone fiscalZone,
                        @RequestParam(required = false) String vatNumber,
                        @RequestParam(required = false) String siren,
@@ -222,7 +128,6 @@ public class CustomerController {
         customer.setEmail(email);
         customer.setPhone(phone);
         customer.setAddress(address);
-        customer.setNinjaOrganizationId(ninjaOrganizationId);
         customer.setFiscalZone(fiscalZone != null ? fiscalZone : Customer.FiscalZone.FRANCE);
         customer.setVatNumber(vatNumber != null && vatNumber.isBlank() ? null : vatNumber);
         customer.setSiren(siren != null && siren.isBlank() ? null : siren);
@@ -498,94 +403,5 @@ public class CustomerController {
         siteRepository.delete(site);
         ra.addFlashAttribute("successMessage", "Site supprimé.");
         return "redirect:/intra/customers/" + id + "#tab-sites";
-    }
-
-    // ── NinjaOne organisation ─────────────────────────────────────────────
-
-    @PostMapping("/{id}/ninja-org/link")
-    public String linkNinjaOrg(@PathVariable Long id,
-                               @RequestParam(required = false) Integer ninjaOrganizationId,
-                               RedirectAttributes ra) {
-        Customer customer = customerRepository.findById(id).orElseThrow();
-        customer.setNinjaOrganizationId(ninjaOrganizationId);
-        customerRepository.save(customer);
-        if (ninjaOrganizationId != null) {
-            ra.addFlashAttribute("successMessage", "Organisation NinjaOne liée.");
-        } else {
-            ra.addFlashAttribute("successMessage", "Lien NinjaOne supprimé.");
-        }
-        return "redirect:/intra/customers/" + id;
-    }
-
-    @PostMapping("/{id}/ninja-org/create")
-    public String createNinjaOrg(@PathVariable Long id, RedirectAttributes ra) {
-        Customer customer = customerRepository.findById(id).orElseThrow();
-        try {
-            NinjaOneConfig cfg = ninjaConfigRepository.findById(1L).orElse(null);
-            if (cfg == null || !cfg.isEnabled()) {
-                ra.addFlashAttribute("errorMessage", "NinjaOne n'est pas configuré ou activé.");
-                return "redirect:/intra/customers/" + id;
-            }
-            NinjaOrganization org = ninjaOneClient.createOrganization(cfg, customer.getCompanyName());
-            if (org != null && org.getId() != null) {
-                customer.setNinjaOrganizationId(org.getId());
-                customerRepository.save(customer);
-                ra.addFlashAttribute("successMessage",
-                        "Organisation NinjaOne « " + org.getName() + " » créée et liée au client.");
-            } else {
-                ra.addFlashAttribute("errorMessage", "Échec de la création de l'organisation NinjaOne.");
-            }
-        } catch (Exception e) {
-            ra.addFlashAttribute("errorMessage", "Erreur NinjaOne : " + e.getMessage());
-        }
-        return "redirect:/intra/customers/" + id;
-    }
-
-    // ── Convertir en ESN partenaire ───────────────────────────────────────
-
-    @PostMapping("/{id}/to-esn")
-    public String convertToEsn(@PathVariable Long id,
-                                @RequestParam(required = false) java.math.BigDecimal defaultHourlyRate,
-                                @RequestParam(required = false) String notes,
-                                RedirectAttributes ra) {
-        Customer customer = customerRepository.findById(id).orElseThrow();
-
-        if (customer.getSiret() != null && !customer.getSiret().isBlank()) {
-            var existing = esnRepository.findBySiret(customer.getSiret());
-            if (existing.isPresent()) {
-                ra.addFlashAttribute("successMessage",
-                        customer.getCompanyName() + " est déjà référencé comme ESN partenaire.");
-                return "redirect:/intra/esns";
-            }
-        } else {
-            var existing = esnRepository.findByCompanyName(customer.getCompanyName());
-            if (existing.isPresent()) {
-                ra.addFlashAttribute("successMessage",
-                        customer.getCompanyName() + " est déjà référencé comme ESN partenaire.");
-                return "redirect:/intra/esns";
-            }
-        }
-
-        customer.setEsn(true);
-        if (defaultHourlyRate != null) customer.setDefaultHourlyRate(defaultHourlyRate);
-        customerRepository.save(customer);
-
-        com.logicielpourtous.site.features.esn.PartnerEsn esn =
-                new com.logicielpourtous.site.features.esn.PartnerEsn();
-        esn.setCompanyName(customer.getCompanyName());
-        esn.setContactName(customer.getContactName());
-        esn.setEmail(customer.getEmail());
-        esn.setPhone(customer.getPhone());
-        esn.setAddress(customer.getAddress());
-        esn.setCity(customer.getRcsCity());
-        esn.setSiret(customer.getSiret());
-        esn.setVatNumber(customer.getVatNumber());
-        esn.setDefaultHourlyRate(defaultHourlyRate);
-        esn.setNotes(notes);
-        esnRepository.save(esn);
-
-        ra.addFlashAttribute("successMessage",
-                customer.getCompanyName() + " ajouté comme ESN partenaire.");
-        return "redirect:/intra/esns";
     }
 }
