@@ -62,8 +62,7 @@ jobs:
           SPRING_DATASOURCE_PASSWORD: site_test
           # Pas de requetes SQL dans la sortie des tests (renvoyee dans le rapport de chaque classe) : rapports allégés.
           SPRING_JPA_SHOW_SQL: 'false'
-        # Le front Angular n'est pas construit : les tests n'en ont pas besoin.
-        run: mvn -B -Dskip.installnodenpm=true -Dskip.npm=true test
+        run: mvn -B test
 
       - name: Rapports de tests
         if: failure()

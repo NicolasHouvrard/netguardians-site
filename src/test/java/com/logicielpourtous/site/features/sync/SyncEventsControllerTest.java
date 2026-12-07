@@ -101,7 +101,8 @@ class SyncEventsControllerTest {
     void syncKeyDoesNotGrantAccessToOtherApiRoutes() throws Exception {
         Enrolled actif = enrolledServer("Client actif", SecondaryServer.SecondaryServerStatut.ACTIF);
 
-        mockMvc.perform(get("/api/intra/requests").header("X-Sync-Api-Key", actif.apiKey()))
+        // Route d'une autre chaine JWT (/api/plateforme/**) : la cle de synchronisation n'y vaut pas jeton.
+        mockMvc.perform(get("/api/plateforme/sonde").header("X-Sync-Api-Key", actif.apiKey()))
                 .andExpect(result -> assertThat(result.getResponse().getStatus()).isIn(401, 403));
     }
 

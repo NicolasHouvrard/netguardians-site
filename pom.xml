@@ -289,37 +289,6 @@
 					</execution>
 				</executions>
 			</plugin>
-		<!-- ── Build Angular + copie dans le JAR ── -->
-		<plugin>
-			<groupId>com.github.eirslett</groupId>
-			<artifactId>frontend-maven-plugin</artifactId>
-			<version>1.15.0</version>
-			<configuration>
-				<workingDirectory>${project.basedir}/frontend/intra</workingDirectory>
-				<installDirectory>target</installDirectory>
-			</configuration>
-			<executions>
-				<execution>
-					<id>install-node-npm</id>
-					<goals><goal>install-node-and-npm</goal></goals>
-					<configuration>
-						<nodeVersion>v22.17.1</nodeVersion>
-						<npmVersion>10.9.2</npmVersion>
-					</configuration>
-				</execution>
-				<execution>
-					<id>npm-install</id>
-					<goals><goal>npm</goal></goals>
-					<configuration><arguments>install</arguments></configuration>
-				</execution>
-				<execution>
-					<id>ng-build</id>
-					<goals><goal>npm</goal></goals>
-					<phase>generate-resources</phase>
-					<configuration><arguments>run build</arguments></configuration>
-				</execution>
-			</executions>
-		</plugin>
 		</plugins>
 	</build>
 

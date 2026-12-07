@@ -179,7 +179,7 @@ public class SecurityConfig {
         return http.build();
     }
 
-    // ── Angular API chain (stateless JWT) — /api/intra/** + /api/espace/** ──────
+    // ── API chain (stateless JWT) — /api/auth/** + plateforme de plugins ────────
 
     @Bean
     @Order(1)
@@ -188,7 +188,7 @@ public class SecurityConfig {
         // Jeton d'un compte sans droit du Maitre : aucune API (meme regle que la chaine web).
         confinerComptesSansDroit(http, serverRole);
         http
-            .securityMatcher("/api/auth/**", "/api/intra/**", "/api/espace/**", "/api/plateforme/**", "/api/plugins/**", "/api/navigation/**")
+            .securityMatcher("/api/auth/**", "/api/plateforme/**", "/api/plugins/**", "/api/navigation/**")
             .csrf(csrf -> csrf.disable())
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -205,11 +205,6 @@ public class SecurityConfig {
                 // actif, valide par PluginUiController ; ni sous-dossier ni listing). Tout le reste exige un jeton.
                 .requestMatchers(HttpMethod.GET, "/api/plugins/{nom}/ui/{version}/{fichier}").permitAll()
                 .requestMatchers("/api/plugins/**", "/api/navigation/**").access(authentifieHorsSelection())
-                .requestMatchers("/api/intra/admin/**").hasRole("ADMIN")
-                // ESN_USER est une autorité synthétique posée par CustomUserDetails
-                // pour TOUS les rôles de type ESN (y compris les rôles custom par tenant).
-                .requestMatchers("/api/intra/**").hasAnyRole("ADMIN","ESN_USER")
-                .requestMatchers("/api/espace/**").hasAnyRole("ADMIN","CLIENT","GESTIONNAIRE")
                 .anyRequest().access(authentifieHorsSelection())
             )
             // 401 sans jeton pour les API de la plateforme de plugins uniquement. Toutes les autres routes de la
@@ -366,7 +361,6 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.requireCsrfProtectionMatcher(csrfCible()))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/css/**", "/js/**", "/images/**", "/webjars/**", "/uploads/**").permitAll()
-                .requestMatchers("/app", "/app/**").permitAll()
                 .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                 .requestMatchers("/", "/register", "/register/confirm", "/register/email-sent", "/register/societe-connue","/register/verify", "/register/resend", "/login", "/login/secours", "/deconnecte", "/public/**", "/error", "/access-denied").permitAll()
                 // Aiguillage apres connexion unique (compte absent ici) : l'utilisateur n'est pas connecte.

@@ -24,13 +24,6 @@ public class PublicPageController {
         this.menuItemRepository = menuItemRepository;
     }
 
-    // ─── Angular SPA — /app et /app/ → /app/index.html ───────────────────────
-
-    @GetMapping({"/app", "/app/"})
-    public String angularApp() {
-        return "redirect:/app/index.html";
-    }
-
     // ─── Blog list ───────────────────────────────────────────────────────────
 
     @GetMapping("/blog")

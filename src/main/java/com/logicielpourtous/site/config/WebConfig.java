@@ -6,11 +6,9 @@ import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.io.Resource;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
-import org.springframework.web.servlet.resource.PathResourceResolver;
 
 import com.logicielpourtous.site.features.commun.TenantInterceptor;
 import com.logicielpourtous.site.config.ModuleSecurityInterceptor;
@@ -31,24 +29,6 @@ public class WebConfig implements WebMvcConfigurer {
         if (!absolutePath.endsWith(File.separator)) absolutePath += File.separator;
         registry.addResourceHandler("/uploads/**")
                 .addResourceLocations("file:" + absolutePath);
-
-        // ── Angular SPA embarquée dans le JAR sous /app/ ─────────────────────
-        // /app et /app/ → index.html ; fichiers statiques servis directement ;
-        // toute route Angular inconnue → index.html (SPA client-side routing).
-        registry.addResourceHandler("/app/**")
-                .addResourceLocations("classpath:/static/app/")
-                .resourceChain(true)
-                .addResolver(new PathResourceResolver() {
-                    @Override
-                    protected Resource getResource(String resourcePath, Resource location)
-                            throws java.io.IOException {
-                        Resource resource = super.getResource(resourcePath, location);
-                        // Fichier existant → on le sert tel quel (JS, CSS, images…)
-                        if (resource != null && resource.exists() && resource.isReadable()) return resource;
-                        // Route Angular inconnue → index.html (SPA routing)
-                        return location.createRelative("index.html");
-                    }
-                });
     }
 
     @Autowired
@@ -99,7 +79,7 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addInterceptor(tenantInterceptor).order(1)
                 .addPathPatterns("/**")
                 .excludePathPatterns("/css/**", "/js/**", "/img/**", "/uploads/**",
-                                     "/favicon.ico", "/ws/**", "/app/**");
+                                     "/favicon.ico", "/ws/**");
         registry.addInterceptor(moduleSecurityInterceptor).order(2)
                 .addPathPatterns("/intra/**");
         registry.addInterceptor(pageVisitInterceptor).order(4)
@@ -109,6 +89,6 @@ public class WebConfig implements WebMvcConfigurer {
                 .addPathPatterns("/**")
                 .excludePathPatterns("/css/**", "/js/**", "/img/**", "/uploads/**", "/favicon.ico",
                                      "/webjars/**", "/ws/**", "/change-password", "/change-password/**",
-                                     "/logout", "/error", "/app/**");
+                                     "/logout", "/error");
     }
 }

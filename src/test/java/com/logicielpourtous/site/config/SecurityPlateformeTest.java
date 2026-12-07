@@ -136,8 +136,6 @@ class SecurityPlateformeTest {
     // l'ajout des API de plateforme), alors que les deux nouvelles familles repondent 401.
     @Test
     void routes_existantes_sans_jeton_gardent_leur_statut() throws Exception {
-        mockMvc.perform(get("/api/intra/customers")).andExpect(status().isForbidden());
-        mockMvc.perform(get("/api/espace/demandes")).andExpect(status().isForbidden());
         mockMvc.perform(get("/api/auth/me")).andExpect(status().isForbidden());
     }
 
