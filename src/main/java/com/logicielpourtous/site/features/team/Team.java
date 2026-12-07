@@ -32,4 +32,5 @@ public class Team {
     public String getDescription()               { return description; }
     public void setDescription(String desc)      { this.description = desc; }
     public Set<User> getMembers()                { return members; }
-    public void setMembers(Set<User> members)    { this.members = members; }}
+    public void setMembers(Set<User> members)    { this.members = members; }
+}
