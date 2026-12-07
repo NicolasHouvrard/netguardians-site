@@ -163,16 +163,19 @@ BEGIN
     -- requests : assignation recue par synchronisation (Request.syncAssignedTeamName / syncAssignedToName).
     -- Test prealable dans information_schema : aucun ALTER (ni verrou) sur une base qui a deja ces colonnes.
 
-    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
-                   WHERE table_schema = 'public' AND table_name = 'requests'
-                     AND column_name = 'syncassignedteamname') THEN
-        ALTER TABLE public.requests ADD COLUMN syncassignedteamname VARCHAR(255);
-    END IF;
+    -- Garde englobante : la table requests (module metier "request") peut etre absente.
+    IF to_regclass('public.requests') IS NOT NULL THEN
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_schema = 'public' AND table_name = 'requests'
+                         AND column_name = 'syncassignedteamname') THEN
+            ALTER TABLE public.requests ADD COLUMN syncassignedteamname VARCHAR(255);
+        END IF;
 
-    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
-                   WHERE table_schema = 'public' AND table_name = 'requests'
-                     AND column_name = 'syncassignedtoname') THEN
-        ALTER TABLE public.requests ADD COLUMN syncassignedtoname VARCHAR(255);
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_schema = 'public' AND table_name = 'requests'
+                         AND column_name = 'syncassignedtoname') THEN
+            ALTER TABLE public.requests ADD COLUMN syncassignedtoname VARCHAR(255);
+        END IF;
     END IF;
 END
 $callback$;

@@ -1,20 +1,15 @@
 package com.logicielpourtous.site.config;
 
-import com.logicielpourtous.site.features.accounting.*;
-import com.logicielpourtous.site.features.customers.Customer;
 import com.logicielpourtous.site.features.module.AdminModule;
 import com.logicielpourtous.site.features.module.AdminModuleRepository;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.role.RoleRepository;
-import com.logicielpourtous.site.features.vatrate.VatRate;
-import com.logicielpourtous.site.features.vatrate.VatRateRepository;
 
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-import java.math.BigDecimal;
 import java.time.LocalDate;
 
 @Configuration
@@ -23,7 +18,6 @@ public class DataInitializer {
     @Bean
     CommandLineRunner initDatabase(RoleRepository roleRepository,
                                    AdminModuleRepository moduleRepository,
-                                   VatRateRepository vatRateRepository,
                                    JdbcTemplate jdbc) {
         return args -> {
             // ── Nettoyage des anciens modules obsolètes ───────────────────────
@@ -87,27 +81,26 @@ public class DataInitializer {
             """);
 
             // Supprime les contraintes CHECK sur les enums étendus (ddl-auto=update ne les met pas à jour)
-            jdbc.execute("ALTER TABLE interventions DROP CONSTRAINT IF EXISTS interventions_status_check");
-            jdbc.execute("ALTER TABLE interventions DROP CONSTRAINT IF EXISTS interventions_assignment_mode_check");
-            jdbc.execute("ALTER TABLE interventions DROP CONSTRAINT IF EXISTS interventions_billing_type_check");
-            jdbc.execute("ALTER TABLE interventions DROP CONSTRAINT IF EXISTS interventions_type_check");
-            jdbc.execute("ALTER TABLE shop_orders DROP CONSTRAINT IF EXISTS shop_orders_status_check");
-            jdbc.execute("ALTER TABLE page_blocks DROP CONSTRAINT IF EXISTS page_blocks_block_type_check");
-            jdbc.execute("ALTER TABLE social_network_configs DROP CONSTRAINT IF EXISTS social_network_configs_network_type_check");
-            jdbc.execute("ALTER TABLE social_post_targets DROP CONSTRAINT IF EXISTS social_post_targets_status_check");
-            // Champs chiffrés AES : passage de varchar(255) à TEXT si la table existe déjà
-            jdbc.execute("ALTER TABLE payment_configs ALTER COLUMN iban TYPE TEXT");
-            jdbc.execute("ALTER TABLE payment_configs ALTER COLUMN bic TYPE TEXT");
-            jdbc.execute("ALTER TABLE payment_configs ALTER COLUMN stripe_secret_key TYPE TEXT");
-            jdbc.execute("ALTER TABLE payment_configs ALTER COLUMN stripe_publishable_key TYPE TEXT");
-            jdbc.execute("ALTER TABLE payment_configs ALTER COLUMN stripe_webhook_secret TYPE TEXT");
-            // ── Taux de TVA ──────────────────────────────────────────────────
-            seedVatRate(vatRateRepository, "Taux normal",          new BigDecimal("20.00"), Customer.FiscalZone.FRANCE,     true);
-            seedVatRate(vatRateRepository, "Taux intermédiaire",   new BigDecimal("10.00"), Customer.FiscalZone.FRANCE,     false);
-            seedVatRate(vatRateRepository, "Taux réduit",          new BigDecimal("5.50"),  Customer.FiscalZone.FRANCE,     false);
-            seedVatRate(vatRateRepository, "Taux super-réduit",    new BigDecimal("2.10"),  Customer.FiscalZone.FRANCE,     false);
-            seedVatRate(vatRateRepository, "Autoliquidation",      new BigDecimal("0.00"),  Customer.FiscalZone.EU,         true);
-            seedVatRate(vatRateRepository, "Exportation",          new BigDecimal("0.00"),  Customer.FiscalZone.OUTSIDE_EU, true);
+            // Les tables des modules metier peuvent etre absentes : ALTER TABLE IF EXISTS.
+            // -- paquet intervention (partira avec lui)
+            jdbc.execute("ALTER TABLE IF EXISTS interventions DROP CONSTRAINT IF EXISTS interventions_status_check");
+            jdbc.execute("ALTER TABLE IF EXISTS interventions DROP CONSTRAINT IF EXISTS interventions_assignment_mode_check");
+            jdbc.execute("ALTER TABLE IF EXISTS interventions DROP CONSTRAINT IF EXISTS interventions_billing_type_check");
+            jdbc.execute("ALTER TABLE IF EXISTS interventions DROP CONSTRAINT IF EXISTS interventions_type_check");
+            // -- paquet shop (partira avec lui)
+            jdbc.execute("ALTER TABLE IF EXISTS shop_orders DROP CONSTRAINT IF EXISTS shop_orders_status_check");
+            // -- socle
+            jdbc.execute("ALTER TABLE IF EXISTS page_blocks DROP CONSTRAINT IF EXISTS page_blocks_block_type_check");
+            // -- paquet social (partira avec lui)
+            jdbc.execute("ALTER TABLE IF EXISTS social_network_configs DROP CONSTRAINT IF EXISTS social_network_configs_network_type_check");
+            jdbc.execute("ALTER TABLE IF EXISTS social_post_targets DROP CONSTRAINT IF EXISTS social_post_targets_status_check");
+            // -- paquet payment (partira avec lui) : champs chiffrés AES, varchar(255) -> TEXT si la table existe déjà
+            jdbc.execute("ALTER TABLE IF EXISTS payment_configs ALTER COLUMN iban TYPE TEXT");
+            jdbc.execute("ALTER TABLE IF EXISTS payment_configs ALTER COLUMN bic TYPE TEXT");
+            jdbc.execute("ALTER TABLE IF EXISTS payment_configs ALTER COLUMN stripe_secret_key TYPE TEXT");
+            jdbc.execute("ALTER TABLE IF EXISTS payment_configs ALTER COLUMN stripe_publishable_key TYPE TEXT");
+            jdbc.execute("ALTER TABLE IF EXISTS payment_configs ALTER COLUMN stripe_webhook_secret TYPE TEXT");
+            // Les taux de TVA sont semes par VatRateInitializer.
             // ── Rôles ────────────────────────────────────────────────────────
             seedRole(roleRepository, "ROLE_ADMIN",        "Administrateur",  "ESN");
             seedRole(roleRepository, "ROLE_USER",         "Utilisateur",     "ESN");
@@ -540,18 +533,6 @@ public class DataInitializer {
                     "Import FEC (journaux de paie Payfit, Silae, ADP…) et export FEC pour contrôle DGFiP",
                     "Comptabilité", 80, "ESN", null);
         };
-    }
-
-    private void seedVatRate(VatRateRepository repo, String name, BigDecimal rate,
-                              Customer.FiscalZone zone, boolean isDefault) {
-        if (!repo.existsByName(name)) {
-            VatRate vr = new VatRate();
-            vr.setName(name);
-            vr.setRate(rate);
-            vr.setZone(zone);
-            vr.setDefault(isDefault);
-            repo.save(vr);
-        }
     }
 
     private void seedRole(RoleRepository repo, String name, String label, String type) {
