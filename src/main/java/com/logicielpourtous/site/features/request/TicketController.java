@@ -5,8 +5,6 @@ import com.logicielpourtous.site.features.customers.CustomerRepository;
 import com.logicielpourtous.site.features.customers.SiteRepository;
 import com.logicielpourtous.site.features.intervention.Intervention;
 import com.logicielpourtous.site.features.intervention.InterventionRepository;
-import com.logicielpourtous.site.features.mail.MailMessageRepository;
-import com.logicielpourtous.site.features.mail.MailService;
 import com.logicielpourtous.site.features.invoice.InvoiceRepository;
 import com.logicielpourtous.site.features.order.OrderRepository;
 import com.logicielpourtous.site.features.team.Team;

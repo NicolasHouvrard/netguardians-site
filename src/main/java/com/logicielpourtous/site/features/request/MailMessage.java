@@ -1,6 +1,6 @@
-package com.logicielpourtous.site.features.mail;
+package com.logicielpourtous.site.features.request;
 
-import com.logicielpourtous.site.features.request.Request;
+import com.logicielpourtous.site.features.mail.MailAccount;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;

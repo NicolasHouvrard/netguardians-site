@@ -1,15 +1,12 @@
-package com.logicielpourtous.site.features.mail;
+package com.logicielpourtous.site.features.request;
 
 import com.logicielpourtous.site.features.customers.Contact;
+import com.logicielpourtous.site.features.mail.GoogleMailService;
+import com.logicielpourtous.site.features.mail.MailAccount;
+import com.logicielpourtous.site.features.mail.MailAccountRepository;
+import com.logicielpourtous.site.features.mail.MicrosoftMailService;
 import com.logicielpourtous.site.features.customers.ContactRepository;
 import com.logicielpourtous.site.features.customers.Customer;
-import com.logicielpourtous.site.features.request.Comment;
-import com.logicielpourtous.site.features.request.CommentRepository;
-import com.logicielpourtous.site.features.request.Request;
-import com.logicielpourtous.site.features.request.RequestRepository;
-import com.logicielpourtous.site.features.request.RequestStatus;
-import com.logicielpourtous.site.features.request.TicketAttachment;
-import com.logicielpourtous.site.features.request.TicketAttachmentRepository;
 import com.logicielpourtous.site.features.ticketing.TicketRoutingService;
 import jakarta.mail.*;
 import jakarta.mail.internet.InternetAddress;

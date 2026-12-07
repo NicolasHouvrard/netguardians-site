@@ -1,4 +1,4 @@
-package com.logicielpourtous.site.features.mail;
+package com.logicielpourtous.site.features.request;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
