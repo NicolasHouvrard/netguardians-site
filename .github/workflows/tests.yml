@@ -43,10 +43,6 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
-          # Meme depot prive que pour la publication de l'image (SDK Ingram Micro sur GitHub Packages).
-          server-id: github-ingram
-          server-username: INGRAM_PACKAGES_USER
-          server-password: INGRAM_PACKAGES_TOKEN
 
       - name: Configuration de test depuis les exemples
         run: |
@@ -61,8 +57,6 @@ jobs:
 
       - name: Tests
         env:
-          INGRAM_PACKAGES_USER: ${{ github.repository_owner }}
-          INGRAM_PACKAGES_TOKEN: ${{ secrets.INGRAM_PACKAGES_TOKEN }}
           SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/site_test
           SPRING_DATASOURCE_USERNAME: site_test
           SPRING_DATASOURCE_PASSWORD: site_test
