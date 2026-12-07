@@ -200,9 +200,7 @@ public class TicketController {
         model.addAttribute("contacts",        cid != null ? contactRepository.search(cid, null, "") : List.of());
         model.addAttribute("internalUsers",   userRepository.findByRoleNameIn(List.of("ROLE_TECHNICIEN", "ROLE_ADMIN")));
         model.addAttribute("allTeams",        teamRepository.findAll());
-        model.addAttribute("teamsForType",    request.getType() != null
-                ? teamRepository.findByRequestTypesContaining(request.getType())
-                : teamRepository.findAll());
+        model.addAttribute("teamsForType",    teamRepository.findAll());
         model.addAttribute("requestTypes",    RequestType.values());
         model.addAttribute("ticketOrders",        orderRepository.findByTicketIdOrderByCreatedAtDesc(id));
         model.addAttribute("ticketInvoices",     invoiceRepository.findByTicketIdOrderByCreatedAtDesc(id));

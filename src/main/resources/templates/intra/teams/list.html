@@ -30,7 +30,6 @@
                         <tr>
                             <th class="ps-3">Équipe</th>
                             <th>Membres</th>
-                            <th>Types de demande pris en charge</th>
                             <th class="text-end pe-3">Actions</th>
                         </tr>
                     </thead>
@@ -45,13 +44,6 @@
                                 <div th:if="${!team.members.isEmpty()}" class="d-flex flex-wrap gap-1">
                                     <span th:each="u : ${team.members}" class="badge text-bg-light border small fw-normal"
                                           th:text="${u.fullName}"></span>
-                                </div>
-                            </td>
-                            <td>
-                                <div th:if="${team.requestTypes.isEmpty()}" class="small text-muted fst-italic">Tous types</div>
-                                <div th:if="${!team.requestTypes.isEmpty()}" class="d-flex flex-wrap gap-1">
-                                    <span th:each="rt : ${team.requestTypes}" class="badge text-bg-secondary small fw-normal"
-                                          th:text="${rt.label}"></span>
                                 </div>
                             </td>
                             <td class="text-end pe-3">

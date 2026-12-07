@@ -1,6 +1,5 @@
 package com.logicielpourtous.site.features.team;
 
-import com.logicielpourtous.site.features.request.RequestType;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
 import org.springframework.stereotype.Controller;
@@ -29,7 +28,7 @@ public class TeamController {
     @Transactional(readOnly = true)
     public String list(Model model) {
         List<Team> teams = teamRepository.findAll();
-        teams.forEach(t -> { t.getMembers().size(); t.getRequestTypes().size(); });
+        teams.forEach(t -> t.getMembers().size());
         model.addAttribute("teams", teams);
         return "intra/teams/list";
     }
@@ -38,7 +37,6 @@ public class TeamController {
     public String createForm(Model model) {
         model.addAttribute("team", new Team());
         model.addAttribute("internalUsers", userRepository.findInternalUsers());
-        model.addAttribute("requestTypes", RequestType.values());
         return "intra/teams/form";
     }
 
@@ -48,10 +46,8 @@ public class TeamController {
         Team team = teamRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Équipe introuvable : " + id));
         team.getMembers().size();
-        team.getRequestTypes().size();
         model.addAttribute("team", team);
         model.addAttribute("internalUsers", userRepository.findInternalUsers());
-        model.addAttribute("requestTypes", RequestType.values());
         return "intra/teams/form";
     }
 
@@ -59,9 +55,8 @@ public class TeamController {
     public String save(@RequestParam String name,
                        @RequestParam(required = false) String description,
                        @RequestParam(required = false) List<Long> memberIds,
-                       @RequestParam(required = false) List<String> requestTypeNames,
                        RedirectAttributes ra) {
-        return persist(new Team(), name, description, memberIds, requestTypeNames, ra);
+        return persist(new Team(), name, description, memberIds, ra);
     }
 
     @PostMapping("/{id}/update")
@@ -70,11 +65,10 @@ public class TeamController {
                          @RequestParam String name,
                          @RequestParam(required = false) String description,
                          @RequestParam(required = false) List<Long> memberIds,
-                         @RequestParam(required = false) List<String> requestTypeNames,
                          RedirectAttributes ra) {
         Team team = teamRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Équipe introuvable : " + id));
-        return persist(team, name, description, memberIds, requestTypeNames, ra);
+        return persist(team, name, description, memberIds, ra);
     }
 
     @PostMapping("/{id}/delete")
@@ -85,7 +79,7 @@ public class TeamController {
     }
 
     private String persist(Team team, String name, String description,
-                           List<Long> memberIds, List<String> requestTypeNames,
+                           List<Long> memberIds,
                            RedirectAttributes ra) {
         team.setName(name);
         team.setDescription(description != null && !description.isBlank() ? description : null);
@@ -95,14 +89,6 @@ public class TeamController {
             memberIds.forEach(uid -> userRepository.findById(uid).ifPresent(members::add));
         }
         team.setMembers(members);
-
-        Set<RequestType> types = new HashSet<>();
-        if (requestTypeNames != null) {
-            for (String t : requestTypeNames) {
-                try { types.add(RequestType.valueOf(t)); } catch (IllegalArgumentException ignored) {}
-            }
-        }
-        team.setRequestTypes(types);
 
         teamRepository.save(team);
         ra.addFlashAttribute("successMessage", "Équipe enregistrée.");
