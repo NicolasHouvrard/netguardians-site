@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -40,6 +41,7 @@ import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.role.RoleRepository;
+import com.logicielpourtous.site.support.TenantsDeTest;
 
 /**
  * Comptes administrateurs poses par la synchronisation, sur la vraie base et la vraie chaine de securite. Tout est
@@ -61,6 +63,12 @@ class ComptesAdministrateursImplTest {
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JdbcTemplate jdbc;
     @PersistenceContext private EntityManager entityManager;
+
+    /** Le code teste rattache les comptes qu'il cree au tenant du serveur : il en faut un, meme sur une base vide. */
+    @BeforeEach
+    void tenantDuServeur() {
+        TenantsDeTest.premier(tenantRepository);
+    }
 
     private static String email() {
         return "federe-" + UUID.randomUUID() + "@exemple.org";

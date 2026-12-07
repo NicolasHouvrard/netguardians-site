@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.logicielpourtous.site.features.commun.ComptesIdentites;
 import com.logicielpourtous.site.features.commun.TenantRepository;
+import com.logicielpourtous.site.support.TenantsDeTest;
 
 /** Compte local du Maitre assure pour une identite : sans droit, connexion unique seulement. Transaction annulee. */
 @SpringBootTest
@@ -27,6 +29,13 @@ class ComptesIdentitesImplTest {
     @Autowired private AppartenanceRepository appartenances;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private TenantRepository tenantRepository;
+
+    /** Le code teste rattache les comptes qu'il cree au tenant du serveur : il en faut un, meme sur une base vide. */
+    @BeforeEach
+    void tenantDuServeur() {
+        TenantsDeTest.premier(tenantRepository);
+    }
 
     private static String email() {
         return "identite-" + UUID.randomUUID() + "@exemple.org";

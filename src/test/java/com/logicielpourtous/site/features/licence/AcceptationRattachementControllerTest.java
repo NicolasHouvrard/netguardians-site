@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.UUID;
 
 import org.hamcrest.Matchers;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -30,6 +31,8 @@ import com.logicielpourtous.site.config.CompteUniqueLogoutHandler;
 import com.logicielpourtous.site.features.auth.CustomUserDetailsService;
 import com.logicielpourtous.site.features.commun.ComptesIdentites;
 import com.logicielpourtous.site.features.commun.ServerRole;
+import com.logicielpourtous.site.features.commun.TenantRepository;
+import com.logicielpourtous.site.support.TenantsDeTest;
 
 /**
  * Page d'acceptation d'un rattachement ({@code /compte/acceptation/{jeton}}) : vraie chaine web, vraie base,
@@ -47,6 +50,13 @@ class AcceptationRattachementControllerTest {
     @Autowired private RattachementCompteRepository rattachementCompteRepository;
     @Autowired private ComptesIdentites comptesIdentites;
     @Autowired private CustomUserDetailsService userDetailsService;
+    @Autowired private TenantRepository tenantRepository;
+
+    /** Le code teste rattache les comptes qu'il cree au tenant du serveur : il en faut un, meme sur une base vide. */
+    @BeforeEach
+    void tenantDuServeur() {
+        TenantsDeTest.premier(tenantRepository);
+    }
 
     /** Rattachement en attente et son jeton en clair, avec le compte (sans droit) de la personne concernee. */
     private record Cas(RattachementCompte rattachement, String jeton, UserDetails personne) {

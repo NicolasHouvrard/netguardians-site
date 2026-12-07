@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,6 +24,7 @@ import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.role.RoleRepository;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
+import com.logicielpourtous.site.support.TenantsDeTest;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -45,6 +47,12 @@ class MotDePasseComptesSsoWebTest {
     @Autowired private ContactRepository contactRepository;
     @PersistenceContext private EntityManager entityManager;
 
+    /** Le code teste rattache les comptes qu'il cree au tenant du serveur : il en faut un, meme sur une base vide. */
+    @BeforeEach
+    void tenantDuServeur() {
+        TenantsDeTest.premier(tenantRepository);
+    }
+
     /** Compte, sa fiche client et son contact, tels que l'intranet les manipule. */
     private record Cible(Long customerId, Long contactId, Long userId, String email, String empreinte) {}
 
@@ -65,7 +73,7 @@ class MotDePasseComptesSsoWebTest {
             u.setPassword("$2a$10$ancienneEmpreinteFictiveAncienneEmpreinteFictiveAnc");
             u.setFullName("Membre");
             u.setActive(true);
-            u.setTenant(tenantRepository.findFirstByOrderByIdAsc().orElseThrow());
+            u.setTenant(TenantsDeTest.premier(tenantRepository));
             u.getRoles().add(roleRepository.findByName("ROLE_USER").orElseThrow());
         }
         u.setCustomerId(client.getId());

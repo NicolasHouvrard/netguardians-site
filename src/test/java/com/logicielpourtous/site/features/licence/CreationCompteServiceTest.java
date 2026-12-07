@@ -45,6 +45,7 @@ import com.logicielpourtous.site.features.commun.IdentiteDejaDansAnnuaireExcepti
 import com.logicielpourtous.site.features.commun.ResultatCreation;
 import com.logicielpourtous.site.features.commun.ResultatCreation.Statut;
 import com.logicielpourtous.site.features.commun.ServerRole;
+import com.logicielpourtous.site.support.TenantsDeTest;
 
 /**
  * Creation d'identites et de rattachements par le Maitre, sur la vraie base (transactions reellement validees, puis
@@ -68,6 +69,8 @@ class CreationCompteServiceTest {
     private final List<Long> comptesCrees = new ArrayList<>();
     private final List<Long> serveursCrees = new ArrayList<>();
     private final List<Long> administrateursCrees = new ArrayList<>();
+    /** Tenants crees par le test (base sans tenant), supprimes apres les comptes. */
+    private final List<Long> tenantsCrees = new ArrayList<>();
 
     private AnnuaireEnMemoire annuaire;
     private NotificationsEnMemoire notifications;
@@ -83,6 +86,8 @@ class CreationCompteServiceTest {
         annuaire.maintenant = horloge::instant;
         service = nouveauService(CreationCompteService.Limites.PAR_DEFAUT);
         serveur = creerServeur();
+        // Les comptes locaux crees par le Maitre sont rattaches au tenant du serveur : il en faut un.
+        TenantsDeTest.premier(jdbc, tenantsCrees);
     }
 
     private CreationCompteService nouveauService(CreationCompteService.Limites limites) {
@@ -118,6 +123,7 @@ class CreationCompteServiceTest {
         for (Long compte : comptesCrees) {
             comptesLicence.deleteById(compte);
         }
+        TenantsDeTest.supprimer(jdbc, tenantsCrees);
     }
 
     // ----------------------------------------------------------------------------------------------------------------
@@ -856,7 +862,7 @@ class CreationCompteServiceTest {
     }
 
     private void compteLocal(String email, String role, boolean ssoSeulement) {
-        Long tenantId = jdbc.queryForObject("SELECT min(id) FROM tenants", Long.class);
+        long tenantId = TenantsDeTest.premier(jdbc, tenantsCrees);
         Long id = jdbc.queryForObject("INSERT INTO users (email, password, full_name, tenant_id, active, "
                 + "must_change_password, email_verified_at, created_at, sso_seulement) VALUES (?, ?, 'P', ?, true, false, "
                 + "now(), now(), ?) RETURNING id", Long.class, email, passwordEncoder.encode("mot-de-passe-local"),

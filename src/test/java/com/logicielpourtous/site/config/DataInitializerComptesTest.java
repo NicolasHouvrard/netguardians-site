@@ -15,6 +15,7 @@ import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.role.RoleRepository;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
+import com.logicielpourtous.site.support.TenantsDeTest;
 
 import jakarta.persistence.EntityManager;
 
@@ -34,7 +35,7 @@ class DataInitializerComptesTest {
         u.setEmail("init-" + UUID.randomUUID() + "@exemple.org");
         u.setPassword("x");
         u.setSsoSeulement(ssoSeulement);
-        u.setTenant(tenants.findFirstByOrderByIdAsc().orElseThrow());
+        u.setTenant(TenantsDeTest.premier(tenants));
         // Role de type ESN : celui que l'initialisation reactivait d'office.
         u.getRoles().add(roles.findByName("ROLE_USER").orElseThrow());
         return u;

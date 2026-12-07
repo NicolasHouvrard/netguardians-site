@@ -10,6 +10,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.logicielpourtous.site.support.TenantsDeTest;
+
 /** Clients particuliers : societe sans SIREN ni TVA, jamais avec l'e-mail d'un utilisateur existant. */
 @SpringBootTest
 @Transactional
@@ -19,7 +21,8 @@ class RegistreSocietesParticulierTest {
     @Autowired private JdbcTemplate jdbc;
 
     private void creerUtilisateur(String email) {
-        Long tenant = jdbc.queryForObject("SELECT id FROM tenants ORDER BY id LIMIT 1", Long.class);
+        // Tenant cree au besoin dans la transaction du test, annule avec elle.
+        long tenant = TenantsDeTest.premier(jdbc, new java.util.ArrayList<>());
         jdbc.update("INSERT INTO users (email, password, tenant_id) VALUES (?, 'x', ?)", email, tenant);
     }
 

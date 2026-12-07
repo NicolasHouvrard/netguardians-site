@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -42,6 +43,7 @@ import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.role.RoleRepository;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
+import com.logicielpourtous.site.support.TenantsDeTest;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -68,6 +70,12 @@ class ComptesSsoSeulementWebTest {
     @Autowired private AdministrateurFedereLocalRepository locaux;
     @PersistenceContext private EntityManager entityManager;
     @MockitoBean private MailTemplateService templateService;
+
+    /** Le code teste rattache les comptes qu'il cree au tenant du serveur : il en faut un, meme sur une base vide. */
+    @BeforeEach
+    void tenantDuServeur() {
+        TenantsDeTest.premier(tenantRepository);
+    }
 
     private static String adresse() {
         return "sso-" + UUID.randomUUID() + "@exemple.org";

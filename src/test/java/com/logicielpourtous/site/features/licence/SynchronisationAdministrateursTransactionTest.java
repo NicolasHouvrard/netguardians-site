@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -20,6 +21,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.logicielpourtous.site.features.commun.ComptesAdministrateurs;
+import com.logicielpourtous.site.support.TenantsDeTest;
 
 /**
  * Le compte et sa ligne locale sont ecrits dans une seule transaction, sur la vraie base (sans transaction de test :
@@ -35,6 +37,15 @@ class SynchronisationAdministrateursTransactionTest {
     @Autowired private JdbcTemplate jdbc;
 
     private final List<String> adresses = new ArrayList<>();
+    /** Tenants crees par le test (base sans tenant), supprimes apres les comptes. */
+    private final List<Long> tenantsCrees = new ArrayList<>();
+    private long tenantId;
+
+    /** Les comptes crees par la synchronisation sont rattaches au tenant du serveur : il en faut un. */
+    @BeforeEach
+    void tenantDuServeur() {
+        tenantId = TenantsDeTest.premier(jdbc, tenantsCrees);
+    }
 
     private String adresse() {
         String a = "synchro-tx-" + UUID.randomUUID() + "@exemple.org";
@@ -50,6 +61,7 @@ class SynchronisationAdministrateursTransactionTest {
             jdbc.update("DELETE FROM appartenances WHERE user_id IN (SELECT id FROM users WHERE lower(email) = ?)", a);
             jdbc.update("DELETE FROM users WHERE lower(email) = ?", a);
         }
+        TenantsDeTest.supprimer(jdbc, tenantsCrees);
     }
 
     private SynchronisationAdministrateurs synchro(List<String> liste, AdministrateurFedereLocalRepository repo) {
@@ -67,7 +79,6 @@ class SynchronisationAdministrateursTransactionTest {
     }
 
     private Long compteActifVerifie(String email, String motDePasse) {
-        Long tenantId = jdbc.queryForObject("SELECT min(id) FROM tenants", Long.class);
         Long id = jdbc.queryForObject("INSERT INTO users (email, password, full_name, tenant_id, active, "
                 + "must_change_password, email_verified_at, created_at) VALUES (?, ?, 'P', ?, true, false, now(), now()) "
                 + "RETURNING id", Long.class, email, passwordEncoder.encode(motDePasse), tenantId);

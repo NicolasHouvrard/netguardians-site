@@ -40,6 +40,7 @@ import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.role.RoleRepository;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
+import com.logicielpourtous.site.support.TenantsDeTest;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -68,6 +69,12 @@ class AdministrateursFederesJetonsTest {
     @Autowired private ComptesAdministrateurs comptes;
     @Autowired private AuthApiController authApiController;
     @PersistenceContext private EntityManager entityManager;
+
+    /** Le code teste rattache les comptes qu'il cree au tenant du serveur : il en faut un, meme sur une base vide. */
+    @BeforeEach
+    void tenantDuServeur() {
+        TenantsDeTest.premier(tenantRepository);
+    }
 
     private final GoogleAuthService googleAuthService = mock(GoogleAuthService.class);
     private Object secretOrigine;

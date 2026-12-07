@@ -30,6 +30,7 @@ import com.logicielpourtous.site.features.commun.ResultatCreation.Statut;
 import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.role.RoleRepository;
+import com.logicielpourtous.site.support.TenantsDeTest;
 
 /** Creation d'un compte demandee au Maitre depuis un serveur enrole. Transaction annulee. */
 @SpringBootTest
@@ -44,6 +45,12 @@ class CreationCompteDistanteTest {
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TransactionOperations transactions;
+
+    /** Le code teste rattache les comptes qu'il cree au tenant du serveur : il en faut un, meme sur une base vide. */
+    @BeforeEach
+    void tenantDuServeur() {
+        TenantsDeTest.premier(tenants);
+    }
 
     private MaitreFactice maitre;
     private CreationCompteDistante service;

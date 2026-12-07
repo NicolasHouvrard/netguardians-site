@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -27,6 +28,7 @@ import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.role.RoleRepository;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
+import com.logicielpourtous.site.support.TenantsDeTest;
 
 /**
  * Compte sans droit du Maitre (connexion unique seulement, aucun role effectif) : confine a la page d'acceptation,
@@ -44,6 +46,12 @@ class ComptesSansDroitFiltreTest {
     @Autowired private TenantRepository tenantRepository;
     @Autowired private RoleRepository roleRepository;
     @Autowired private PasswordEncoder passwordEncoder;
+
+    /** Le code teste rattache les comptes qu'il cree au tenant du serveur : il en faut un, meme sur une base vide. */
+    @BeforeEach
+    void tenantDuServeur() {
+        TenantsDeTest.premier(tenantRepository);
+    }
 
     @Test
     void un_compte_sans_droit_ne_peut_atteindre_ni_p_ni_api_plugins_ni_api_navigation_ni_accueil() throws Exception {
@@ -135,7 +143,7 @@ class ComptesSansDroitFiltreTest {
         u.setFullName("P");
         u.setActive(true);
         u.setSsoSeulement(ssoSeulement);
-        u.setTenant(tenantRepository.findFirstByOrderByIdAsc().orElseThrow());
+        u.setTenant(TenantsDeTest.premier(tenantRepository));
         if (avecRole) {
             u.getRoles().add(roleRepository.findByName("ROLE_USER").orElseThrow());
         }

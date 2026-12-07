@@ -34,6 +34,7 @@ import com.logicielpourtous.site.features.identite.SocieteIdentite;
 import com.logicielpourtous.site.features.identite.NumerosSociete;
 import com.logicielpourtous.site.sdk.GestionPartenairesContrat.CreationPartenaire;
 import com.logicielpourtous.site.sdk.GestionPartenairesContrat.ResultatPartenaire;
+import com.logicielpourtous.site.support.TenantsDeTest;
 
 /** Creation complete d'un partenaire. Sans transaction de test : les ecritures sont reelles, nettoyees ensuite. */
 @SpringBootTest
@@ -54,6 +55,8 @@ class CreationPartenaireServiceTest {
 
     private final List<String> sirens = new ArrayList<>();
     private final List<String> emails = new ArrayList<>();
+    /** Tenants crees par le test (base sans tenant), supprimes apres les comptes. */
+    private final List<Long> tenantsCrees = new ArrayList<>();
 
     @AfterEach
     void nettoyer() {
@@ -65,6 +68,7 @@ class CreationPartenaireServiceTest {
             jdbc.update("DELETE FROM users_roles WHERE user_id IN (SELECT id FROM users WHERE email = ?)", email);
             jdbc.update("DELETE FROM users WHERE email = ?", email);
         }
+        TenantsDeTest.supprimer(jdbc, tenantsCrees);
         for (String siren : sirens) {
             for (Long id : jdbc.queryForList("SELECT id FROM societes_identites WHERE siren = ?", Long.class, siren)) {
                 Long tenant = jdbc.queryForObject("SELECT proprietaire_tenant_id FROM societes_identites WHERE id = ?",
@@ -321,7 +325,7 @@ class CreationPartenaireServiceTest {
     }
 
     private User compteExistant(String email, boolean actif) {
-        Tenant origine = tenantsRepo.findAll().get(0);
+        Tenant origine = tenantsRepo.findById(TenantsDeTest.premier(jdbc, tenantsCrees)).orElseThrow();
         User u = new User();
         u.setEmail(email);
         u.setFullName("Compte Existant");
