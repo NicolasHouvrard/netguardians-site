@@ -7,13 +7,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +25,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
+import com.logicielpourtous.site.support.BaseDeDonneesDeTest;
 
 /**
  * Test de fuite exigé par le spec (4.4 et 8) : après N mises à jour successives d'un plugin servi par le cœur, aucun
@@ -67,14 +66,11 @@ class FuiteMemoireIT {
 	@BeforeEach
 	void preparer() throws Exception {
 		dossier = Files.createTempDirectory("fuite-memoire-it");
-		Properties p = new Properties();
-		try (InputStream in = Files.newInputStream(Path.of("src/main/resources/application-local.properties"))) {
-			p.load(in);
-		}
+		BaseDeDonneesDeTest base = BaseDeDonneesDeTest.courante();
 		ds = new HikariDataSource();
-		ds.setJdbcUrl(p.getProperty("spring.datasource.url"));
-		ds.setUsername(p.getProperty("spring.datasource.username"));
-		ds.setPassword(p.getProperty("spring.datasource.password"));
+		ds.setJdbcUrl(base.url());
+		ds.setUsername(base.utilisateur());
+		ds.setPassword(base.motDePasse());
 		ds.setMaximumPoolSize(4);
 		jdbc = new JdbcTemplate(ds);
 		jdbc.execute("DROP SCHEMA IF EXISTS plugin_testnotes CASCADE");

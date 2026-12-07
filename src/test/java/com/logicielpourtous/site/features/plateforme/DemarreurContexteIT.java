@@ -4,14 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.logicielpourtous.site.sdk.ManifestePlugin;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,6 +19,7 @@ import org.springframework.data.repository.CrudRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.EntityManagerFactoryInfo;
+import com.logicielpourtous.site.support.BaseDeDonneesDeTest;
 
 /** Test avec la base PostgreSQL locale (schéma jetable {@code plugin_testnotes}). */
 class DemarreurContexteIT {
@@ -40,12 +39,8 @@ class DemarreurContexteIT {
 	@BeforeEach
 	void preparer() throws Exception {
 		dossier = Files.createTempDirectory("demarreur-it");
-		Properties p = new Properties();
-		try (InputStream in = Files.newInputStream(Path.of("src/main/resources/application-local.properties"))) {
-			p.load(in);
-		}
-		ds = new DriverManagerDataSource(p.getProperty("spring.datasource.url"),
-				p.getProperty("spring.datasource.username"), p.getProperty("spring.datasource.password"));
+		BaseDeDonneesDeTest base = BaseDeDonneesDeTest.courante();
+		ds = base.source();
 		nettoyer();
 		coeur = new GenericApplicationContext();
 		coeur.getBeanFactory().registerSingleton("dataSource", ds);

@@ -9,7 +9,6 @@ import ch.qos.logback.core.read.ListAppender;
 import com.logicielpourtous.site.features.plateforme.ResultatInstallation.Statut;
 import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
@@ -26,7 +25,6 @@ import java.security.KeyPair;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 import java.util.Random;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -39,6 +37,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockServletContext;
 import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
+import com.logicielpourtous.site.support.BaseDeDonneesDeTest;
 
 /**
  * Vérification de la signature dans {@link PluginManager#installer} : clés de test générées en mémoire et injectées,
@@ -68,14 +67,11 @@ class PluginManagerSignatureIT {
 	void preparer() throws Exception {
 		dossier = Files.createTempDirectory("plugin-signature-it");
 		repertoirePlugins = dossier.resolve("plugins");
-		Properties p = new Properties();
-		try (InputStream in = Files.newInputStream(Path.of("src/main/resources/application-local.properties"))) {
-			p.load(in);
-		}
+		BaseDeDonneesDeTest base = BaseDeDonneesDeTest.courante();
 		ds = new HikariDataSource();
-		ds.setJdbcUrl(p.getProperty("spring.datasource.url"));
-		ds.setUsername(p.getProperty("spring.datasource.username"));
-		ds.setPassword(p.getProperty("spring.datasource.password"));
+		ds.setJdbcUrl(base.url());
+		ds.setUsername(base.utilisateur());
+		ds.setPassword(base.motDePasse());
 		ds.setMaximumPoolSize(4);
 		jdbc = new JdbcTemplate(ds);
 		jdbc.execute("DROP SCHEMA IF EXISTS plugin_testnotes CASCADE");

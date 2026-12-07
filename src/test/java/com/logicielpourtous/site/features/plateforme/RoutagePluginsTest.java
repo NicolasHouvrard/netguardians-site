@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.logicielpourtous.site.features.commun.TenantContext;
 import com.logicielpourtous.site.sdk.ManifestePlugin;
 import jakarta.servlet.ServletException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -18,7 +17,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -35,6 +33,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
+import com.logicielpourtous.site.support.BaseDeDonneesDeTest;
 
 /**
  * Routage des plugins : contexte web minimal (cœur) + plugin de test « testnotes » démarré sur la base PostgreSQL
@@ -72,12 +71,8 @@ class RoutagePluginsTest {
 	@BeforeEach
 	void preparer() throws Exception {
 		dossier = Files.createTempDirectory("routage-test");
-		Properties p = new Properties();
-		try (InputStream in = Files.newInputStream(Path.of("src/main/resources/application-local.properties"))) {
-			p.load(in);
-		}
-		ds = new DriverManagerDataSource(p.getProperty("spring.datasource.url"),
-				p.getProperty("spring.datasource.username"), p.getProperty("spring.datasource.password"));
+		BaseDeDonneesDeTest base = BaseDeDonneesDeTest.courante();
+		ds = base.source();
 		nettoyer();
 		coeur = new AnnotationConfigWebApplicationContext();
 		coeur.setServletContext(new MockServletContext());

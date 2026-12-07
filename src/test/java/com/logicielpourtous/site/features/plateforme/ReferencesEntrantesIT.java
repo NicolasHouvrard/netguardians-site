@@ -2,15 +2,12 @@ package com.logicielpourtous.site.features.plateforme;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Properties;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import com.logicielpourtous.site.support.BaseDeDonneesDeTest;
 
 /** Lecture du catalogue PostgreSQL local : deux schémas jetables reliés par une clé étrangère inter-schémas. */
 class ReferencesEntrantesIT {
@@ -21,12 +18,8 @@ class ReferencesEntrantesIT {
 
 	@BeforeEach
 	void preparer() throws Exception {
-		Properties p = new Properties();
-		try (InputStream in = Files.newInputStream(Path.of("src/main/resources/application-local.properties"))) {
-			p.load(in);
-		}
-		DriverManagerDataSource ds = new DriverManagerDataSource(p.getProperty("spring.datasource.url"),
-				p.getProperty("spring.datasource.username"), p.getProperty("spring.datasource.password"));
+		BaseDeDonneesDeTest base = BaseDeDonneesDeTest.courante();
+		DriverManagerDataSource ds = base.source();
 		jdbc = new JdbcTemplate(ds);
 		references = new ReferencesEntrantes(ds);
 		nettoyer();
