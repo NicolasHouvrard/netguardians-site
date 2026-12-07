@@ -275,6 +275,15 @@
 					</excludes>
 				</configuration>
 			</plugin>
+			<!-- Sortie de chaque classe de test (journaux, SQL) dans son rapport target/surefire-reports/<classe>-output.txt
+			     plutôt que dans la console : le journal de build ne garde que le résumé et les échecs. -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<redirectTestOutputToFile>true</redirectTestOutputToFile>
+				</configuration>
+			</plugin>
 			<!-- SDK partagé avec les plugins (aussi compilé seul dans plugins-sdk/) -->
 			<plugin>
 				<groupId>org.codehaus.mojo</groupId>
