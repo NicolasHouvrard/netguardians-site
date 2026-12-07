@@ -21,8 +21,10 @@ ont une relation vers un candidat (`Customer`, `MailMessage`).
 1. Fiche société du socle : `customers.Customer`, purgée de ses champs prospect, fournisseur, ESN, NinjaOne ; des fonctions
    s'y ajouteront ensuite.
 2. `team` reste au socle : équipes des partenaires, générique (sans types de demandes).
-3. L'intranet Angular (`frontend/intra`, `api/angular`, `/app`) est supprimé. (`api/mobile` : non tranché ; par défaut il
-   part avec Angular, à confirmer.)
+3. L'intranet Angular (`frontend/intra`, `api/angular`, `/app`) est supprimé, ainsi que les contrôleurs de `api/mobile`
+   liés aux modules retirés. L'application mobile sera refaite à neuf (Angular/Ionic, Flutter, React Native… à choisir plus
+   tard). On garde la connexion par identifiant et jeton (`/api/auth/login`, JWT) ; les points d'accès métier reviendront
+   avec les plugins.
 4. `sync` quitte le cœur ; le registre des serveurs et la clé d'API restent dans `licence`. La synchronisation de tickets
    reviendra comme plugin.
 5. Les tableaux de bord de l'intranet et de l'espace client sont remplacés par la page d'accueil à tuiles (`/accueil`).
