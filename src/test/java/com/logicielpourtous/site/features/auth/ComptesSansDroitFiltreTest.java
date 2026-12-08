@@ -104,7 +104,7 @@ class ComptesSansDroitFiltreTest {
     void le_filtre_ne_touche_pas_un_compte_avec_un_role() throws Exception {
         // Connexion unique seulement, avec un role : rien ne change.
         CustomUserDetails avecRole = compte(true, true);
-        assertNonConfine(page("/intra/inexistant-" + UUID.randomUUID()).with(user(avecRole)));
+        assertNonConfine(page("/intra/customers/inexistant-" + UUID.randomUUID()).with(user(avecRole)));
         assertNonConfine(get("/api/navigation/inexistant").with(user(avecRole)));
         // Compte ordinaire (mot de passe local) sans role : pas concerne non plus.
         CustomUserDetails ordinaireSansRole = compte(false, false);

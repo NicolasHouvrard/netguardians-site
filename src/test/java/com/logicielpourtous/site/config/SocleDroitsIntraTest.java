@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.config;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -66,11 +68,42 @@ class SocleDroitsIntraTest {
     }
 
     @Test
+    void utilisateur_refuse_sur_les_pages() throws Exception {
+        mockMvc.perform(get("/intra/pages").with(user(compte("USER"))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void marketing_accede_aux_pages() throws Exception {
         mockMvc.perform(get("/intra/pages").with(user(compte("MARKETING"))))
                 .andExpect(status().isOk());
         mockMvc.perform(get("/intra/pages").with(user(compte("COMPTABLE"))))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void marketing_accede_au_menu_et_a_la_mediatheque() throws Exception {
+        CustomUserDetails marketing = compte("MARKETING");
+        mockMvc.perform(get("/intra/menu").with(user(marketing)))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/intra/images").with(user(marketing)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void marketing_refuse_sur_les_fiches_clients() throws Exception {
+        mockMvc.perform(get("/intra/customers").with(user(compte("MARKETING"))))
+                .andExpect(status().isForbidden());
+    }
+
+    /** Boîte mail personnelle : tout rôle ESN. Seule compte la décision d'accès (pas le raccordement à Google). */
+    @Test
+    void technicien_accede_a_sa_boite_mail_personnelle() throws Exception {
+        MockHttpServletResponse reponse = mockMvc.perform(get("/intra/mail/personal/auth/google")
+                        .with(user(compte("TECHNICIEN"))))
+                .andReturn().getResponse();
+        assertThat(reponse.getStatus()).as("statut").isNotEqualTo(403);
+        assertThat(String.valueOf(reponse.getRedirectedUrl())).as("redirection").doesNotContain("/access-denied", "/login");
     }
 
     @Test
@@ -84,7 +117,10 @@ class SocleDroitsIntraTest {
 
     @Test
     void tout_role_esn_est_redirige_vers_l_accueil() throws Exception {
-        mockMvc.perform(get("/intra").with(user(compte("TECHNICIEN"))))
+        CustomUserDetails technicien = compte("TECHNICIEN");
+        mockMvc.perform(get("/intra").with(user(technicien)))
+                .andExpect(redirectedUrl("/accueil"));
+        mockMvc.perform(get("/intra/").with(user(technicien)))
                 .andExpect(redirectedUrl("/accueil"));
     }
 }
