@@ -84,7 +84,7 @@ class AccueilControllerTest {
 		when(navigation.tuilesAutorisees(null)).thenReturn(List.of(tuile("Clients", "people", "orange")));
 		String html = page("/accueil", false);
 		assertThat(html).contains("id=\"grille-apps\"").contains("href=\"/p/clients/clients\"")
-				.contains("hx-boost=\"true\"").contains("autofocus").contains("hx-get=\"/accueil\"")
+				.doesNotContain("hx-boost").contains("href=\"/mon-compte\"").contains("action=\"/logout\"").contains("autofocus").contains("hx-get=\"/accueil\"")
 				.contains("hx-push-url=\"false\"");
 	}
 
