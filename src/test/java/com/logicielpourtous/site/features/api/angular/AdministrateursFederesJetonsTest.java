@@ -79,6 +79,7 @@ class AdministrateursFederesJetonsTest {
     private final GoogleAuthService googleAuthService = mock(GoogleAuthService.class);
     private Object secretOrigine;
     private Object googleOrigine;
+    private Object googleJetonActifOrigine;
 
     @BeforeEach
     void preparer() {
@@ -87,6 +88,8 @@ class AdministrateursFederesJetonsTest {
         Object controleur = AopTestUtils.getUltimateTargetObject(authApiController);
         googleOrigine = ReflectionTestUtils.getField(controleur, "googleAuthService");
         ReflectionTestUtils.setField(controleur, "googleAuthService", googleAuthService);
+        googleJetonActifOrigine = ReflectionTestUtils.getField(controleur, "googleJetonActif");
+        ReflectionTestUtils.setField(controleur, "googleJetonActif", true);
     }
 
     @AfterEach
@@ -94,6 +97,7 @@ class AdministrateursFederesJetonsTest {
         ReflectionTestUtils.setField(jwtTokenProvider, "secret", secretOrigine);
         Object controleur = AopTestUtils.getUltimateTargetObject(authApiController);
         ReflectionTestUtils.setField(controleur, "googleAuthService", googleOrigine);
+        ReflectionTestUtils.setField(controleur, "googleJetonActif", googleJetonActifOrigine);
     }
 
     // ── Jetons emis avant la promotion ────────────────────────────────────────

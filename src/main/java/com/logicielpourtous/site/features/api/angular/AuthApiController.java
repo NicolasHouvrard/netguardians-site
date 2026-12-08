@@ -7,6 +7,7 @@ import com.logicielpourtous.site.features.auth.CustomUserDetails;
 import com.logicielpourtous.site.features.auth.CustomUserDetailsService;
 import com.logicielpourtous.site.features.user.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -40,6 +41,10 @@ public class AuthApiController {
 
     @Autowired(required = false)
     private ClientRegistrationRepository clientRegistrationRepository;
+
+    /** Connexion par jeton Google ({@code POST /api/auth/google}) : fermee par defaut. */
+    @Value("${app.auth.google-jeton.actif:false}")
+    private boolean googleJetonActif;
 
     public AuthApiController(AuthenticationManager authenticationManager,
                              JwtTokenProvider jwtTokenProvider,
@@ -88,6 +93,9 @@ public class AuthApiController {
 
     @PostMapping("/google")
     public ResponseEntity<?> loginWithGoogle(@RequestBody GoogleLoginRequest req) {
+        if (!googleJetonActif) {
+            return ResponseEntity.notFound().build();
+        }
         GoogleAuthService.GoogleUserInfo info = googleAuthService.verify(req.credential());
         if (info == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
