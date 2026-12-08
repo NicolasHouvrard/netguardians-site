@@ -485,7 +485,7 @@ class PluginSocleIT {
 				.isEqualTo(404);
 		assertThat(mvc.perform(post("/p/demo/action").with(user(gest)).with(csrf())).andReturn().getResponse()
 				.getStatus()).isEqualTo(404);
-		assertThat(page("/accueil", gest)).doesNotContain("Demo V1").contains("Mon espace");
+		assertThat(page("/accueil", gest)).doesNotContain("Demo V1").contains("Mon profil");
 		assertThat(page("/accueil", adminAvecDroit)).doesNotContain("Demo admin");
 		assertThat(page("/admin/socle", adminAvecDroit)).doesNotContain("Historique demo")
 				.doesNotContain("/p/demo/onglet");
