@@ -89,9 +89,9 @@
             <i class="fas fa-building text-muted" style="font-size:.75rem; color:rgba(255,255,255,.4)!important"></i>
             <span style="font-size:.78rem; color:rgba(255,255,255,.55); white-space:nowrap">
                 <span th:text="${currentTenant.name}" class="fw-semibold" style="color:rgba(255,255,255,.85)"></span>
-                <span th:if="${tenantCustomer != null}"
+                <span th:if="${tenantCustomer != null}" sec:authorize="hasAnyRole('ADMIN','USER')"
                       class="ms-1" style="color:rgba(255,255,255,.4)">·</span>
-                <a th:if="${tenantCustomer != null}"
+                <a th:if="${tenantCustomer != null}" sec:authorize="hasAnyRole('ADMIN','USER')"
                    th:href="@{/intra/customers/{id}(id=${tenantCustomer.id})}"
                    th:text="${tenantCustomer.companyName}"
                    class="ms-1 text-decoration-none"
@@ -118,8 +118,8 @@
             </li>
         </ul>
 
-        <!-- Paramètres -->
-        <ul class="navbar-nav">
+        <!-- Paramètres (écrans réservés aux administrateurs) -->
+        <ul class="navbar-nav" sec:authorize="hasRole('ADMIN')">
             <li class="nav-item dropdown">
                 <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown">
                     <i class="fas fa-gear"></i>
@@ -170,7 +170,7 @@
 }
 </style>
 
-<div id="intra-chat-tray-container"
+<div id="intra-chat-tray-container" sec:authorize="hasRole('ADMIN')"
      style="position:fixed;bottom:20px;right:20px;z-index:1400;display:flex;flex-direction:column;align-items:flex-end">
     <div id="intra-chat-tray-panel" style="display:none"></div>
     <button id="intra-chat-tray-toggle" class="btn btn-primary rounded-circle position-relative"

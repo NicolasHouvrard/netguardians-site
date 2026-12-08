@@ -377,7 +377,13 @@ public class SecurityConfig {
                 .requestMatchers("/booking/**").permitAll()
                 .requestMatchers("/blog", "/blog/**").permitAll()
                 .requestMatchers("/chat", "/chat/**", "/ws/**").permitAll()
-                .requestMatchers("/intra/pages/**", "/intra/menu/**").hasAnyRole("ADMIN", "USER", "COMMERCIAL", "TECHNICIEN", "MARKETING", "COMPTABLE")
+                // Intranet : droits fixes du code (plus aucune table de modules). /intra seul
+                // renvoie a l'accueil ; avant la regle /{slug} (permitAll), qui l'ouvrirait aux anonymes.
+                .requestMatchers("/intra", "/intra/").hasAnyRole("ADMIN", "USER", "COMMERCIAL", "TECHNICIEN", "MARKETING", "COMPTABLE")
+                .requestMatchers("/intra/customers", "/intra/customers/**").hasAnyRole("ADMIN", "USER")
+                .requestMatchers("/intra/pages/**", "/intra/menu/**", "/intra/images/**").hasAnyRole("ADMIN", "MARKETING")
+                // Boite mail personnelle (raccordement OAuth depuis « Mon compte ») : tout role ESN.
+                .requestMatchers("/intra/mail/personal/**", "/intra/mail/oauth/**").hasAnyRole("ADMIN", "USER", "COMMERCIAL", "TECHNICIEN", "MARKETING", "COMPTABLE")
                 .requestMatchers("/{slug:[a-z0-9][a-z0-9\\-]*}").permitAll()
                 .requestMatchers("/api/v1/shop/**").permitAll()
                 .requestMatchers("/api/stripe/webhook/**").permitAll()
@@ -385,7 +391,8 @@ public class SecurityConfig {
                 // Pages et fragments des plugins (RoutagePlugins) : session authentifiee obligatoire ; les droits
                 // metier sont verifies par le plugin. Sans plateforme active, aucun gestionnaire : 404.
                 .requestMatchers("/p/**").authenticated()
-                .requestMatchers("/intra/**").hasAnyRole("ADMIN", "USER", "COMMERCIAL", "TECHNICIEN", "MARKETING", "COMPTABLE")
+                // Tout autre ecran de l'intranet : administrateurs seulement.
+                .requestMatchers("/intra/**").hasRole("ADMIN")
                 .requestMatchers("/espace", "/espace/**").hasAnyRole("ADMIN", "CLIENT", "GESTIONNAIRE")
                 .anyRequest().authenticated()
             )

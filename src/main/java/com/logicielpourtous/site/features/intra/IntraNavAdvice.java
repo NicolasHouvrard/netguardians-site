@@ -4,7 +4,6 @@ import com.logicielpourtous.site.features.auth.CustomUserDetails;
 import com.logicielpourtous.site.features.auth.DemandesSocieteConnueService;
 import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.customers.CustomerRepository;
-import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.ui.Model;
@@ -15,8 +14,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Données de la barre de l'intranet ({@code intra-layout.html}) : tenant courant et sa fiche client, adresse courante,
- * et, pour les administrateurs, le compteur des demandes de « société connue » non traitées (lien de la barre).
+ * Données de la barre de l'intranet ({@code intra-layout.html}) : tenant courant et sa fiche client et,
+ * pour les administrateurs, le compteur des demandes de « société connue » non traitées (lien de la barre).
  */
 @ControllerAdvice
 public class IntraNavAdvice {
@@ -36,7 +35,6 @@ public class IntraNavAdvice {
 
     @ModelAttribute
     public void prepareIntraNav(Authentication auth,
-                                HttpServletRequest request,
                                 Model model) {
         if (auth == null || !auth.isAuthenticated()) return;
         if (!(auth.getPrincipal() instanceof CustomUserDetails principal)) return;
@@ -57,8 +55,6 @@ public class IntraNavAdvice {
                         .ifPresent(c -> model.addAttribute("tenantCustomer", c));
             }
         }
-
-        model.addAttribute("currentUri", request.getRequestURI());
 
         // Demandes « société connue » : réservées aux administrateurs (comme l'écran), compteur de leur périmètre
         if (roles.contains("ROLE_ADMIN")) {

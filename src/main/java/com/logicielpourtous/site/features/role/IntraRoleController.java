@@ -1,6 +1,5 @@
 package com.logicielpourtous.site.features.role;
 
-import com.logicielpourtous.site.features.module.AdminModuleRepository;
 import com.logicielpourtous.site.features.user.UserRepository;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -11,16 +10,13 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 @RequestMapping("/intra/roles")
 public class IntraRoleController {
 
-    private final RoleRepository        roleRepository;
-    private final UserRepository        userRepository;
-    private final AdminModuleRepository moduleRepository;
+    private final RoleRepository roleRepository;
+    private final UserRepository userRepository;
 
     public IntraRoleController(RoleRepository roleRepository,
-                               UserRepository userRepository,
-                               AdminModuleRepository moduleRepository) {
-        this.roleRepository  = roleRepository;
-        this.userRepository  = userRepository;
-        this.moduleRepository = moduleRepository;
+                               UserRepository userRepository) {
+        this.roleRepository = roleRepository;
+        this.userRepository = userRepository;
     }
 
     @GetMapping
@@ -50,12 +46,10 @@ public class IntraRoleController {
     @PostMapping("/{id}/delete")
     public String delete(@PathVariable Long id, RedirectAttributes ra) {
         roleRepository.findById(id).ifPresent(role -> {
-            long users   = userRepository.countByRolesContaining(role);
-            long modules = moduleRepository.countByRoleRequired(role.getName());
-            if (users > 0 || modules > 0) {
+            long users = userRepository.countByRolesContaining(role);
+            if (users > 0) {
                 ra.addFlashAttribute("errorMessage",
-                        "Impossible : rôle utilisé par " + users + " utilisateur(s) et "
-                        + modules + " module(s).");
+                        "Impossible : rôle utilisé par " + users + " utilisateur(s).");
             } else {
                 roleRepository.delete(role);
                 ra.addFlashAttribute("successMessage", "Rôle supprimé.");

@@ -190,7 +190,7 @@
                             Configurez un compte mail Google ou Microsoft pour activer l'accès à votre agenda.
                         </p>
                         <div class="d-flex gap-2 flex-wrap">
-                            <a sec:authorize="principal.hasEsnRole()"
+                            <a sec:authorize="hasRole('ADMIN')"
                                href="/intra/mail/accounts"
                                class="btn btn-outline-secondary">
                                 <i class="fas fa-envelope me-1"></i>Gérer les comptes mail / agenda

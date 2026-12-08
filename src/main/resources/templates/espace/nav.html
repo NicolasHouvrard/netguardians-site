@@ -1,28 +1,32 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <body>
+<!-- Menu de l'espace client : les écrans du socle, mêmes rôles que les tuiles de l'accueil. -->
 <ul th:fragment="sections" class="navbar-nav flex-wrap gap-1">
-    <li th:each="section : ${espaceSections != null ? espaceSections : T(java.util.Collections).emptyList()}"
-        class="nav-item dropdown">
-
-        <a class="nav-link dropdown-toggle"
-           href="#"
-           role="button"
-           data-bs-toggle="dropdown"
-           aria-expanded="false"
-           th:text="${section.category}">
+    <li class="nav-item" sec:authorize="hasAnyRole('CLIENT','GESTIONNAIRE')">
+        <a class="nav-link" href="/espace/profile"
+           th:classappend="${currentUri != null and currentUri.startsWith('/espace/profile') ? ' active' : ''}">
+            <i class="fas fa-user-circle me-1"></i>Mon profil
         </a>
-
-        <ul class="dropdown-menu" th:if="${section.modules != null}">
-            <li th:each="modu : ${section.modules}">
-                <a class="dropdown-item"
-                   th:href="${modu.url}"
-                   th:classappend="${currentUri != null and currentUri.startsWith(modu.url) ? ' active' : ''}">
-                    <i th:class="${modu.icon} + ' me-2'"></i>
-                    <span th:text="${modu.title}"></span>
-                </a>
-            </li>
-        </ul>
+    </li>
+    <li class="nav-item" sec:authorize="hasAnyRole('CLIENT','GESTIONNAIRE')">
+        <a class="nav-link" href="/espace/accounts"
+           th:classappend="${currentUri != null and currentUri.startsWith('/espace/accounts') ? ' active' : ''}">
+            <i class="fas fa-key me-1"></i>Mes comptes
+        </a>
+    </li>
+    <li class="nav-item" sec:authorize="hasRole('GESTIONNAIRE')">
+        <a class="nav-link" href="/espace/company"
+           th:classappend="${currentUri != null and currentUri.startsWith('/espace/company') ? ' active' : ''}">
+            <i class="fas fa-building me-1"></i>Ma société
+        </a>
+    </li>
+    <li class="nav-item" sec:authorize="hasRole('GESTIONNAIRE')">
+        <a class="nav-link" href="/espace/team"
+           th:classappend="${currentUri != null and currentUri.startsWith('/espace/team') ? ' active' : ''}">
+            <i class="fas fa-users me-1"></i>Mes collaborateurs
+        </a>
     </li>
 </ul>
 </body>

@@ -11,7 +11,6 @@ import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import com.logicielpourtous.site.features.commun.TenantInterceptor;
-import com.logicielpourtous.site.config.ModuleSecurityInterceptor;
 
 import java.nio.file.Paths;
 import java.io.File;
@@ -33,8 +32,6 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Autowired
     private TenantInterceptor tenantInterceptor;
-
-    @Autowired private ModuleSecurityInterceptor moduleSecurityInterceptor;
 
     @Autowired private PasswordChangeInterceptor passwordChangeInterceptor;
 
@@ -80,8 +77,6 @@ public class WebConfig implements WebMvcConfigurer {
                 .addPathPatterns("/**")
                 .excludePathPatterns("/css/**", "/js/**", "/img/**", "/uploads/**",
                                      "/favicon.ico", "/ws/**");
-        registry.addInterceptor(moduleSecurityInterceptor).order(2)
-                .addPathPatterns("/intra/**");
         registry.addInterceptor(pageVisitInterceptor).order(4)
                 .addPathPatterns("/intra/**", "/espace/**", "/admin/**")
                 .excludePathPatterns("/api/**");

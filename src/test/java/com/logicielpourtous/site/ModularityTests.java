@@ -40,7 +40,7 @@ import org.springframework.modulith.core.ApplicationModules;
 class ModularityTests {
 
     private static final String FEATURES_PACKAGE = "com.logicielpourtous.site.features";
-    private static final List<String> MODULES_VERIFIES = List.of("commun", "request", "sync", "licence", "plateforme", "team", "mail", "customers", "pages");
+    private static final List<String> MODULES_VERIFIES = List.of("commun", "request", "sync", "licence", "plateforme", "team", "mail", "customers", "pages", "intra", "espace");
 
     @Test
     void verifiesModuleStructure() {

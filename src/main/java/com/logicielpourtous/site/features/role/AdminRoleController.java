@@ -14,7 +14,6 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import  com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.user.UserRepository;
-import com.logicielpourtous.site.features.module.AdminModuleRepository;
 
 @Controller
 @RequestMapping("/admin/settings/roles")
@@ -23,7 +22,6 @@ public class AdminRoleController {
     @Autowired private RoleRepository roleRepository;
 
     @Autowired private UserRepository userRepository;
-    @Autowired private AdminModuleRepository adminModuleRepository;
 
     
 
@@ -68,14 +66,10 @@ public String delete(@PathVariable Long id, RedirectAttributes attrs) {
     // 1. Vérifier si des utilisateurs possèdent ce rôle
     // (Supposant que tu as une méthode countByRoles dans ton UserRepository)
     long userCount = userRepository.countByRolesContaining(role);
-    
-    // 2. Vérifier si des modules utilisent ce rôle
-    long moduleCount = adminModuleRepository.countByRoleRequired(role.getName());
 
-    if (userCount > 0 || moduleCount > 0) {
-        attrs.addFlashAttribute("errorMessage", 
-            String.format("Suppression impossible : ce rôle est utilisé par %d utilisateur(s) et %d module(s).", 
-            userCount, moduleCount));
+    if (userCount > 0) {
+        attrs.addFlashAttribute("errorMessage",
+            String.format("Suppression impossible : ce rôle est utilisé par %d utilisateur(s).", userCount));
         return "redirect:/admin/settings/roles";
     }
 

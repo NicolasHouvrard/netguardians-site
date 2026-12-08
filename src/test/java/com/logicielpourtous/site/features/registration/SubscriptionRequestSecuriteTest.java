@@ -13,8 +13,6 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,7 +21,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.logicielpourtous.site.config.ModuleSecurityInterceptor;
 import com.logicielpourtous.site.features.auth.CustomUserDetails;
 import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
@@ -49,27 +46,6 @@ class SubscriptionRequestSecuriteTest {
     @Autowired private TenantRepository tenantRepository;
     @Autowired private SubscriptionRequestRepository requetes;
     @Autowired private JdbcTemplate jdbc;
-    @Autowired private ModuleSecurityInterceptor modules;
-
-    /**
-     * Le filtrage par module ({@code admin_modules}, modifiable en base par un administrateur) peut deja
-     * rediriger un non-admin ; il ne doit pas etre la seule protection. On le neutralise pour l'ecran des
-     * inscriptions (suppression annulee avec la transaction du test) afin de verifier la regle du code.
-     */
-    @BeforeEach
-    void sansFiltrageParModule() {
-        jdbc.update("DELETE FROM dashboard_module_links WHERE module_id IN "
-                + "(SELECT id FROM admin_modules WHERE url LIKE '/intra/registrations%')");
-        jdbc.update("DELETE FROM intra_widgets WHERE module_id IN "
-                + "(SELECT id FROM admin_modules WHERE url LIKE '/intra/registrations%')");
-        jdbc.update("DELETE FROM admin_modules WHERE url LIKE '/intra/registrations%'");
-        modules.clearCache();
-    }
-
-    @AfterEach
-    void cacheDesModules() {
-        modules.clearCache();
-    }
 
     private static String nouveauSiren() {
         while (true) {
