@@ -32,7 +32,7 @@ import java.util.UUID;
 @RequestMapping("/intra/customers")
 public class CustomerController {
 
-    /** Compte ouvert seulement par la connexion unique : ni mot de passe ni adresse modifiables ici. */
+    /** Compte que ces écrans ne gèrent pas (connexion unique seulement, ou compte hors portail). */
     private static final String ACTION_IMPOSSIBLE = "Action impossible pour ce compte.";
 
     private final CustomerRepository        customerRepository;
@@ -306,6 +306,10 @@ public class CustomerController {
                 .filter(c -> id.equals(c.getCustomer().getId()))
                 .orElseThrow();
         if (contact.getUserId() != null) {
+            if (compteNonGerable(contact.getUserId())) {
+                ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
+                return "redirect:/intra/customers/" + id + "#tab-contacts";
+            }
             userRepository.findById(contact.getUserId()).ifPresent(userRepository::delete);
             contact.setUserId(null);
             contactRepository.save(contact);
@@ -326,7 +330,7 @@ public class CustomerController {
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
         User user = userRepository.findById(contact.getUserId()).orElseThrow();
-        if (user.isSsoSeulement()) {
+        if (user.isSsoSeulement() || !PortalUserService.gerableDepuisLesEcransClients(user)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -347,6 +351,10 @@ public class CustomerController {
                 .filter(c -> id.equals(c.getCustomer().getId()))
                 .orElseThrow();
         User user = userRepository.findById(contact.getUserId()).orElseThrow();
+        if (!PortalUserService.gerableDepuisLesEcransClients(user)) {
+            ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
+            return "redirect:/intra/customers/" + id + "#tab-contacts";
+        }
         portalUserService.promoteToGestionnaire(user);
         ra.addFlashAttribute("successMessage",
                 contact.getFirstName() + " " + contact.getLastName() + " promu Gestionnaire.");
@@ -359,6 +367,10 @@ public class CustomerController {
                 .filter(c -> id.equals(c.getCustomer().getId()))
                 .orElseThrow();
         User user = userRepository.findById(contact.getUserId()).orElseThrow();
+        if (!PortalUserService.gerableDepuisLesEcransClients(user)) {
+            ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
+            return "redirect:/intra/customers/" + id + "#tab-contacts";
+        }
         portalUserService.demoteToClient(user);
         ra.addFlashAttribute("successMessage",
                 contact.getFirstName() + " " + contact.getLastName() + " rétrogradé Utilisateur.");
@@ -371,6 +383,10 @@ public class CustomerController {
                 .filter(c -> id.equals(c.getCustomer().getId()))
                 .orElseThrow();
         if (contact.getUserId() != null) {
+            if (compteNonGerable(contact.getUserId())) {
+                ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
+                return "redirect:/intra/customers/" + id + "#tab-contacts";
+            }
             userRepository.findById(contact.getUserId()).ifPresent(userRepository::delete);
         }
         contactRepository.delete(contact);
@@ -412,6 +428,10 @@ public class CustomerController {
         User target = userRepository.findById(userId)
                 .filter(u -> id.equals(u.getCustomerId()))
                 .orElseThrow();
+        if (!PortalUserService.gerableDepuisLesEcransClients(target)) {
+            ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
+            return "redirect:/intra/customers/" + id + "#tab-contacts";
+        }
         portalUserService.promoteToGestionnaire(target);
         ra.addFlashAttribute("successMessage", target.getFullName() + " promu Gestionnaire.");
         return "redirect:/intra/customers/" + id + "#tab-contacts";
@@ -422,6 +442,10 @@ public class CustomerController {
         User target = userRepository.findById(userId)
                 .filter(u -> id.equals(u.getCustomerId()))
                 .orElseThrow();
+        if (!PortalUserService.gerableDepuisLesEcransClients(target)) {
+            ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
+            return "redirect:/intra/customers/" + id + "#tab-contacts";
+        }
         portalUserService.demoteToClient(target);
         ra.addFlashAttribute("successMessage", target.getFullName() + " rétrogradé Client.");
         return "redirect:/intra/customers/" + id + "#tab-contacts";
@@ -436,6 +460,10 @@ public class CustomerController {
         User target = userRepository.findById(userId)
                 .filter(u -> id.equals(u.getCustomerId()))
                 .orElseThrow();
+        if (!PortalUserService.gerableDepuisLesEcransClients(target)) {
+            ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
+            return "redirect:/intra/customers/" + id + "#tab-contacts";
+        }
         if (target.isSsoSeulement()) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
@@ -464,9 +492,20 @@ public class CustomerController {
         User target = userRepository.findById(userId)
                 .filter(u -> id.equals(u.getCustomerId()))
                 .orElseThrow();
+        if (!PortalUserService.gerableDepuisLesEcransClients(target)) {
+            ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
+            return "redirect:/intra/customers/" + id + "#tab-contacts";
+        }
         userRepository.delete(target);
         ra.addFlashAttribute("successMessage", target.getFullName() + " supprimé.");
         return "redirect:/intra/customers/" + id + "#tab-contacts";
+    }
+
+    /** Vrai si le compte lié existe et n'est pas gérable depuis la fiche client par l'utilisateur connecté. */
+    private boolean compteNonGerable(Long userId) {
+        return userRepository.findById(userId)
+                .filter(u -> !PortalUserService.gerableDepuisLesEcransClients(u))
+                .isPresent();
     }
 
     // ── Sites ─────────────────────────────────────────────────────────────

@@ -7,9 +7,12 @@ import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.role.RoleRepository;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -64,6 +67,31 @@ public class PortalUserService {
         User user = buildUser(email, fullName, customerId, rawPassword, roleName);
         userRepository.save(user);
         return new CreationResult(user, rawPassword);
+    }
+
+    /** Noms de rôle d'un compte de portail, avec ou sans préfixe {@code ROLE_}. */
+    private static final Set<String> NOMS_ROLES_PORTAIL =
+            Set.of("CLIENT", "GESTIONNAIRE", "ROLE_CLIENT", "ROLE_GESTIONNAIRE");
+
+    /** Vrai si le compte ne porte que des rôles de portail (CLIENT, GESTIONNAIRE). */
+    public static boolean compteDePortail(User user) {
+        return user.getRoles().stream().allMatch(r -> r.getName() != null
+                && NOMS_ROLES_PORTAIL.contains(r.getName().toUpperCase(Locale.ROOT)));
+    }
+
+    /**
+     * Vrai si l'utilisateur connecté peut rattacher, modifier, réinitialiser, changer de rôle ou supprimer ce compte
+     * depuis les écrans clients (fiche client de l'intranet, équipe de l'espace client) : compte de portail, ou
+     * utilisateur connecté administrateur.
+     */
+    public static boolean gerableDepuisLesEcransClients(User user) {
+        return compteDePortail(user) || utilisateurConnecteAdministrateur();
+    }
+
+    private static boolean utilisateurConnecteAdministrateur() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
     }
 
     public void promoteToGestionnaire(User user) {

@@ -74,7 +74,8 @@ class MotDePasseComptesSsoWebTest {
             u.setFullName("Membre");
             u.setActive(true);
             u.setTenant(TenantsDeTest.premier(tenantRepository));
-            u.getRoles().add(roleRepository.findByName("ROLE_USER").orElseThrow());
+            u.getRoles().add(roleRepository.findByName("CLIENT")
+                    .orElseGet(() -> roleRepository.save(new Role("CLIENT"))));
         }
         u.setCustomerId(client.getId());
         u = userRepository.saveAndFlush(u);

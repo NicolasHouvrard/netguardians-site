@@ -8,6 +8,7 @@ import com.logicielpourtous.site.features.ninja.NinjaOneClient;
 import com.logicielpourtous.site.features.ninja.NinjaOneConfig;
 import com.logicielpourtous.site.features.ninja.NinjaOneConfigRepository;
 import com.logicielpourtous.site.features.ninja.NinjaOrganization;
+import com.logicielpourtous.site.features.portal.PortalUserService;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.role.RoleRepository;
 import com.logicielpourtous.site.features.commun.Tenant;
@@ -18,6 +19,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import jakarta.validation.Valid;
@@ -51,6 +53,12 @@ public class PublicCustomerController {
         this.roleRepository        = roleRepository;
         this.tenantRepository      = tenantRepository;
         this.passwordEncoder       = passwordEncoder;
+    }
+
+    /** Seuls les champs de la fiche sont liés par le formulaire, pas ses contacts, sites ni demandes. */
+    @InitBinder("customer")
+    void champsDeLaFiche(WebDataBinder binder) {
+        binder.setDisallowedFields("contacts*", "sites*", "requests*", "subscriptions*");
     }
 
     @GetMapping("/add")
@@ -124,6 +132,10 @@ public class PublicCustomerController {
                         "Ce compte est déjà lié à un autre client.");
                 return "redirect:/intra/customers/" + id;
             }
+            if (!PortalUserService.gerableDepuisLesEcransClients(u)) {
+                redirectAttributes.addFlashAttribute("errorMessage", "Action impossible pour ce compte.");
+                return "redirect:/intra/customers/" + id;
+            }
             u.setCustomerId(id);
             u.getRoles().add(assignedRole);
             userRepository.save(u);
@@ -158,7 +170,9 @@ public class PublicCustomerController {
                                    @PathVariable Long userId,
                                    RedirectAttributes redirectAttributes) {
         userRepository.findById(userId).ifPresent(u -> {
-            if (customerId.equals(u.getCustomerId())) userRepository.delete(u);
+            if (customerId.equals(u.getCustomerId()) && PortalUserService.gerableDepuisLesEcransClients(u)) {
+                userRepository.delete(u);
+            }
         });
         redirectAttributes.addFlashAttribute("successMessage", "Accès portail supprimé.");
         return "redirect:/intra/customers/" + customerId;

@@ -22,6 +22,8 @@ import java.util.*;
 @PreAuthorize("hasAnyRole('GESTIONNAIRE', 'ADMIN')")
 public class EspaceTeamController {
 
+    private static final String ACTION_IMPOSSIBLE = "Action impossible pour ce compte.";
+
     private final UserRepository       userRepository;
     private final ContactRepository    contactRepository;
     private final PortalUserService    portalUserService;
@@ -35,6 +37,12 @@ public class EspaceTeamController {
         this.contactRepository = contactRepository;
         this.portalUserService = portalUserService;
         this.ctx               = ctx;
+    }
+
+    /** Vrai si le contact est lié à un compte que l'utilisateur connecté ne peut pas gérer depuis cet écran. */
+    private boolean compteNonGerable(Contact contact) {
+        return contact.getUserId() != null && userRepository.findById(contact.getUserId())
+                .filter(u -> !PortalUserService.gerableDepuisLesEcransClients(u)).isPresent();
     }
 
     @GetMapping
@@ -119,6 +127,10 @@ public class EspaceTeamController {
         Contact contact = contactRepository.findById(cid)
                 .filter(c -> c.getCustomer().getId().equals(customer.getId()))
                 .orElseThrow(() -> new IllegalArgumentException("Contact introuvable"));
+        if (compteNonGerable(contact)) {
+            ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
+            return "redirect:/espace/team";
+        }
 
         String nouvelleAdresse = email != null && !email.isBlank() ? email : null;
         if (contact.getUserId() != null && userRepository.findById(contact.getUserId())
@@ -186,6 +198,10 @@ public class EspaceTeamController {
         Contact contact = contactRepository.findById(cid)
                 .filter(c -> c.getCustomer().getId().equals(customer.getId()))
                 .orElseThrow(() -> new IllegalArgumentException("Contact introuvable"));
+        if (compteNonGerable(contact)) {
+            ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
+            return "redirect:/espace/team";
+        }
 
         if (contact.getUserId() != null) {
             userRepository.findById(contact.getUserId()).ifPresent(u -> {
@@ -210,6 +226,10 @@ public class EspaceTeamController {
         Contact contact = contactRepository.findById(cid)
                 .filter(c -> c.getCustomer().getId().equals(customer.getId()))
                 .orElseThrow(() -> new IllegalArgumentException("Contact introuvable"));
+        if (compteNonGerable(contact)) {
+            ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
+            return "redirect:/espace/team";
+        }
 
         if (contact.getUserId() != null) {
             userRepository.findById(contact.getUserId()).ifPresent(u -> {
@@ -233,6 +253,10 @@ public class EspaceTeamController {
         Contact contact = contactRepository.findById(cid)
                 .filter(c -> c.getCustomer().getId().equals(customer.getId()))
                 .orElseThrow(() -> new IllegalArgumentException("Contact introuvable"));
+        if (compteNonGerable(contact)) {
+            ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
+            return "redirect:/espace/team";
+        }
 
         if (contact.getUserId() == null) {
             ra.addFlashAttribute("errorMessage", "Ce contact n'a pas d'accès portail.");
@@ -252,6 +276,10 @@ public class EspaceTeamController {
         Contact contact = contactRepository.findById(cid)
                 .filter(c -> c.getCustomer().getId().equals(customer.getId()))
                 .orElseThrow(() -> new IllegalArgumentException("Contact introuvable"));
+        if (compteNonGerable(contact)) {
+            ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
+            return "redirect:/espace/team";
+        }
 
         if (contact.getUserId() == null) {
             ra.addFlashAttribute("errorMessage", "Ce contact n'a pas d'accès portail.");
