@@ -3,6 +3,7 @@ package com.logicielpourtous.site.features.integration;
 import com.logicielpourtous.site.features.auth.CustomUserDetails;
 import com.logicielpourtous.site.features.customers.Customer;
 import com.logicielpourtous.site.features.customers.CustomerRepository;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -11,6 +12,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 @Controller
 @RequestMapping("/espace/config")
+@PreAuthorize("hasAnyRole('GESTIONNAIRE', 'ADMIN')")
 public class EspaceConfigController {
 
     private final ClientIntegrationRepository integrationRepository;

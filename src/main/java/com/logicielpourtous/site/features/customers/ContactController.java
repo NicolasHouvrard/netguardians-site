@@ -4,6 +4,7 @@ import com.logicielpourtous.site.features.portal.PortalUserService;
 import com.logicielpourtous.site.features.user.UserRepository;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
@@ -30,6 +31,29 @@ public class ContactController {
         this.userRepository     = userRepository;
     }
 
+    /** Champs saisis dans les formulaires de contact ; le client, le site et le compte lié sont fixés ici. */
+    @InitBinder("contact")
+    void champsDuFormulaire(WebDataBinder binder) {
+        binder.setAllowedFields("firstName", "lastName", "email", "phone", "position");
+    }
+
+    /**
+     * Contact à enregistrer : le contact saisi s'il est nouveau, sinon le contact existant de ce client, dont seuls les
+     * champs du formulaire changent.
+     */
+    private Contact contactDuFormulaire(Long customerId, Long id, Contact saisi) {
+        if (id == null) return saisi;
+        Contact existant = contactRepository.findById(id)
+                .filter(c -> c.getCustomer() != null && customerId.equals(c.getCustomer().getId()))
+                .orElseThrow(() -> new IllegalArgumentException("Contact invalide"));
+        existant.setFirstName(saisi.getFirstName());
+        existant.setLastName(saisi.getLastName());
+        existant.setEmail(saisi.getEmail());
+        existant.setPhone(saisi.getPhone());
+        existant.setPosition(saisi.getPosition());
+        return existant;
+    }
+
     // -------------------------------------------------------
     // Contacts depuis l'onglet "Contacts" de la fiche client
     // -------------------------------------------------------
@@ -50,9 +74,11 @@ public class ContactController {
     public String save(@PathVariable Long customerId,
                        @RequestParam(required = false) Long selectedSiteId,
                        @RequestParam(defaultValue = "false") boolean esnAccess,
-                       @ModelAttribute Contact contact,
+                       @RequestParam(name = "id", required = false) Long id,
+                       @ModelAttribute("contact") Contact saisi,
                        RedirectAttributes redirectAttributes) {
         Customer customer = customerRepository.findById(customerId).get();
+        Contact contact = contactDuFormulaire(customerId, id, saisi);
         contact.setCustomer(customer);
         if (selectedSiteId != null) {
             siteRepository.findById(selectedSiteId).ifPresent(contact::setSite);
@@ -63,14 +89,16 @@ public class ContactController {
                 ? new String[]{"CLIENT", "ROLE_USER"}
                 : new String[]{"CLIENT"};
 
-        portalUserService.createForContact(contact, customerId, roles).ifPresent(r -> {
-            contact.setUserId(r.user().getId());
-            contactRepository.save(contact);
-            String msg = "Compte portail créé pour " + contact.getEmail()
-                    + " — mot de passe temporaire : " + r.tempPassword();
-            if (esnAccess) msg += " (accès ESN activé)";
-            redirectAttributes.addFlashAttribute("successMessage", msg);
-        });
+        if (contact.getUserId() == null) {
+            portalUserService.createForContact(contact, customerId, roles).ifPresent(r -> {
+                contact.setUserId(r.user().getId());
+                contactRepository.save(contact);
+                String msg = "Compte portail créé pour " + contact.getEmail()
+                        + " — mot de passe temporaire : " + r.tempPassword();
+                if (esnAccess) msg += " (accès ESN activé)";
+                redirectAttributes.addFlashAttribute("successMessage", msg);
+            });
+        }
 
         return "redirect:/intra/customers/edit/" + customerId + "#contacts-pane";
     }
@@ -86,6 +114,11 @@ public class ContactController {
                                 @RequestParam(required = false) Long selectedSiteId,
                                 RedirectAttributes redirectAttributes) {
         Contact contact = contactRepository.findById(contactId).orElseThrow();
+        if (contact.getUserId() != null && userRepository.findById(contact.getUserId())
+                .filter(u -> !PortalUserService.gerableDepuisLesEcransClients(u)).isPresent()) {
+            redirectAttributes.addFlashAttribute("errorMessage", "Action impossible pour ce compte.");
+            return "redirect:/intra/customers/" + customerId;
+        }
         String cleanEmail = email != null && !email.isBlank() ? email : null;
         if (contact.getUserId() != null && userRepository.findById(contact.getUserId())
                 .filter(u -> u.changementEmailInterdit(cleanEmail)).isPresent()) {
@@ -223,11 +256,13 @@ public class ContactController {
                                   @PathVariable Long siteId,
                                   @RequestParam(required = false) Long selectedSiteId,
                                   @RequestParam(defaultValue = "false") boolean esnAccess,
-                                  @ModelAttribute Contact contact,
+                                  @RequestParam(name = "id", required = false) Long id,
+                                  @ModelAttribute("contact") Contact saisi,
                                   RedirectAttributes redirectAttributes) {
         Customer customer = customerRepository.findById(customerId).get();
         Long targetSiteId = (selectedSiteId != null) ? selectedSiteId : siteId;
         Site site = siteRepository.findById(targetSiteId).get();
+        Contact contact = contactDuFormulaire(customerId, id, saisi);
         contact.setCustomer(customer);
         contact.setSite(site);
         contactRepository.save(contact);
@@ -236,14 +271,16 @@ public class ContactController {
                 ? new String[]{"CLIENT", "ROLE_USER"}
                 : new String[]{"CLIENT"};
 
-        portalUserService.createForContact(contact, customerId, roles).ifPresent(r -> {
-            contact.setUserId(r.user().getId());
-            contactRepository.save(contact);
-            String msg = "Compte portail créé pour " + contact.getEmail()
-                    + " — mot de passe temporaire : " + r.tempPassword();
-            if (esnAccess) msg += " (accès ESN activé)";
-            redirectAttributes.addFlashAttribute("successMessage", msg);
-        });
+        if (contact.getUserId() == null) {
+            portalUserService.createForContact(contact, customerId, roles).ifPresent(r -> {
+                contact.setUserId(r.user().getId());
+                contactRepository.save(contact);
+                String msg = "Compte portail créé pour " + contact.getEmail()
+                        + " — mot de passe temporaire : " + r.tempPassword();
+                if (esnAccess) msg += " (accès ESN activé)";
+                redirectAttributes.addFlashAttribute("successMessage", msg);
+            });
+        }
         return "redirect:/intra/customers/" + customerId + "/sites/" + targetSiteId + "/contacts";
     }
 
