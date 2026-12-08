@@ -28,6 +28,17 @@ class EnteteConnecteTest {
     }
 
     @Test
+    void enteteEtMonCompte_unSeulLienVersAccueil_niIntraNiEspace() throws Exception {
+        for (String gabarit : new String[] { "templates/header/connected.html", "templates/mon-compte.html" }) {
+            String html = new String(new ClassPathResource(gabarit).getInputStream().readAllBytes(),
+                    StandardCharsets.UTF_8);
+            // /intra est refuse aux roles ESN personnalises ; /intra et /espace ne font que renvoyer a /accueil.
+            assertThat(html).as(gabarit).doesNotContain("href=\"/intra\"").doesNotContain("href=\"/espace\"")
+                    .doesNotContain("Espace ESN").doesNotContain("Console Admin").contains("href=\"/accueil\"");
+        }
+    }
+
+    @Test
     void marqueDeLaBarreDuSocle_pointeVersAccueil() throws Exception {
         String html = new String(new ClassPathResource("templates/socle/fragments/topbar.html").getInputStream()
                 .readAllBytes(), StandardCharsets.UTF_8);

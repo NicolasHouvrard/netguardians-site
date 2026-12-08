@@ -5,7 +5,7 @@
 -- Ce script backfille ces lignes puis garantit l'unicite exigee par la cle
 -- de synchronisation.
 --
--- Comme admin-modules-migration.sql, ce script s'execute (spring.sql.init)
+-- Ce script s'execute (spring.sql.init)
 -- AVANT que Hibernate ne cree les tables : sur une base neuve, "requests"
 -- n'existe pas encore -> IF EXISTS / IF NOT EXISTS partout pour ne rien
 -- casser dans ce cas (voir -Dspring.jpa.defer-datasource-initialization=true).
