@@ -54,21 +54,6 @@
             background: #f8f9fa;
             min-height: calc(100vh - 120px);
         }
-        /* Dashboard banner */
-        .dashboard-banner {
-            background: #fff;
-            border-bottom: 1px solid #e2e8f0;
-        }
-        .dashboard-widget {
-            background: #f8fafc;
-            border: 1px solid #e2e8f0;
-            transition: background .15s;
-            min-width: 110px;
-        }
-        .dashboard-widget:hover { background: #f1f5f9; }
-        .dashboard-widget__value { font-size: 1.1rem; color: #1e293b; }
-        .dashboard-widget__label { font-size: .68rem; white-space: nowrap; }
-        .dashboard-widget__icon  { font-size: .85rem; }
     </style>
 </head>
 <body>
@@ -78,15 +63,13 @@
 <!-- Windows-style horizontal module nav -->
 <nav class="espace-topnav navbar navbar-expand py-1">
     <div class="container-fluid px-3">
-        <a href="/espace" class="navbar-brand me-3">
+        <a href="/accueil" class="navbar-brand me-3">
             <i class="fas fa-th-large me-1"></i>Mon Espace
         </a>
 
         <div th:replace="~{espace/nav :: sections}"></div>
     </div>
 </nav>
-
-<div th:replace="~{espace/dashboard-banner :: banner}"></div>
 
 <main class="espace-main p-4">
     <div layout:fragment="content"></div>

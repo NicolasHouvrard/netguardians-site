@@ -118,7 +118,7 @@ class AccueilControllerTest {
 	@Test
 	void d_aucune_tuile_affiche_le_message() throws Exception {
 		when(navigation.tuilesAutorisees(null)).thenReturn(List.of());
-		// Plus aucun compte connecte n'a une grille vide (tuile « Mon espace ») : le message vient d'une recherche sans resultat.
+		// Un compte USER a toujours la tuile « Fiches clients » : le message vient d'une recherche sans resultat.
 		assertThat(page("/accueil?q=zzzintrouvable", false)).contains("Aucune application disponible");
 	}
 
@@ -126,7 +126,7 @@ class AccueilControllerTest {
 	void e_service_en_echec_affiche_le_message_en_200() throws Exception {
 		when(navigation.tuilesAutorisees(null)).thenThrow(new IllegalStateException("boum secret"));
 		String html = page("/accueil", false);
-		assertThat(html).contains("Espace ESN").doesNotContain("boum secret");
+		assertThat(html).contains("Fiches clients").doesNotContain("boum secret");
 	}
 
 	@Test

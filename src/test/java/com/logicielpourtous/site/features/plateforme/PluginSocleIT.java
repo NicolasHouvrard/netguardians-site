@@ -293,7 +293,7 @@ class PluginSocleIT {
 				.doesNotContain("Aucune application disponible").doesNotContain("Demo admin").doesNotContain("/p/demo/admin");
 
 		String sans = page("/accueil", sansDroit);
-		assertThat(sans).contains("Mon espace").doesNotContain("Demo V1").doesNotContain("/p/demo/");
+		assertThat(sans).contains("Mon profil").doesNotContain("Demo V1").doesNotContain("/p/demo/");
 
 		// Admin du maître : la tuile ADMIN s'ajoute à celle de sa société (il a le droit), et vient seule sans le droit.
 		assertThat(page("/accueil", adminAvecDroit)).contains("Demo V1").contains("href=\"/p/demo/admin\"")

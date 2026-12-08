@@ -308,7 +308,8 @@ class InscriptionFormulaireTest {
         SocieteIdentite deA = auRegistre(nouveauSiren(), partenaireA.getId());
         demande(deA, "c1@example.com", "C1");
         demande(deA, "c2@example.com", "C2");
-        String html = mockMvc.perform(get("/intra").with(user(compte(partenaireA, "ADMIN"))))
+        // Le tableau de bord /intra n'existe plus : le lien et son compteur sont portés par la barre de l'intranet.
+        String html = mockMvc.perform(get("/intra/users").with(user(compte(partenaireA, "ADMIN"))))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(html).contains("/intra/demandes-societe-connue").contains("Demandes de société connue")
                 .containsPattern("data-compteur-demandes=\"2\"");

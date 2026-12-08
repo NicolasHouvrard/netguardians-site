@@ -1,7 +1,11 @@
 package com.logicielpourtous.site.features.plateforme;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,7 +17,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ModelAttribute;
 
-import com.logicielpourtous.site.features.auth.CustomUserDetails;
 import com.logicielpourtous.site.features.commun.ServerRole;
 import com.logicielpourtous.site.features.commun.ServerRoleProperties;
 import com.logicielpourtous.site.features.plateforme.NavigationService.Tuile;
@@ -94,17 +97,41 @@ public class AppsAdvice {
 				new TuileApp("Fédération", "bi-diagram-3", "primaire", "/intra/licence/federation"),
 				new TuileApp("Doublons sociétés", "bi-files", "primaire", "/intra/societes/doublons"));
 
-		/** Ancien espace des administrateurs (destination de connexion d'avant {@code /accueil}). */
-		private static final TuileApp TUILE_CONSOLE_ADMIN = new TuileApp("Console admin", "bi-gear", "primaire",
-				"/admin/console");
+		/** Tuile d'un écran du socle, réservée aux autorités listées. */
+		private record TuileSocle(TuileApp tuile, Set<String> roles) {
+		}
 
-		/** Ancien espace des utilisateurs ESN (non administrateurs). */
-		private static final TuileApp TUILE_ESPACE_ESN = new TuileApp("Espace ESN", "bi-building", "primaire",
-				"/intra");
+		private static TuileSocle socle(String libelle, String icone, String url, String... roles) {
+			return new TuileSocle(new TuileApp(libelle, icone, "primaire", url),
+					Arrays.stream(roles).map(r -> "ROLE_" + r).collect(Collectors.toUnmodifiableSet()));
+		}
 
-		/** Ancien espace des autres utilisateurs connectés (ni admin, ni ESN). */
-		private static final TuileApp TUILE_MON_ESPACE = new TuileApp("Mon espace", "bi-person-circle", "primaire",
-				"/espace");
+		/**
+		 * Écrans de l'intranet du socle (remplacent les anciens tableaux de bord {@code /intra}) : un administrateur les
+		 * voit tous, les autres selon leur rôle.
+		 */
+		private static final List<TuileSocle> TUILES_INTRA = List.of(
+				socle("Fiches clients", "bi-people", "/intra/customers", "ADMIN", "USER"),
+				socle("Utilisateurs", "bi-person-gear", "/intra/users", "ADMIN"),
+				socle("Rôles", "bi-shield-lock", "/intra/roles", "ADMIN"),
+				socle("Équipes", "bi-diagram-2", "/intra/teams", "ADMIN"),
+				socle("Messagerie", "bi-envelope", "/intra/mail/accounts", "ADMIN"),
+				socle("Paramètres du site", "bi-sliders", "/intra/settings/site", "ADMIN"),
+				socle("Société", "bi-building-gear", "/intra/settings/company", "ADMIN"),
+				socle("Demandes de société connue", "bi-inbox", "/intra/demandes-societe-connue", "ADMIN"),
+				socle("Pages du site", "bi-file-earmark-richtext", "/intra/pages", "ADMIN", "MARKETING"),
+				socle("Menu du site", "bi-list", "/intra/menu", "ADMIN", "MARKETING"),
+				socle("Médiathèque", "bi-images", "/intra/images", "ADMIN", "MARKETING"));
+
+		/**
+		 * Écrans de l'espace client du socle (remplacent l'ancien tableau de bord {@code /espace}) : jamais pour un
+		 * administrateur.
+		 */
+		private static final List<TuileSocle> TUILES_ESPACE = List.of(
+				socle("Mon profil", "bi-person-circle", "/espace/profile", "CLIENT", "GESTIONNAIRE"),
+				socle("Mes comptes", "bi-person-lines-fill", "/espace/accounts", "CLIENT", "GESTIONNAIRE"),
+				socle("Ma société", "bi-building", "/espace/company", "GESTIONNAIRE"),
+				socle("Mes collaborateurs", "bi-people-fill", "/espace/team", "GESTIONNAIRE"));
 
 		private final NavigationService navigation;
 
@@ -138,22 +165,27 @@ public class AppsAdvice {
 						liste.addAll(TUILES_SERVEURS);
 					}
 				}
-				// Anciennes destinations de connexion (même logique que CustomTenantSuccessHandler avant /accueil).
-				Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-				if (auth != null && auth.isAuthenticated() && !(auth instanceof AnonymousAuthenticationToken)) {
-					if (adminDuServeur()) {
-						liste.add(TUILE_CONSOLE_ADMIN);
-					}
-					else if (auth.getPrincipal() instanceof CustomUserDetails d && d.hasEsnRole()) {
-						liste.add(TUILE_ESPACE_ESN);
-					}
-					else {
-						liste.add(TUILE_MON_ESPACE);
-					}
+				Set<String> roles = rolesCourants();
+				if (roles.contains("ROLE_ADMIN")) {
+					TUILES_INTRA.forEach(t -> liste.add(t.tuile()));
+				}
+				else {
+					Stream.concat(TUILES_INTRA.stream(), TUILES_ESPACE.stream())
+						.filter(t -> t.roles().stream().anyMatch(roles::contains))
+						.forEach(t -> liste.add(t.tuile()));
 				}
 				tuiles = List.copyOf(liste);
 			}
 			return tuiles;
+		}
+
+		/** Autorités du compte connecté ; aucune pour un anonyme ou sans authentification. */
+		private static Set<String> rolesCourants() {
+			Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+			if (auth == null || !auth.isAuthenticated() || auth instanceof AnonymousAuthenticationToken) {
+				return Set.of();
+			}
+			return auth.getAuthorities().stream().map(a -> a.getAuthority()).collect(Collectors.toUnmodifiableSet());
 		}
 
 		/** Même condition que la règle de sécurité de {@code /admin/**} : rôle ROLE_ADMIN. */

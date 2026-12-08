@@ -5,7 +5,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
-import java.util.Set;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -14,15 +13,12 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 
-import com.logicielpourtous.site.features.auth.CustomUserDetails;
 import com.logicielpourtous.site.features.plateforme.AppsAdvice.Apps;
-import com.logicielpourtous.site.features.role.Role;
-import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.plateforme.AppsAdvice.TuileApp;
 import com.logicielpourtous.site.features.plateforme.NavigationService.Tuile;
 import com.logicielpourtous.site.sdk.ZoneNavigation;
 
-/** Tuile « Apparence » du noyau : réservée à ROLE_ADMIN (comme l'écran {@code /admin/apparence}), jamais pour les autres. */
+/** Tuiles du noyau : administration (ROLE_ADMIN), puis tuiles du socle filtrées par rôle (intranet ou espace client). */
 class AppsAdviceTest {
 
 	@AfterEach
@@ -43,8 +39,26 @@ class AppsAdviceTest {
 		return new AppsAdvice(navigation, environnement).apps();
 	}
 
+
+	private static NavigationService navigationVide() {
+		NavigationService navigation = mock(NavigationService.class);
+		when(navigation.tuilesAutorisees(null)).thenReturn(List.of());
+		return navigation;
+	}
+
+	/** Les 11 tuiles de l'intranet du socle, dans l'ordre d'affichage. */
+	private static final List<String> TUILES_INTRA = List.of("Fiches clients", "Utilisateurs", "Rôles", "Équipes",
+			"Messagerie", "Paramètres du site", "Société", "Demandes de société connue", "Pages du site", "Menu du site",
+			"Médiathèque");
+
+	private static List<String> concat(List<String> debut, List<String> fin) {
+		List<String> tout = new java.util.ArrayList<>(debut);
+		tout.addAll(fin);
+		return tout;
+	}
+
 	@Test
-	void l_admin_recoit_la_tuile_apparence_apres_les_tuiles_des_plugins() {
+	void l_admin_du_maitre_recoit_plugins_puis_administration_puis_les_tuiles_intra() {
 		NavigationService navigation = mock(NavigationService.class);
 		when(navigation.tuilesAutorisees(null)).thenReturn(
 				List.of(new Tuile("clients", "Clients", "people", "/liste", ZoneNavigation.PARTENAIRE, "1.0.0")));
@@ -52,7 +66,8 @@ class AppsAdviceTest {
 
 		List<TuileApp> tuiles = apps(navigation).tuiles();
 
-		assertThat(tuiles).extracting(TuileApp::libelle).containsExactly("Clients", "Apparence", "Plugins", "Serveurs", "Comptes licence", "Fédération", "Doublons sociétés", "Console admin");
+		assertThat(tuiles).extracting(TuileApp::libelle).containsExactlyElementsOf(concat(List.of("Clients",
+				"Apparence", "Plugins", "Serveurs", "Comptes licence", "Fédération", "Doublons sociétés"), TUILES_INTRA));
 		TuileApp apparence = tuiles.get(1);
 		assertThat(apparence.url()).isEqualTo("/admin/apparence");
 		assertThat(apparence.icone()).isEqualTo("bi-palette");
@@ -60,20 +75,25 @@ class AppsAdviceTest {
 	}
 
 	@Test
-	void un_utilisateur_sans_role_admin_ne_recoit_pas_la_tuile_apparence() {
-		NavigationService navigation = mock(NavigationService.class);
-		when(navigation.tuilesAutorisees(null)).thenReturn(List.of());
-		connecte("ROLE_GESTIONNAIRE", "ROLE_USER");
+	void les_tuiles_intra_ont_les_adresses_et_icones_du_socle() {
+		connecte("ROLE_ADMIN");
+		List<TuileApp> tuiles = apps(navigationVide()).tuiles();
+		List<TuileApp> intra = tuiles.subList(tuiles.size() - TUILES_INTRA.size(), tuiles.size());
 
-		assertThat(apps(navigation).tuiles()).extracting(TuileApp::libelle).containsExactly("Mon espace");
+		assertThat(intra).extracting(TuileApp::url).containsExactly("/intra/customers", "/intra/users", "/intra/roles",
+				"/intra/teams", "/intra/mail/accounts", "/intra/settings/site", "/intra/settings/company",
+				"/intra/demandes-societe-connue", "/intra/pages", "/intra/menu", "/intra/images");
+		assertThat(intra).extracting(TuileApp::icone).containsExactly("bi-people", "bi-person-gear", "bi-shield-lock",
+				"bi-diagram-2", "bi-envelope", "bi-sliders", "bi-building-gear", "bi-inbox", "bi-file-earmark-richtext",
+				"bi-list", "bi-images");
+		assertThat(intra).allSatisfy(t -> assertThat(t.couleur()).isEqualTo("primaire"));
 	}
 
 	@Test
-	void sans_authentification_aucune_tuile_apparence() {
-		NavigationService navigation = mock(NavigationService.class);
-		when(navigation.tuilesAutorisees(null)).thenReturn(List.of());
-
-		assertThat(apps(navigation).tuiles()).isEmpty();
+	void un_administrateur_ne_recoit_aucune_tuile_de_l_espace_client_meme_avec_un_role_client() {
+		connecte("ROLE_ADMIN", "ROLE_GESTIONNAIRE", "ROLE_CLIENT");
+		assertThat(apps(navigationVide()).tuiles()).extracting(TuileApp::url)
+			.noneMatch(url -> url.startsWith("/espace"));
 	}
 
 	@Test
@@ -82,118 +102,98 @@ class AppsAdviceTest {
 		when(navigation.tuilesAutorisees(null)).thenThrow(new IllegalStateException("panne"));
 		connecte("ROLE_ADMIN");
 
-		assertThat(apps(navigation).tuiles()).extracting(TuileApp::libelle).containsExactly("Apparence", "Plugins", "Serveurs", "Comptes licence", "Fédération", "Doublons sociétés", "Console admin");
+		assertThat(apps(navigation).tuiles()).extracting(TuileApp::libelle).containsExactlyElementsOf(concat(
+				List.of("Apparence", "Plugins", "Serveurs", "Comptes licence", "Fédération", "Doublons sociétés"),
+				TUILES_INTRA));
 	}
 
 	@Test
 	void la_tuile_plugins_est_pour_l_admin_du_maitre_seulement() {
-		NavigationService navigation = mock(NavigationService.class);
-		when(navigation.tuilesAutorisees(null)).thenReturn(List.of());
 		connecte("ROLE_ADMIN");
 
-		TuileApp plugins = apps(navigation).tuiles().get(1);
+		TuileApp plugins = apps(navigationVide()).tuiles().get(1);
 		assertThat(plugins.libelle()).isEqualTo("Plugins");
 		assertThat(plugins.url()).isEqualTo("/admin/plugins");
 		assertThat(plugins.icone()).isEqualTo("bi-puzzle");
 		assertThat(plugins.couleur()).isEqualTo("primaire");
 
 		// Rôle MASTER explicite, casse indifférente : toujours le Maître.
-		assertThat(apps(navigation, new MockEnvironment().withProperty("app.role", "master")).tuiles())
+		assertThat(apps(navigationVide(), new MockEnvironment().withProperty("app.role", "master")).tuiles())
 			.extracting(TuileApp::libelle).contains("Plugins");
-		// Serveur annexe : Apparence reste, pas Plugins.
-		assertThat(apps(navigation, new MockEnvironment().withProperty("app.role", "PARTNER")).tuiles())
-			.extracting(TuileApp::libelle).containsExactly("Apparence", "Administrateurs fédérés", "Console admin");
+		// Serveur annexe : Apparence et administrateurs fédérés, pas Plugins, puis les tuiles intra.
+		assertThat(apps(navigationVide(), new MockEnvironment().withProperty("app.role", "PARTNER")).tuiles())
+			.extracting(TuileApp::libelle)
+			.containsExactlyElementsOf(concat(List.of("Apparence", "Administrateurs fédérés"), TUILES_INTRA));
 	}
 
 	@Test
 	void les_tuiles_de_gestion_des_serveurs_pointent_vers_les_pages_existantes_et_restent_au_maitre() {
-		NavigationService navigation = mock(NavigationService.class);
-		when(navigation.tuilesAutorisees(null)).thenReturn(List.of());
 		connecte("ROLE_ADMIN");
 
-		List<TuileApp> tuiles = apps(navigation).tuiles();
+		List<TuileApp> tuiles = apps(navigationVide()).tuiles();
 		assertThat(tuiles).extracting(TuileApp::url).contains("/intra/licence/serveurs", "/intra/licence/comptes",
 				"/intra/licence/federation", "/intra/societes/doublons");
 		assertThat(tuiles).allSatisfy(t -> assertThat(t.icone()).startsWith("bi-"));
 
-		// serveur annexe : ni ces tuiles ni Plugins (seul Apparence reste, déjà testé plus haut)
-		assertThat(apps(navigation, new MockEnvironment().withProperty("app.role", "PARTNER")).tuiles())
+		// serveur annexe : ni ces tuiles ni Plugins
+		assertThat(apps(navigationVide(), new MockEnvironment().withProperty("app.role", "PARTNER")).tuiles())
 			.extracting(TuileApp::url).doesNotContain("/intra/licence/serveurs", "/intra/societes/doublons");
 	}
 
 	@Test
-	void sans_role_admin_pas_de_tuile_plugins_meme_sur_le_maitre() {
-		NavigationService navigation = mock(NavigationService.class);
-		when(navigation.tuilesAutorisees(null)).thenReturn(List.of());
+	void sans_role_admin_pas_de_tuile_d_administration_meme_sur_le_maitre() {
+		connecte("ROLE_GESTIONNAIRE", "ROLE_USER");
+		assertThat(apps(navigationVide()).tuiles()).extracting(TuileApp::libelle)
+			.doesNotContain("Plugins", "Apparence", "Serveurs", "Utilisateurs");
+	}
+
+	@Test
+	void un_technicien_ne_recoit_aucune_tuile_du_socle() {
+		connecte("ROLE_TECHNICIEN", "ROLE_ESN_USER");
+		assertThat(apps(navigationVide()).tuiles()).isEmpty();
+	}
+
+	@Test
+	void un_utilisateur_recoit_les_fiches_clients() {
+		connecte("ROLE_USER", "ROLE_ESN_USER");
+		List<TuileApp> tuiles = apps(navigationVide()).tuiles();
+		assertThat(tuiles).extracting(TuileApp::libelle).containsExactly("Fiches clients");
+		assertThat(tuiles.get(0).url()).isEqualTo("/intra/customers");
+	}
+
+	@Test
+	void le_marketing_recoit_les_pages_le_menu_et_la_mediatheque() {
+		connecte("ROLE_MARKETING", "ROLE_ESN_USER");
+		assertThat(apps(navigationVide()).tuiles()).extracting(TuileApp::libelle)
+			.containsExactly("Pages du site", "Menu du site", "Médiathèque");
+	}
+
+	@Test
+	void un_gestionnaire_recoit_les_quatre_tuiles_de_l_espace_client() {
 		connecte("ROLE_GESTIONNAIRE");
-
-		assertThat(apps(navigation).tuiles()).extracting(TuileApp::libelle).doesNotContain("Plugins", "Apparence");
-	}
-
-	private static CustomUserDetails detailsAvecRole(Role role) {
-		User u = new User();
-		u.setEmail("e@exemple.fr");
-		u.setPassword("x");
-		u.setActive(true);
-		u.setRoles(Set.of(role));
-		return new CustomUserDetails(u);
-	}
-
-	private static void connecteAvecPrincipal(Object principal, String... roles) {
-		SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(principal, "x",
-				java.util.Arrays.stream(roles).map(SimpleGrantedAuthority::new).toList()));
-	}
-
-	private static NavigationService navigationVide() {
-		NavigationService navigation = mock(NavigationService.class);
-		when(navigation.tuilesAutorisees(null)).thenReturn(List.of());
-		return navigation;
-	}
-
-	@Test
-	void admin_du_maitre_recoit_la_console_admin() {
-		connecte("ROLE_ADMIN");
-		List<TuileApp> tuiles = apps(navigationVide(), new MockEnvironment().withProperty("app.role", "MASTER")).tuiles();
-		TuileApp console = tuiles.get(tuiles.size() - 1);
-		assertThat(console.libelle()).isEqualTo("Console admin");
-		assertThat(console.url()).isEqualTo("/admin/console");
-		assertThat(console.icone()).isEqualTo("bi-gear");
-		assertThat(tuiles).extracting(TuileApp::libelle).doesNotContain("Espace ESN", "Mon espace");
-	}
-
-	@Test
-	void admin_d_un_serveur_annexe_recoit_la_console_admin() {
-		connecte("ROLE_ADMIN");
-		assertThat(apps(navigationVide(), new MockEnvironment().withProperty("app.role", "PARTNER")).tuiles())
-			.extracting(TuileApp::libelle).containsExactly("Apparence", "Administrateurs fédérés", "Console admin");
-	}
-
-	@Test
-	void utilisateur_esn_recoit_espace_esn_et_pas_mon_espace() {
-		connecteAvecPrincipal(detailsAvecRole(new Role("TECH", "Tech", "ESN")), "ROLE_ESN_USER");
 		List<TuileApp> tuiles = apps(navigationVide()).tuiles();
-		assertThat(tuiles).extracting(TuileApp::libelle).containsExactly("Espace ESN");
-		assertThat(tuiles.get(0).url()).isEqualTo("/intra");
-		assertThat(tuiles.get(0).icone()).isEqualTo("bi-building");
+		assertThat(tuiles).extracting(TuileApp::libelle).containsExactly("Mon profil", "Mes comptes", "Ma société",
+				"Mes collaborateurs");
+		assertThat(tuiles).extracting(TuileApp::url).containsExactly("/espace/profile", "/espace/accounts",
+				"/espace/company", "/espace/team");
+		assertThat(tuiles).extracting(TuileApp::icone).containsExactly("bi-person-circle", "bi-person-lines-fill",
+				"bi-building", "bi-people-fill");
 	}
 
 	@Test
-	void client_simple_recoit_mon_espace() {
-		connecteAvecPrincipal(detailsAvecRole(new Role("CLIENT", "Client", "CLIENT")), "ROLE_CLIENT");
-		List<TuileApp> tuiles = apps(navigationVide()).tuiles();
-		assertThat(tuiles).extracting(TuileApp::libelle).containsExactly("Mon espace");
-		assertThat(tuiles.get(0).url()).isEqualTo("/espace");
-		assertThat(tuiles.get(0).icone()).isEqualTo("bi-person-circle");
+	void un_client_recoit_son_profil_et_ses_comptes() {
+		connecte("ROLE_CLIENT");
+		assertThat(apps(navigationVide()).tuiles()).extracting(TuileApp::libelle)
+			.containsExactly("Mon profil", "Mes comptes");
 	}
 
 	@Test
-	void principal_d_un_autre_type_pas_de_tuile_esn_mais_mon_espace() {
-		connecteAvecPrincipal("autre", "ROLE_ESN_USER");
-		assertThat(apps(navigationVide()).tuiles()).extracting(TuileApp::libelle).containsExactly("Mon espace");
+	void sans_authentification_aucune_tuile() {
+		assertThat(apps(navigationVide()).tuiles()).isEmpty();
 	}
 
 	@Test
-	void anonyme_aucune_tuile_d_espace() {
+	void anonyme_aucune_tuile() {
 		SecurityContextHolder.getContext().setAuthentication(new org.springframework.security.authentication
 				.AnonymousAuthenticationToken("k", "anonymousUser", List.of(new SimpleGrantedAuthority("ROLE_ANONYMOUS"))));
 		assertThat(apps(navigationVide()).tuiles()).isEmpty();

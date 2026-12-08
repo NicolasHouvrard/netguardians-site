@@ -55,7 +55,7 @@ public class EspaceModulesAdvice {
         boolean isInternalUser = auth != null && auth.getAuthorities().stream()
                 .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN")
                             || a.getAuthority().equals("ROLE_USER"));
-        if (isInternalUser) return "redirect:/espace";
+        if (isInternalUser) return "redirect:/accueil";
         model.addAttribute("customer", null);
         return "espace/not-linked";
     }

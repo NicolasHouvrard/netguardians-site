@@ -64,52 +64,6 @@
             color: #fbbf24 !important;
             background: rgba(251,191,36,.12);
         }
-        /* ── Bande 2 : méga-menu modules ── */
-        .intra-module-nav {
-            background: #1e293b;
-            border-bottom: 1px solid rgba(255,255,255,.06);
-        }
-        .intra-module-nav .btn-group-label {
-            color: rgba(255,255,255,.5);
-            font-size: .72rem;
-            text-transform: uppercase;
-            letter-spacing: .06em;
-            padding: .35rem .75rem;
-            white-space: nowrap;
-        }
-        .intra-module-nav .nav-link {
-            color: rgba(255,255,255,.65);
-            font-size: .82rem;
-            padding: .35rem .75rem;
-            border-radius: .3rem;
-            white-space: nowrap;
-        }
-        .intra-module-nav .nav-link:hover,
-        .intra-module-nav .dropdown-toggle.show {
-            color: #fff;
-            background: rgba(255,255,255,.1);
-        }
-        .intra-module-nav .dropdown-menu {
-            background: #0f172a;
-            border: 1px solid rgba(255,255,255,.1);
-            min-width: 200px;
-        }
-        .intra-module-nav .dropdown-item {
-            color: rgba(255,255,255,.75);
-            font-size: .84rem;
-            padding: .45rem 1rem;
-        }
-        .intra-module-nav .dropdown-item:hover {
-            background: #6366f1;
-            color: #fff;
-        }
-        .intra-module-nav .dropdown-item i { width: 18px; }
-        .intra-module-nav .group-sep {
-            width: 1px;
-            background: rgba(255,255,255,.1);
-            align-self: stretch;
-            margin: .2rem .25rem;
-        }
         .intra-main {
             background: #f1f5f9;
             min-height: calc(100vh - 98px);
@@ -123,7 +77,7 @@
 <nav class="intra-topnav navbar navbar-expand py-1">
     <div class="container-fluid px-3">
 
-        <a href="/intra" class="navbar-brand me-3">
+        <a href="/accueil" class="navbar-brand me-3">
             <i class="fas fa-network-wired me-2" style="color:#6366f1"></i>
             Portail ESN
             <span class="brand-badge ms-1">PRO</span>
@@ -145,24 +99,23 @@
             </span>
         </div>
 
-        <!-- Onglets dashboard : Accueil fixe + onglets dynamiques depuis DB -->
+        <!-- Accueil à tuiles + demandes de société connue (administrateurs) -->
         <ul class="navbar-nav flex-row gap-1 me-auto">
             <li class="nav-item">
-                <a class="nav-link rounded" href="/intra"
-                   th:classappend="${currentUri != null and (currentUri == '/intra' or currentUri == '/intra/')} ? ' active fw-semibold' : ''">
+                <a class="nav-link rounded" href="/accueil">
                     <i class="fas fa-gauge-high me-1"></i>Accueil
                 </a>
             </li>
-            <th:block th:if="${intraDashboards != null}" th:each="tab : ${intraDashboards}">
-                <li class="nav-item">
-                    <a class="nav-link rounded"
-                       th:href="@{/intra/dashboard/{slug}(slug=${tab.slug})}"
-                       th:classappend="${(currentDashboardObj != null and currentDashboardObj.id == tab.id) or (currentUri != null and currentUri.startsWith('/intra/dashboard/' + tab.slug))} ? ' active fw-semibold' : ''">
-                        <i th:class="${tab.icon} + ' me-1'"></i>
-                        <span th:text="${tab.name}"></span>
-                    </a>
-                </li>
-            </th:block>
+            <li class="nav-item" th:if="${demandesSocieteConnueNonTraitees != null}">
+                <a class="nav-link rounded" href="/intra/demandes-societe-connue"
+                   th:classappend="${currentUri != null and currentUri.startsWith('/intra/demandes-societe-connue')} ? ' active fw-semibold' : ''">
+                    <i class="fas fa-building-circle-exclamation me-1"></i>Demandes de société connue
+                    <span class="badge rounded-pill ms-1"
+                          th:classappend="${demandesSocieteConnueNonTraitees > 0} ? 'bg-danger' : 'bg-secondary'"
+                          th:attr="data-compteur-demandes=${demandesSocieteConnueNonTraitees}"
+                          th:text="${demandesSocieteConnueNonTraitees}">0</span>
+                </a>
+            </li>
         </ul>
 
         <!-- Paramètres -->
@@ -175,50 +128,10 @@
                     <li><h6 class="dropdown-header" style="font-size:.7rem">Paramètres</h6></li>
                     <li><a class="dropdown-item" href="/intra/settings/company"><i class="fas fa-building me-2"></i>Mon entreprise</a></li>
                     <li><a class="dropdown-item" href="/intra/settings/site"><i class="fas fa-globe me-2"></i>Paramètres du site</a></li>
-                    <li><hr class="dropdown-divider"></li>
-                    <li><a class="dropdown-item" href="/intra/accounting/setup"><i class="fas fa-calculator me-2"></i>Plan comptable</a></li>
                 </ul>
             </li>
         </ul>
     </div>
-</nav>
-
-<!-- ── Bande 2 : méga-menu modules par sous-catégorie ──────────────────────── -->
-<nav th:if="${currentDashboardModuleGroups != null and !currentDashboardModuleGroups.isEmpty()}"
-     class="intra-module-nav py-1 px-3 d-flex align-items-center gap-1 flex-wrap">
-
-    <th:block th:each="entry, iter : ${currentDashboardModuleGroups}">
-        <!-- Séparateur entre groupes -->
-        <div th:if="${!iter.first}" class="group-sep d-none d-md-block"></div>
-
-        <!-- Groupe avec sous-catégorie : dropdown -->
-        <div th:if="${#lists.size(entry.value) > 1}" class="dropdown">
-            <a href="#" class="nav-link dropdown-toggle d-flex align-items-center gap-1"
-               data-bs-toggle="dropdown" role="button">
-                <span th:text="${entry.key}"></span>
-            </a>
-            <ul class="dropdown-menu shadow">
-                <li th:each="m : ${entry.value}">
-                    <a class="dropdown-item d-flex align-items-center gap-2"
-                       th:href="${m.url}"
-                       th:classappend="${currentUri != null and currentUri.startsWith(m.url)} ? ' active' : ''">
-                        <i th:class="${m.icon}" th:style="'color:' + ${m.color}"></i>
-                        <span th:text="${m.title}"></span>
-                    </a>
-                </li>
-            </ul>
-        </div>
-
-        <!-- Groupe avec 1 seul module : lien direct -->
-        <th:block th:if="${#lists.size(entry.value) == 1}">
-            <a class="nav-link d-flex align-items-center gap-1"
-               th:href="${entry.value[0].url}"
-               th:classappend="${currentUri != null and currentUri.startsWith(entry.value[0].url)} ? ' active fw-semibold' : ''">
-                <i th:class="${entry.value[0].icon}" th:style="'color:' + ${entry.value[0].color}"></i>
-                <span th:text="${entry.value[0].title}"></span>
-            </a>
-        </th:block>
-    </th:block>
 </nav>
 
 <main class="intra-main p-4">
