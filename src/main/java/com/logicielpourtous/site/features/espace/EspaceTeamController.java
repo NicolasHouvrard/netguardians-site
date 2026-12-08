@@ -8,6 +8,7 @@ import com.logicielpourtous.site.features.portal.PortalUserService;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -18,6 +19,7 @@ import java.util.*;
 
 @Controller
 @RequestMapping("/espace/team")
+@PreAuthorize("hasAnyRole('GESTIONNAIRE', 'ADMIN')")
 public class EspaceTeamController {
 
     private final UserRepository       userRepository;

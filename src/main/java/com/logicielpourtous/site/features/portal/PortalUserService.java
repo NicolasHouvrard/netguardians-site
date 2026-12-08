@@ -11,6 +11,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -47,9 +48,19 @@ public class PortalUserService {
         return Optional.of(new CreationResult(user, tempPwd));
     }
 
-    /** Crée un compte portail à partir d'un email / nom explicites (inscription prospect). */
+    /** Rôles qu'un compte de portail peut recevoir par {@link #createExplicit}. */
+    public static final Set<String> ROLES_PORTAIL = Set.of("CLIENT", "GESTIONNAIRE");
+
+    /**
+     * Crée un compte portail à partir d'un email / nom explicites (inscription prospect).
+     *
+     * @throws IllegalArgumentException si le rôle n'est pas l'un des {@link #ROLES_PORTAIL}
+     */
     public CreationResult createExplicit(String email, String fullName, String rawPassword,
                                          Long customerId, String roleName) {
+        if (!ROLES_PORTAIL.contains(roleName)) {
+            throw new IllegalArgumentException("Rôle non disponible pour un compte de portail.");
+        }
         User user = buildUser(email, fullName, customerId, rawPassword, roleName);
         userRepository.save(user);
         return new CreationResult(user, rawPassword);
