@@ -1,9 +1,5 @@
-package com.logicielpourtous.site.features.site;
+package com.logicielpourtous.site.features.pages;
 
-import com.logicielpourtous.site.features.pages.PageType;
-import com.logicielpourtous.site.features.pages.PublicPage;
-import com.logicielpourtous.site.features.pages.PublicPageRepository;
-import com.logicielpourtous.site.features.shop.ShopProductRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Controller;
@@ -15,16 +11,13 @@ import java.util.List;
 @Controller
 public class SitemapController {
 
-    private final PublicPageRepository  publicPageRepository;
-    private final ShopProductRepository shopProductRepository;
+    private final PublicPageRepository publicPageRepository;
 
     @Value("${shop.base-url:http://localhost:8080}")
     private String baseUrl;
 
-    public SitemapController(PublicPageRepository publicPageRepository,
-                             ShopProductRepository shopProductRepository) {
-        this.publicPageRepository  = publicPageRepository;
-        this.shopProductRepository = shopProductRepository;
+    public SitemapController(PublicPageRepository publicPageRepository) {
+        this.publicPageRepository = publicPageRepository;
     }
 
     @GetMapping(value = "/sitemap.xml", produces = MediaType.APPLICATION_XML_VALUE)
@@ -56,13 +49,6 @@ public class SitemapController {
         }
         if (!blogPosts.isEmpty()) {
             xml.append("<url><loc>").append(baseUrl).append("/blog</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>");
-        }
-
-        // Boutique
-        xml.append("<url><loc>").append(baseUrl).append("/boutique</loc><changefreq>daily</changefreq><priority>0.8</priority></url>");
-        for (var sp : shopProductRepository.findPublishedOrderByDisplayOrder()) {
-            xml.append("<url><loc>").append(baseUrl).append("/boutique/").append(sp.getSlug())
-               .append("</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>");
         }
 
         xml.append("</urlset>");

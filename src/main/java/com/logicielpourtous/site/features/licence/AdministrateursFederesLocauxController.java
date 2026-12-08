@@ -53,7 +53,7 @@ public class AdministrateursFederesLocauxController {
         model.addAttribute("lignes", lignes);
         model.addAttribute("estMaitre", serverRole.getRole() == ServerRole.MASTER);
         model.addAttribute("titre", "Administrateurs fédérés");
-        model.addAttribute("fil", List.of(Map.of("libelle", "Administration", "url", "/admin"),
+        model.addAttribute("fil", List.of(Map.of("libelle", "Administration", "url", "/accueil"),
                 Map.of("libelle", "Administrateurs fédérés")));
         return "admin/administrateurs-federes";
     }

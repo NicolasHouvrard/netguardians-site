@@ -7,7 +7,7 @@
 
     <!-- Accès direct Console Admin (ADMIN uniquement) -->
     <a sec:authorize="hasRole('ADMIN')"
-       href="/admin/console"
+       href="/accueil"
        class="btn btn-sm btn-outline-warning"
        title="Console Admin">
         <i class="fas fa-cogs me-1"></i>Admin
@@ -46,7 +46,7 @@
             <li sec:authorize="hasAnyRole('ADMIN','USER')"><hr class="dropdown-divider my-1"></li>
 
             <li sec:authorize="hasRole('ADMIN')">
-                <a class="dropdown-item" href="/admin/console">
+                <a class="dropdown-item" href="/accueil">
                     <i class="fas fa-cogs me-2 text-warning"></i>Console Admin
                 </a>
             </li>

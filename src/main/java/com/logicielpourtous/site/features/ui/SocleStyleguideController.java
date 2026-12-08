@@ -46,7 +46,7 @@ public class SocleStyleguideController {
 		remplirListe(model, q);
 		model.addAttribute("titre", "Socle : gabarits");
 		model.addAttribute("moduleActif", "Socle");
-		model.addAttribute("fil", List.of(Map.of("libelle", "Administration", "url", "/admin"),
+		model.addAttribute("fil", List.of(Map.of("libelle", "Administration", "url", "/accueil"),
 				Map.of("libelle", "Gabarits du socle")));
 		model.addAttribute("actionsPanneau", List.of(Map.of("libelle", "Nouveau", "url", "/admin/socle")));
 		model.addAttribute("recherche", Map.of("url", "/admin/socle/liste", "cible", "#liste"));

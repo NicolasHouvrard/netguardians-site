@@ -136,7 +136,7 @@ public class PluginsEcranController {
 		model.addAttribute("titre", "Plugins");
 		model.addAttribute("moduleActif", "plugins");
 		model.addAttribute("fil",
-				List.of(Map.of("libelle", "Administration", "url", "/admin"), Map.of("libelle", "Plugins")));
+				List.of(Map.of("libelle", "Administration", "url", "/accueil"), Map.of("libelle", "Plugins")));
 		return VUE;
 	}
 

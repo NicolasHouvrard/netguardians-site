@@ -38,21 +38,13 @@
 
         <ul class="nav flex-column gap-1 flex-grow-1">
 
-            <li class="nav-item">
-                <a class="nav-link"
-                   th:classappend="${currentUri != null and currentUri == '/admin/console' ? ' active' : ''}"
-                   href="/admin/console">
-                    <i class="fas fa-tachometer-alt me-2"></i>Console
-                </a>
-            </li>
-
             <!-- Site -->
             <li><span class="adm-section">Site</span></li>
 
             <li class="nav-item">
                 <a class="nav-link"
-                   th:classappend="${currentUri != null and currentUri.startsWith('/admin/pages') ? ' active' : ''}"
-                   href="/admin/pages">
+                   th:classappend="${currentUri != null and currentUri.startsWith('/intra/pages') ? ' active' : ''}"
+                   href="/intra/pages">
                     <i class="fas fa-file-alt me-2"></i>Pages &amp; Menus
                 </a>
             </li>
@@ -84,46 +76,8 @@
                 </a>
             </li>
 
-            <!-- Intégrations -->
-            <li><span class="adm-section">Intégrations</span></li>
-
-            <li class="nav-item">
-                <a class="nav-link"
-                   th:classappend="${currentUri != null and currentUri.startsWith('/admin/ninja') ? ' active' : ''}"
-                   href="/admin/ninja/config">
-                    <i class="fas fa-shield-alt me-2"></i>NinjaOne RMM
-                </a>
-            </li>
-
-            <!-- Abonnements -->
-            <li><span class="adm-section">Abonnements</span></li>
-
-            <li class="nav-item">
-                <a class="nav-link"
-                   th:classappend="${currentUri != null and currentUri.startsWith('/admin/subscription-plans') ? ' active' : ''}"
-                   href="/admin/subscription-plans">
-                    <i class="fas fa-box-open me-2"></i>Formules
-                </a>
-            </li>
-
-            <li class="nav-item">
-                <a class="nav-link"
-                   th:classappend="${currentUri != null and currentUri.startsWith('/admin/subscription-categories') ? ' active' : ''}"
-                   href="/admin/subscription-categories">
-                    <i class="fas fa-tags me-2"></i>Categories
-                </a>
-            </li>
-
             <!-- Exploitation -->
             <li><span class="adm-section">Exploitation</span></li>
-
-            <li class="nav-item">
-                <a class="nav-link"
-                   th:classappend="${currentUri != null and currentUri.startsWith('/intra') ? ' active' : ''}"
-                   href="/intra/dashboard">
-                    <i class="fas fa-server me-2"></i>Console ESN
-                </a>
-            </li>
 
             <li class="nav-item">
                 <a class="nav-link"

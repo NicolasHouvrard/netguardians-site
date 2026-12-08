@@ -43,12 +43,6 @@
                 </ul>
 
                 <ul class="navbar-nav ms-auto">
-                    <li class="nav-item">
-                        <a class="nav-link" th:href="@{/boutique}"
-                           th:classappend="${#strings.startsWith(currentUri,'/boutique')} ? 'active' : ''">
-                            <i class="fas fa-shop me-1"></i>Boutique
-                        </a>
-                    </li>
                     <li sec:authorize="isAuthenticated()" th:insert="~{header/connected :: header-connected}"></li>
                     <li sec:authorize="not isAuthenticated()" th:insert="~{header/public :: header-public}"></li>
                 </ul>

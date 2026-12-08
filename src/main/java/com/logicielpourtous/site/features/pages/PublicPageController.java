@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Optional;
 
 @Controller
 public class PublicPageController {
@@ -22,6 +23,20 @@ public class PublicPageController {
         this.pageRepository = pageRepository;
         this.pageRenderService = pageRenderService;
         this.menuItemRepository = menuItemRepository;
+    }
+
+    // ─── Accueil ─────────────────────────────────────────────────────────────
+
+    @GetMapping("/")
+    public String home(Model model) {
+        Optional<PublicPage> accueil = pageRepository.findFirstByHomePageTrue().filter(PublicPage::isPublished);
+        if (accueil.isEmpty()) {
+            return "public/no-home";
+        }
+        PublicPage page = accueil.get();
+        model.addAttribute("page", page);
+        model.addAttribute("renderedBlocks", pageRenderService.renderBlocks(page.getBlocks()));
+        return "public/page";
     }
 
     // ─── Blog list ───────────────────────────────────────────────────────────

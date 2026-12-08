@@ -77,7 +77,7 @@ public class ApparenceController {
 		remplirApercu(model, styleApercu(effectives(), suivis(), Map.of()));
 		model.addAttribute("titre", "Apparence");
 		model.addAttribute("moduleActif", "Apparence");
-		model.addAttribute("fil", List.of(Map.of("libelle", "Administration", "url", "/admin"), Map.of("libelle", "Apparence")));
+		model.addAttribute("fil", List.of(Map.of("libelle", "Administration", "url", "/accueil"), Map.of("libelle", "Apparence")));
 		return VUE_PAGE;
 	}
 

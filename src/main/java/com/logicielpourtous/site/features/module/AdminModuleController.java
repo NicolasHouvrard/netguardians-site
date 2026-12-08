@@ -15,7 +15,6 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import com.logicielpourtous.site.config.ModuleSecurityInterceptor;
 import com.logicielpourtous.site.features.role.RoleRepository;
-import com.logicielpourtous.site.features.site.PageRepository;
 
 import org.springframework.stereotype.Controller;
 
