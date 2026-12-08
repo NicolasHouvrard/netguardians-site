@@ -157,20 +157,31 @@ class RepriseRegistreServiceTest {
     }
 
     @Test
-    void esnPartenaire_estRepriseCommePartenaireSansProprietaire_numerosNormalises() {
+    void uneFichePartnerEsns_nEstPasReprise() {
         String siren = nouveauSiren();
-        String siret = siretDe(siren);
-        Long id = esn("Esn Reprise", siret.substring(0, 3) + " " + siret.substring(3),
-                NumerosSociete.tvaFrancaise(siren).toLowerCase());
+        Long id = esn("Esn Non Reprise", siretDe(siren), NumerosSociete.tvaFrancaise(siren));
 
-        service.reprendre(false);
+        BilanReprise bilan = service.reprendre(false);
 
+        assertThat(nbLignes(siren)).isZero();
+        assertThat(bilan.details()).noneMatch(d -> d.contains("partner_esns #" + id));
+    }
+
+    @Test
+    void uneLigneDeRegistreHeritePartnerEsns_resteTelleQuelleEtProtegeLaSociete() {
+        String siren = nouveauSiren();
+        String tva = NumerosSociete.tvaFrancaise(siren);
+        registre.enregistrer(TypeSociete.PARTENAIRE, IdentiteSociete.depuis(siren, null, tva), null);
+        jdbc.update("UPDATE societes_identites SET fiche_type = 'partner_esns', fiche_id = 1 WHERE siren = ?", siren);
+        Long id = client("Client Meme Societe", siren, tva, null);
+
+        BilanReprise bilan = service.reprendre(false);
+
+        assertThat(bilan.details()).anyMatch(d -> d.contains("customers #" + id));
         SocieteIdentite l = ligne(siren);
-        assertThat(l).isNotNull();
-        assertThat(l.getType()).isEqualTo(TypeSociete.PARTENAIRE);
-        assertThat(l.getProprietaireTenantId()).isNull();
         assertThat(l.getFicheType()).isEqualTo("partner_esns");
-        assertThat(l.getFicheId()).isEqualTo(id);
+        assertThat(l.getFicheId()).isEqualTo(1L);
+        assertThat(nbLignes(siren)).isEqualTo(1);
     }
 
     @Test

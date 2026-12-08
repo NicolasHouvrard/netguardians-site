@@ -12,7 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Rapport des doublons deja presents dans les tables existantes (clients, tenants, ESN). Les lignes de test
+ * Rapport des doublons deja presents dans les tables existantes (clients, tenants). Les lignes de test
  * utilisent des numeros fictifs (999...) pour ne pas se melanger aux donnees reelles de la base, et chaque
  * test ne regarde que ses propres groupes.
  */
@@ -85,15 +85,22 @@ class RapportDoublonsServiceTest {
 
     @Test
     void unSiretEtUnSirenDeLaMemeSociete_formentUnGroupe() {
-        Long e = esn("ESN", "99900033300012", null);
-        Long c = client("Client", "999000333", null, null);
+        Long s = client("Avec SIRET", null, "99900033300012", null);
+        Long c = client("Avec SIREN", "999000333", null, null);
 
         GroupeDoublon g = groupe("SIREN", "999000333");
 
         assertThat(g).isNotNull();
-        assertThat(g.lignes()).extracting(GroupeDoublon.LigneSource::table)
-                .containsExactlyInAnyOrder("partner_esns", "customers");
-        assertThat(g.lignes()).extracting(GroupeDoublon.LigneSource::id).containsExactlyInAnyOrder(e, c);
+        assertThat(g.lignes()).extracting(GroupeDoublon.LigneSource::table).containsOnly("customers");
+        assertThat(g.lignes()).extracting(GroupeDoublon.LigneSource::id).containsExactlyInAnyOrder(s, c);
+    }
+
+    @Test
+    void uneFichePartnerEsns_nEstPlusLue() {
+        esn("ESN ignoree", "99900077700012", null);
+        client("Client", "999000777", null, null);
+
+        assertThat(groupe("SIREN", "999000777")).isNull();
     }
 
     @Test
@@ -119,12 +126,12 @@ class RapportDoublonsServiceTest {
     @Test
     void unSirenSurUneFicheEtLaTvaFrancaiseSeuleSurUneAutre_formentUnGroupe() {
         Long c = client("Avec SIREN", "999000999", null, null);
-        Long e = esn("ESN avec TVA seulement", null, "FR12999000999");
+        Long t = client("Avec TVA seulement", null, null, "FR12999000999");
 
         GroupeDoublon g = groupe("SIREN", "999000999");
 
         assertThat(g).isNotNull();
-        assertThat(g.lignes()).extracting(GroupeDoublon.LigneSource::id).containsExactlyInAnyOrder(c, e);
+        assertThat(g.lignes()).extracting(GroupeDoublon.LigneSource::id).containsExactlyInAnyOrder(c, t);
     }
 
     @Test

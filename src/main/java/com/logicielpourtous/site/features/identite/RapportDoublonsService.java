@@ -62,9 +62,6 @@ public class RapportDoublonsService {
                     return fiche("tenants", rs.getLong(1), rs.getString(2), rs.getString(3), null,
                             rs.getString(4), "", clientLie);
                 }));
-        fiches.addAll(jdbc.query("SELECT id, company_name, siret, vat_number FROM partner_esns",
-                (rs, i) -> fiche("partner_esns", rs.getLong(1), rs.getString(2), null, rs.getString(3),
-                        rs.getString(4), "", null)));
 
         List<GroupeDoublon> groupes = new ArrayList<>();
         groupes.addAll(grouper("SIREN", fiches, Fiche::siren, false));

@@ -55,7 +55,7 @@ class DoublonsSocietesControllerTest {
                 .andExpect(content().string(containsString("Societe Alpha Test")))
                 .andExpect(content().string(containsString("Societe Beta Test")))
                 .andExpect(content().string(containsString("Aucune fusion automatique")))
-                .andExpect(content().string(containsString("peut aussi apparaître")));
+                .andExpect(content().string(containsString("Vérifiez les liens avant de supprimer")));
     }
 
     @Test

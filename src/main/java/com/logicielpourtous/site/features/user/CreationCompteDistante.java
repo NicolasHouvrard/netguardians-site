@@ -251,15 +251,14 @@ public class CreationCompteDistante {
     }
 
     /**
-     * Libelle de la societe montre a la personne par le Maitre : nom de sa fiche (client ou partenaire), a defaut nom du
+     * Libelle de la societe montre a la personne par le Maitre : nom de sa fiche client, a defaut nom du
      * tenant proprietaire, a defaut celui de ce serveur. Facultatif : {@code null} s'il est introuvable (la demande part
      * quand meme).
      */
     private String libelleSociete(Long societeId) {
         try {
             List<String> noms = jdbc.query("SELECT COALESCE("
-                    + "CASE si.fiche_type WHEN 'customers' THEN (SELECT c.companyname FROM customers c WHERE c.id = si.fiche_id) "
-                    + "WHEN 'partner_esns' THEN (SELECT p.company_name FROM partner_esns p WHERE p.id = si.fiche_id) END, "
+                    + "CASE si.fiche_type WHEN 'customers' THEN (SELECT c.companyname FROM customers c WHERE c.id = si.fiche_id) END, "
                     + "(SELECT t.name FROM tenants t WHERE t.id = si.proprietaire_tenant_id)) "
                     + "FROM societes_identites si WHERE si.id = ?", (rs, i) -> rs.getString(1), societeId);
             String nom = noms.isEmpty() ? null : noms.get(0);

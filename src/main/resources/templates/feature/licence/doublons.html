@@ -17,10 +17,10 @@
     </div>
 
     <p class="text-muted small">
-        Sociétés qui partagent un même SIREN (ou une même TVA pour les sociétés étrangères) dans les clients, les
-        tenants et les ESN. Aucune fusion automatique : corrigez les fiches à la main.
-        <strong>Vérifiez les liens avant de supprimer quoi que ce soit</strong> : une société promue en ESN
-        peut aussi apparaître à la fois dans les clients et dans les ESN, et un tenant peut dépendre d'une fiche client.
+        Sociétés qui partagent un même SIREN (ou une même TVA pour les sociétés étrangères) dans les clients et les
+        tenants. Aucune fusion automatique : corrigez les fiches à la main.
+        <strong>Vérifiez les liens avant de supprimer quoi que ce soit</strong> : un tenant peut dépendre d'une
+        fiche client.
     </p>
 
     <div th:if="${#lists.isEmpty(groupes)}" class="alert alert-success">

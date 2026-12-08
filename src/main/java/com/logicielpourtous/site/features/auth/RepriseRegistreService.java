@@ -27,17 +27,15 @@ import com.logicielpourtous.site.features.identite.SocieteIdentite;
 import com.logicielpourtous.site.features.identite.TypeSociete;
 
 /**
- * Reprise des societes deja presentes ({@code customers}, {@code partner_esns}) dans le registre unique, pour
+ * Reprise des societes deja presentes ({@code customers}) dans le registre unique, pour
  * qu'une inscription ne puisse pas recreer une societe qui existe deja. Operation du Maitre, jamais destructive :
  * aucune fiche n'est modifiee et aucune societe n'est fusionnee.
  *
  * <p><b>Regles.</b>
  * <ul>
- *   <li>Proprietaire d'un client = le partenaire nomme par {@code customers.tenant_id} ({@code NULL} = le Maitre).
- *       Un {@code partner_esns} n'a pas de tenant (la table n'a aucune colonne de rattachement) : proprietaire
- *       {@code null}.</li>
- *   <li>Type : {@code CLIENT} pour un client, {@code PARTENAIRE} pour une ESN, {@code FOURNISSEUR} pour toute
- *       societe a TVA etrangere (le registre n'accepte pas d'autre type pour elles).</li>
+ *   <li>Proprietaire d'un client = le partenaire nomme par {@code customers.tenant_id} ({@code NULL} = le Maitre).</li>
+ *   <li>Type : {@code CLIENT} pour un client, {@code FOURNISSEUR} pour toute societe a TVA etrangere (le registre
+ *       n'accepte pas d'autre type pour elles).</li>
  *   <li>Sont ignorees et LISTEES : les fiches de numeros invalides ou incomplets (une TVA absente est calculee depuis un
  *       SIREN/SIRET valide, un SIREN est tire d'une TVA francaise seule ; sinon la fiche est inutilisable), les fiches d'un groupe du rapport de doublons, et celles dont l'identite
  *       est deja detenue par une AUTRE fiche du registre.</li>
@@ -57,7 +55,6 @@ public class RepriseRegistreService {
     private static final Pattern TVA_FRANCAISE = Pattern.compile("^FR[0-9A-Z]{2}([0-9]{9})$");
 
     static final String FICHE_CUSTOMERS = "customers";
-    static final String FICHE_PARTNER_ESNS = "partner_esns";
 
     /** Bilan : {@code details} liste chaque fiche ignoree, avec la raison. */
     public record BilanReprise(int reprises, int ignoreesDoublon, int ignoreesInvalides, List<String> details) {
@@ -117,7 +114,7 @@ public class RepriseRegistreService {
                 details.add(fiche.libelle() + " : ignorée, numéros invalides ou incomplets (" + e.getMessage() + ")");
                 continue;
             }
-            TypeSociete type = typePour(fiche, identite);
+            TypeSociete type = typePour(identite);
             if (simulation) {
                 if (registre.trouver(identite).isPresent()) {
                     doublons++;
@@ -178,11 +175,8 @@ public class RepriseRegistreService {
         return new String[] {siren, siret, tva};
     }
 
-    private static TypeSociete typePour(Fiche fiche, IdentiteSociete identite) {
-        if (identite.etrangere()) {
-            return TypeSociete.FOURNISSEUR;
-        }
-        return FICHE_PARTNER_ESNS.equals(fiche.table()) ? TypeSociete.PARTENAIRE : TypeSociete.CLIENT;
+    private static TypeSociete typePour(IdentiteSociete identite) {
+        return identite.etrangere() ? TypeSociete.FOURNISSEUR : TypeSociete.CLIENT;
     }
 
     private Set<String> fichesEnDoublon() {
@@ -200,19 +194,13 @@ public class RepriseRegistreService {
     }
 
     private List<Fiche> lireFiches() {
-        List<Fiche> fiches = new ArrayList<>();
-        fiches.addAll(jdbc.query(
+        return jdbc.query(
                 "SELECT id, companyname, siren, siret, vat_number, tenant_id FROM customers ORDER BY id",
                 (rs, i) -> {
                     long tenant = rs.getLong(6);
                     Long proprietaire = rs.wasNull() ? null : tenant;
                     return new Fiche(FICHE_CUSTOMERS, rs.getLong(1), rs.getString(2), rs.getString(3),
                             rs.getString(4), rs.getString(5), proprietaire);
-                }));
-        fiches.addAll(jdbc.query(
-                "SELECT id, company_name, siret, vat_number FROM partner_esns ORDER BY id",
-                (rs, i) -> new Fiche(FICHE_PARTNER_ESNS, rs.getLong(1), rs.getString(2), null,
-                        rs.getString(3), rs.getString(4), null)));
-        return fiches;
+                });
     }
 }

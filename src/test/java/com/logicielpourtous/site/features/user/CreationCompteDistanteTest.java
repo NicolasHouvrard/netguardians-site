@@ -176,6 +176,21 @@ class CreationCompteDistanteTest {
     }
 
     @Test
+    void une_ligne_heritee_partner_esns_prend_le_nom_du_tenant_proprietaire() {
+        Tenant proprietaire = autreTenant();
+        long societeHeritee = societe(proprietaire.getId());
+        Long fiche = jdbc.queryForObject("INSERT INTO partner_esns (active, company_name) "
+                + "VALUES (true, 'Ancienne fiche') RETURNING id", Long.class);
+        jdbc.update("UPDATE societes_identites SET fiche_type = 'partner_esns', fiche_id = ? WHERE id = ?", fiche,
+                societeHeritee);
+        maitre.reponse = Optional.of(new ResultatCreation(Statut.ACCEPTATION_DEMANDEE, rattachementId()));
+
+        service.creer(email(), "Marie", societeHeritee, "ROLE_USER");
+
+        assertThat(maitre.demandes.get(0).nomSociete()).isEqualTo("Tenant de test");
+    }
+
+    @Test
     void le_nom_envoye_au_maitre_est_borne() {
         String email = email();
         maitre.reponse = Optional.of(new ResultatCreation(Statut.ACCEPTATION_DEMANDEE, rattachementId()));
