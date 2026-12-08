@@ -214,8 +214,8 @@ class MailOAuthStateTest {
         String state = initier("/intra/mail/accounts/" + partage.getId() + "/auth/google",
                 utilisateur(id, "ADMIN"), session);
 
-        // Meme personne, qui n'a plus le role ADMIN au retour du fournisseur.
-        assertRefus(revenir(GOOGLE_CALLBACK, state, utilisateur(id, "TECHNICIEN"), session), "Google");
+        // Meme personne, qui n'a plus le role ADMIN au retour du fournisseur : renvoyee vers son agenda, pas en 403.
+        assertRefus(revenir(GOOGLE_CALLBACK, state, utilisateur(id, "TECHNICIEN"), session), "Google", AGENDA);
         verifyNoInteractions(googleMailService);
     }
 
@@ -227,7 +227,7 @@ class MailOAuthStateTest {
         String state = initier("/intra/mail/accounts/" + autre.getId() + "/auth/microsoft",
                 utilisateur(id, "ADMIN"), session);
 
-        assertRefus(revenir(MS_CALLBACK, state, utilisateur(id, "TECHNICIEN"), session), "Microsoft");
+        assertRefus(revenir(MS_CALLBACK, state, utilisateur(id, "TECHNICIEN"), session), "Microsoft", AGENDA);
         verifyNoInteractions(microsoftMailService);
     }
 
@@ -242,7 +242,34 @@ class MailOAuthStateTest {
         verifyNoInteractions(microsoftMailService);
     }
 
+    @Test
+    void demande_expiree_d_un_non_administrateur_revient_sur_son_agenda() throws Exception {
+        MailAccount perso = compte(MailAccount.AuthType.GOOGLE_OAUTH2, nouvelId());
+        CustomUserDetails technicien = utilisateur(perso.getUserId(), "TECHNICIEN");
+        String state = initier("/intra/mail/personal/auth/google", technicien, new MockHttpSession());
+
+        // Nouvelle session (demande perdue) : refus, mais sur une page que le compte peut ouvrir.
+        assertRefus(revenir(GOOGLE_CALLBACK, state, technicien, new MockHttpSession()), "Google", AGENDA);
+        verifyNoInteractions(googleMailService);
+    }
+
+    @Test
+    void refus_du_fournisseur_pour_un_non_administrateur_revient_sur_son_agenda() throws Exception {
+        CustomUserDetails technicien = utilisateur(nouvelId(), "TECHNICIEN");
+        for (String callback : List.of(GOOGLE_CALLBACK, MS_CALLBACK)) {
+            MvcResult retour = mockMvc.perform(get(callback).param("error", "access_denied")
+                    .with(user(technicien)).session(new MockHttpSession())).andReturn();
+            assertEquals(AGENDA, retour.getResponse().getRedirectedUrl(), callback);
+        }
+        CustomUserDetails admin = utilisateur(nouvelId(), "ADMIN");
+        MvcResult retour = mockMvc.perform(get(GOOGLE_CALLBACK).param("error", "access_denied")
+                .with(user(admin)).session(new MockHttpSession())).andReturn();
+        assertEquals("/intra/mail/accounts", retour.getResponse().getRedirectedUrl());
+    }
+
     // ── Outils ────────────────────────────────────────────────────────────────
+
+    private static final String AGENDA = "/mon-compte?tab=agenda";
 
     private String initier(String url, CustomUserDetails appelant, MockHttpSession session) throws Exception {
         String redirection = mockMvc.perform(get(url).with(user(appelant)).session(session))
@@ -258,7 +285,11 @@ class MailOAuthStateTest {
     }
 
     private void assertRefus(MvcResult retour, String fournisseur) {
-        assertEquals("/intra/mail/accounts", retour.getResponse().getRedirectedUrl());
+        assertRefus(retour, fournisseur, "/intra/mail/accounts");
+    }
+
+    private void assertRefus(MvcResult retour, String fournisseur, String retourAttendu) {
+        assertEquals(retourAttendu, retour.getResponse().getRedirectedUrl());
         assertEquals("Réponse " + fournisseur + " invalide.", retour.getFlashMap().get("errorMessage"));
     }
 

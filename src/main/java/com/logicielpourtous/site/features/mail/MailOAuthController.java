@@ -142,22 +142,22 @@ public class MailOAuthController {
                                  RedirectAttributes ra) {
         if (error != null) {
             ra.addFlashAttribute("errorMessage", "Autorisation Google refusée : " + error);
-            return "redirect:/intra/mail/accounts";
+            return retour(principal);
         }
         if (code == null || state == null) {
             ra.addFlashAttribute("errorMessage", "Réponse Google invalide.");
-            return "redirect:/intra/mail/accounts";
+            return retour(principal);
         }
         Long accountId = consommerDemande(session, state, principal);
         if (accountId == null) {
             ra.addFlashAttribute("errorMessage", "Réponse Google invalide.");
-            return "redirect:/intra/mail/accounts";
+            return retour(principal);
         }
         try {
             MailAccount account = accountRepository.findById(accountId).orElseThrow();
             if (!peutRaccorder(account, principal)) {
                 ra.addFlashAttribute("errorMessage", "Réponse Google invalide.");
-                return "redirect:/intra/mail/accounts";
+                return retour(principal);
             }
             String redirectUri = redirectBase + "/intra/mail/oauth/google/callback";
             googleMailService.exchangeCode(account, code, redirectUri);
@@ -171,7 +171,7 @@ public class MailOAuthController {
             log.error("Erreur callback Google OAuth : {}", e.getMessage());
             ra.addFlashAttribute("errorMessage", "Erreur lors de la connexion Google : " + e.getMessage());
         }
-        return "redirect:/intra/mail/accounts";
+        return retour(principal);
     }
 
     // ── Initiation Microsoft ──────────────────────────────────────────────────
@@ -212,22 +212,22 @@ public class MailOAuthController {
                                     RedirectAttributes ra) {
         if (error != null) {
             ra.addFlashAttribute("errorMessage", "Autorisation Microsoft refusée : " + errorDescription);
-            return "redirect:/intra/mail/accounts";
+            return retour(principal);
         }
         if (code == null || state == null) {
             ra.addFlashAttribute("errorMessage", "Réponse Microsoft invalide.");
-            return "redirect:/intra/mail/accounts";
+            return retour(principal);
         }
         Long accountId = consommerDemande(session, state, principal);
         if (accountId == null) {
             ra.addFlashAttribute("errorMessage", "Réponse Microsoft invalide.");
-            return "redirect:/intra/mail/accounts";
+            return retour(principal);
         }
         try {
             MailAccount account = accountRepository.findById(accountId).orElseThrow();
             if (!peutRaccorder(account, principal)) {
                 ra.addFlashAttribute("errorMessage", "Réponse Microsoft invalide.");
-                return "redirect:/intra/mail/accounts";
+                return retour(principal);
             }
             String redirectUri = redirectBase + "/intra/mail/oauth/microsoft/callback";
             microsoftMailService.exchangeCode(account, code, redirectUri);
@@ -236,7 +236,7 @@ public class MailOAuthController {
             log.error("Erreur callback Microsoft OAuth : {}", e.getMessage());
             ra.addFlashAttribute("errorMessage", "Erreur lors de la connexion Microsoft : " + e.getMessage());
         }
-        return "redirect:/intra/mail/accounts";
+        return retour(principal);
     }
 
     // ── Demandes d'autorisation ───────────────────────────────────────────────
@@ -278,6 +278,16 @@ public class MailOAuthController {
     private LinkedHashMap<String, Demande> demandes(HttpSession session) {
         Object demandes = session.getAttribute(DEMANDES_EN_COURS);
         return demandes != null ? (LinkedHashMap<String, Demande>) demandes : new LinkedHashMap<>();
+    }
+
+    /**
+     * Page de retour d'un rappel : la liste des boîtes (réservée à ADMIN) pour un administrateur, sinon l'onglet agenda
+     * de « Mon compte », pour qu'un autre compte ne finisse jamais sur une page interdite.
+     */
+    private String retour(CustomUserDetails principal) {
+        boolean admin = principal != null && principal.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        return admin ? "redirect:/intra/mail/accounts" : "redirect:/mon-compte?tab=agenda";
     }
 
     /** Un compte personnel se raccorde par son propriétaire ; tout autre compte exige le rôle ADMIN. */
