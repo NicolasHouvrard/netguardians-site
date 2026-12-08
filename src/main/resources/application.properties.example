@@ -129,6 +129,10 @@ spring.devtools.restart.additional-paths=src/main/resources
 app.jwt.secret=${APP_JWT_SECRET:CHANGEME-min-32-bytes}
 app.jwt.expiration=${APP_JWT_EXPIRATION:86400000}
 
+# Connexion par jeton Google (POST /api/auth/google) pour une future application ;
+# fermee par defaut ; a revoir avant ouverture.
+# app.auth.google-jeton.actif=${APP_AUTH_GOOGLE_JETON_ACTIF:false}
+
 # ── Social Login OAuth2 ────────────────────────────────────────────────────────
 # Les credentials sont lus dynamiquement depuis les MailAccount configurés en base.
 # Aucune configuration supplémentaire requise ici.

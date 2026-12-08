@@ -3,6 +3,7 @@ package com.logicielpourtous.site.features.api.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -77,6 +78,7 @@ class AuthApiAppartenanceTest {
     private final GoogleAuthService googleAuthService = mock(GoogleAuthService.class);
     private Object secretOrigine;
     private Object googleOrigine;
+    private Object googleJetonActifOrigine;
 
     private Tenant alpha;
     private Tenant beta;
@@ -93,6 +95,8 @@ class AuthApiAppartenanceTest {
         Object controleur = AopTestUtils.getUltimateTargetObject(authApiController);
         googleOrigine = ReflectionTestUtils.getField(controleur, "googleAuthService");
         ReflectionTestUtils.setField(controleur, "googleAuthService", googleAuthService);
+        googleJetonActifOrigine = ReflectionTestUtils.getField(controleur, "googleJetonActif");
+        ReflectionTestUtils.setField(controleur, "googleJetonActif", true);
 
         String suffixe = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         alpha = tenant("Societe Alpha " + suffixe, "test_jwt_alpha_" + suffixe);
@@ -120,6 +124,7 @@ class AuthApiAppartenanceTest {
         ReflectionTestUtils.setField(jwtTokenProvider, "secret", secretOrigine);
         Object controleur = AopTestUtils.getUltimateTargetObject(authApiController);
         ReflectionTestUtils.setField(controleur, "googleAuthService", googleOrigine);
+        ReflectionTestUtils.setField(controleur, "googleJetonActif", googleJetonActifOrigine);
     }
 
     // ── Jeton ─────────────────────────────────────────────────────────────────
@@ -217,6 +222,21 @@ class AuthApiAppartenanceTest {
         refuse(get("/api/auth/me"), jeton);
         // Le jeton permet le choix.
         mockMvc.perform(choix(idAlpha, jeton)).andExpect(status().isOk());
+    }
+
+    @Test
+    void connexionGoogle_routeFermeeParDefaut_404SansVerification() throws Exception {
+        // Valeur du contexte, sans le reglage pose par preparer().
+        Object controleur = AopTestUtils.getUltimateTargetObject(authApiController);
+        ReflectionTestUtils.setField(controleur, "googleJetonActif", googleJetonActifOrigine);
+        when(googleAuthService.verify(anyString()))
+                .thenReturn(new GoogleAuthService.GoogleUserInfo("sub-1", personneSeule.getEmail(), "Personne Seule"));
+        String reponse = mockMvc.perform(post("/api/auth/google").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"credential\":\"x\"}"))
+                .andExpect(status().isNotFound())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(reponse).isEmpty();
+        verifyNoInteractions(googleAuthService);
     }
 
     @Test
