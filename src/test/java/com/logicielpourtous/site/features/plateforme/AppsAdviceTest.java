@@ -188,6 +188,24 @@ class AppsAdviceTest {
 	}
 
 	@Test
+	void sans_plateforme_l_admin_du_maitre_recoit_les_tuiles_du_noyau_sans_plugins() {
+		connecte("ROLE_ADMIN");
+
+		List<TuileApp> tuiles = new AppsAdvice((NavigationService) null, new MockEnvironment()).apps().tuiles();
+
+		assertThat(tuiles).extracting(TuileApp::libelle).containsExactlyElementsOf(concat(List.of("Apparence",
+				"Serveurs", "Comptes licence", "Fédération", "Doublons sociétés"), TUILES_INTRA));
+	}
+
+	@Test
+	void sans_plateforme_le_client_recoit_ses_tuiles_de_l_espace() {
+		connecte("ROLE_CLIENT");
+
+		assertThat(new AppsAdvice((NavigationService) null, new MockEnvironment()).apps().tuiles())
+			.extracting(TuileApp::libelle).containsExactly("Mon profil", "Mes comptes");
+	}
+
+	@Test
 	void sans_authentification_aucune_tuile() {
 		assertThat(apps(navigationVide()).tuiles()).isEmpty();
 	}

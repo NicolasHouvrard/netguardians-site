@@ -9,7 +9,8 @@ import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -26,17 +27,26 @@ import com.logicielpourtous.site.sdk.ManifestePlugin;
  * Expose à tous les écrans l'attribut {@code apps}, utilisé par le menu d'applications du socle. L'objet est PARESSEUX :
  * rien n'est lu tant qu'un gabarit n'appelle pas {@code apps.tuiles()} (aucun coût pour les écrans qui ne l'utilisent
  * pas), puis la lecture n'a lieu qu'une fois par requête. Toute erreur donne une liste vide (échec fermé).
+ * <p>
+ * Toujours présent, même sans {@code app.plateforme.actif=true} : l'accueil et les menus du socle en dépendent. Sans
+ * plateforme, il n'y a pas de {@link NavigationService} : ni tuiles de plugins, ni tuile « Plugins ».
  */
 @ControllerAdvice
-@ConditionalOnProperty(name = "app.plateforme.actif", havingValue = "true")
 public class AppsAdvice {
 
+	/** Absent quand la plateforme de plugins est désactivée. */
 	private final NavigationService navigation;
 
 	/** Ce serveur est le Maître (même lecture de {@code app.role} que {@link SurServeurMaitre}). */
 	private final boolean maitre;
 
-	public AppsAdvice(NavigationService navigation, Environment environnement) {
+	@Autowired
+	public AppsAdvice(ObjectProvider<NavigationService> navigation, Environment environnement) {
+		this(navigation.getIfAvailable(), environnement);
+	}
+
+	/** {@code navigation} nul : plateforme désactivée. */
+	AppsAdvice(NavigationService navigation, Environment environnement) {
 		this.navigation = navigation;
 		ServerRoleProperties role = new ServerRoleProperties();
 		role.setRole(environnement.getProperty("app.role"));
@@ -83,7 +93,7 @@ public class AppsAdvice {
 		private static final TuileApp TUILE_ADMINS_FEDERES = new TuileApp("Administrateurs fédérés", "bi-people", "primaire",
 				"/admin/administrateurs-federes");
 
-		/** Écran du noyau : gestion des plugins, réservé à ROLE_ADMIN et au serveur Maître. */
+		/** Écran de la plateforme : gestion des plugins, réservé à ROLE_ADMIN et au serveur Maître à plateforme active. */
 		private static final TuileApp TUILE_PLUGINS = new TuileApp("Plugins", "bi-puzzle", "primaire",
 				"/admin/plugins");
 
@@ -139,6 +149,7 @@ public class AppsAdvice {
 
 		private List<TuileApp> tuiles;
 
+		/** {@code navigation} nul : plateforme désactivée. */
 		Apps(NavigationService navigation, boolean maitre) {
 			this.navigation = navigation;
 			this.maitre = maitre;
@@ -147,13 +158,15 @@ public class AppsAdvice {
 		public synchronized List<TuileApp> tuiles() {
 			if (tuiles == null) {
 				List<TuileApp> liste = new ArrayList<>();
-				try {
-					navigation.tuilesAutorisees(null).stream().filter(t -> t.url() != null).map(TuileApp::depuis)
-							.forEach(liste::add);
-				}
-				catch (RuntimeException e) {
-					log.warn("Accueil : lecture des applications en échec, liste vide", e);
-					liste.clear();
+				if (navigation != null) {
+					try {
+						navigation.tuilesAutorisees(null).stream().filter(t -> t.url() != null).map(TuileApp::depuis)
+								.forEach(liste::add);
+					}
+					catch (RuntimeException e) {
+						log.warn("Accueil : lecture des applications en échec, liste vide", e);
+						liste.clear();
+					}
 				}
 				if (adminDuServeur()) {
 					liste.add(TUILE_APPARENCE);
@@ -161,7 +174,10 @@ public class AppsAdvice {
 						liste.add(TUILE_ADMINS_FEDERES);
 					}
 					if (maitre) {
-						liste.add(TUILE_PLUGINS);
+						// L'écran des plugins n'existe qu'avec la plateforme active.
+						if (navigation != null) {
+							liste.add(TUILE_PLUGINS);
+						}
 						liste.addAll(TUILES_SERVEURS);
 					}
 				}

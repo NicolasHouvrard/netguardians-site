@@ -7,7 +7,6 @@ import java.util.Locale;
 import com.logicielpourtous.site.features.commun.HtmxRequetes;
 
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,11 +18,12 @@ import com.logicielpourtous.site.features.plateforme.AppsAdvice.TuileApp;
 
 /**
  * Accueil à tuiles ({@code /accueil}) : les applications que l'utilisateur courant peut ouvrir. Réservé aux utilisateurs
- * authentifiés par la chaîne de sécurité (règle explicite). Les tuiles viennent de {@link NavigationService}, qui
- * applique les droits ; une erreur de lecture donne l'écran sans application, jamais une erreur serveur.
+ * authentifiés par la chaîne de sécurité (règle explicite). Les tuiles viennent de {@link AppsAdvice} : celles du socle,
+ * filtrées par rôle, plus celles des plugins ({@link NavigationService}, qui applique les droits) quand la plateforme
+ * est active ; une erreur de lecture donne l'écran sans application, jamais une erreur serveur. Toujours présent, même
+ * sans plateforme : c'est l'entrée de l'intranet et de l'espace client après la connexion.
  */
 @Controller
-@ConditionalOnProperty(name = "app.plateforme.actif", havingValue = "true")
 public class AccueilController {
 
 	@GetMapping("/accueil")
