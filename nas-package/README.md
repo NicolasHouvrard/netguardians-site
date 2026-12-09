@@ -227,3 +227,16 @@ si ce conteneur est arrêté alors que l'autre tourne). Fichier absent/illisible
 `site-18080`/`site-18081` en marche = l'actif ; aucun = installation neuve (BLEU) ; les deux = ambigu,
 refus. En plus, `mettre_a_jour_maitre` refuse (sans rien toucher) si `site-<port inactif>` est en
 marche : plus jamais de `docker rm -f` sur l'instance qui sert.
+
+### Mises à jour automatiques : le Maître n'envoie ses ordres que s'il est à jour
+
+L'image porte son numéro de version (variable `APP_VERSION`, propriété `app.version`). Quand cette valeur
+est renseignée, le Maître (`DeploiementScheduler`) ne crée aucun ordre de déploiement et ne réveille aucun
+serveur tant qu'il ne tourne pas lui-même la dernière release GitHub : il se met à jour à la main
+(`mise_a_jour.sh`), puis il réveille les autres serveurs de lui-même au cycle suivant (5 minutes au plus).
+Il relance aussi, à chaque cycle, le réveil des serveurs qui n'ont pas encore pris l'ordre, pendant 24 h.
+
+Si une release sort et que le Maître reste sur l'ancienne version, aucun ordre ne part (une ligne INFO du
+journal le signale une fois). Pour lever la garde (release en brouillon ou supprimée, tag de test) : mettre
+`APP_VERSION=` (valeur vide) dans `app.env` du Maître et le redémarrer ; une valeur vide désactive le
+contrôle. Une image sans numéro de version (ancienne image, poste de développement) se comporte de même.
