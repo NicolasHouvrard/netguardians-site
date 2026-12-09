@@ -31,7 +31,7 @@ class CsrfGabaritsTest {
     private static final List<String> ECRANS_COUVERTS = List.of(
             "intra/users/", "intra/roles/", "intra/teams/", "intra/customers/", "intra/mail/", "intra/pages/",
             "intra/menu/", "intra/images/", "intra/settings/", "espace/", "feature/customers/", "feature/contacts/",
-            "mon-compte.html", "change-password.html");
+            "feature/role/", "mon-compte.html", "change-password.html");
 
     /** Gabarits de modules appeles a quitter le socle, situes dans un dossier couvert. */
     private static final List<String> ECRANS_EXCLUS = List.of(
@@ -39,7 +39,8 @@ class CsrfGabaritsTest {
 
     /** Prefixes de chemins couverts par csrfCible() pour les ecrans de gestion. */
     private static final Pattern CHEMIN_COUVERT = Pattern.compile(
-            "^/(intra/(users|roles|teams|customers|mail|pages|menu|images|settings/site)|espace|mon-compte|change-password)(/|$|\\?)");
+            "^/(intra/(users|roles|teams|customers|mail|pages|menu|images|settings/site)|admin/settings/roles|espace|mon-compte"
+            + "|change-password)(/|$|\\?)");
     private static final Pattern CHEMIN_EXCLU = Pattern.compile(
             "^/(intra/customers/[^/]+/(requests|subscriptions)|espace/(chat|config|devices))");
 
@@ -49,13 +50,20 @@ class CsrfGabaritsTest {
     private static final String INCLUSION_JETON = "socle/fragments/jeton :: jeton";
 
     private static final Pattern FORMULAIRE = Pattern.compile("<form\\b[^>]*>", Pattern.CASE_INSENSITIVE);
-    private static final Pattern METHODE = Pattern.compile("\\bmethod\\s*=\\s*\"([^\"]*)\"", Pattern.CASE_INSENSITIVE);
+    private static final Pattern METHODE = Pattern.compile("\\bmethod\\s*=\\s*[\"']([^\"']*)[\"']", Pattern.CASE_INSENSITIVE);
     private static final Pattern ACTION = Pattern.compile("(?:th:action|\\baction)\\s*=\\s*\"([^\"]*)\"");
     private static final Pattern HTMX_MODIFIANT = Pattern.compile(
             "(?:th:|data-)?hx-(post|put|patch|delete)\\s*=\\s*\"([^\"]*)\"", Pattern.CASE_INSENSITIVE);
     private static final Pattern DECORATION = Pattern.compile("layout:decorate\\s*=\\s*\"~\\{([^}]+)}\"");
     private static final Pattern VERBE_MODIFIANT = Pattern.compile(
             "method\\s*:\\s*['\"](post|put|patch|delete)['\"]", Pattern.CASE_INSENSITIVE);
+    private static final Pattern HTMX_AJAX_MODIFIANT = Pattern.compile(
+            "htmx\\.ajax\\s*\\(\\s*['\"](post|put|patch|delete)['\"]\\s*,\\s*([^,)]*)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern FORMACTION = Pattern.compile("\\bformaction\\s*=", Pattern.CASE_INSENSITIVE);
+    private static final Pattern FORMULAIRE_JS = Pattern.compile("createElement\\(\\s*['\"]form['\"]", Pattern.CASE_INSENSITIVE);
+    private static final Pattern LIEN_SUPPRESSION = Pattern.compile(
+            "\\bhref\\s*=\\s*\"[^\"]*/(delete|remove)\\b[^\"]*\"", Pattern.CASE_INSENSITIVE);
+    private static final Pattern VERBE_OPTIONS = Pattern.compile("method\\s*:\\s*([^,}\\s]+)");
     private static final Pattern XHR_MODIFIANT = Pattern.compile(
             "\\.open\\s*\\(\\s*['\"](post|put|patch|delete)['\"]", Pattern.CASE_INSENSITIVE);
 
@@ -122,12 +130,21 @@ class CsrfGabaritsTest {
             }
 
             for (String appel : appelsFetch(src)) {
-                if (!VERBE_MODIFIANT.matcher(appel).find()) {
+                if (!VERBE_MODIFIANT.matcher(appel).find() && !optionsOpaques(appel)) {
                     continue;
                 }
                 boolean vise = CHEMIN_COUVERT.matcher(nettoyer(premierArgument(appel))).find();
                 if ((ecranCouvert || vise) && (!appel.contains("socleEntetesJeton()") || !jetonDisponible)) {
                     fautes.add(rel + " " + appel);
+                }
+            }
+
+            Matcher ajax = HTMX_AJAX_MODIFIANT.matcher(src);
+            while (ajax.find()) {
+                String cible = nettoyer(ajax.group(2));
+                boolean vise = CHEMIN_COUVERT.matcher(cible).find() && !CHEMIN_EXCLU.matcher(cible).find();
+                if ((ecranCouvert || vise) && !jetonDisponible) {
+                    fautes.add(rel + ":" + ligne(src, ajax.start()) + " " + ajax.group());
                 }
             }
 
@@ -139,6 +156,33 @@ class CsrfGabaritsTest {
             }
         }
         assertThat(fautes).as("appels modifiants sans le mecanisme de jeton").isEmpty();
+    }
+
+    @Test
+    void ecransCouvertsSansFormactionNiFormulaireCreeEnJavaScript() throws IOException {
+        List<String> fautes = new ArrayList<>();
+        for (Path gabarit : gabarits()) {
+            String rel = relatif(gabarit);
+            if (!couvert(rel)) {
+                continue;
+            }
+            String src = lire(gabarit);
+            // Ces constructions echappent aux regles ci-dessus : preferer un formulaire dedie en th:action.
+            Matcher fa = FORMACTION.matcher(src);
+            while (fa.find()) {
+                fautes.add(rel + ":" + ligne(src, fa.start()) + " formaction");
+            }
+            // Une suppression se fait par un formulaire POST, jamais par un lien.
+            Matcher lien = LIEN_SUPPRESSION.matcher(src);
+            while (lien.find()) {
+                fautes.add(rel + ":" + ligne(src, lien.start()) + " lien de suppression " + lien.group());
+            }
+            Matcher js = FORMULAIRE_JS.matcher(src);
+            while (js.find()) {
+                fautes.add(rel + ":" + ligne(src, js.start()) + " formulaire cree en JavaScript");
+            }
+        }
+        assertThat(fautes).as("constructions non controlables par les regles de jeton").isEmpty();
     }
 
     /**
@@ -171,6 +215,36 @@ class CsrfGabaritsTest {
             i = src.indexOf("fetch(", j);
         }
         return appels;
+    }
+
+    /**
+     * Options de fetch() illisibles : second argument qui n'est pas un objet litteral (variable), ou verbe qui n'est
+     * pas une chaine litterale. L'appel doit alors porter socleEntetesJeton().
+     */
+    private static boolean optionsOpaques(String appel) {
+        String args = appel.endsWith(")") ? appel.substring("fetch(".length(), appel.length() - 1)
+                : appel.substring("fetch(".length());
+        int virgule = virguleDeNiveauZero(args);
+        if (virgule < 0) {
+            return false;
+        }
+        String options = args.substring(virgule + 1).trim();
+        if (!options.startsWith("{")) {
+            return true;
+        }
+        Matcher verbe = VERBE_OPTIONS.matcher(options);
+        return verbe.find() && !verbe.group(1).matches("['\"`][A-Za-z]+['\"`]");
+    }
+
+    private static int virguleDeNiveauZero(String args) {
+        int profondeur = 0;
+        for (int i = 0; i < args.length(); i++) {
+            char c = args.charAt(i);
+            if (c == '(' || c == '{' || c == '[') profondeur++;
+            if (c == ')' || c == '}' || c == ']') profondeur--;
+            if (c == ',' && profondeur == 0) return i;
+        }
+        return -1;
     }
 
     private static String premierArgument(String appel) {

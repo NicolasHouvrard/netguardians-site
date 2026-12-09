@@ -527,10 +527,10 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
 
         executer(post("/intra/customers/{id}/contacts/{cid}/update", id, contactAutre.getId())
                 .param("firstName", "Change").param("lastName", "Nom").with(user(personnel())).with(csrf()));
-        executer(get("/intra/customers/{id}/contacts/delete/{cid}", id, contactAutre.getId())
-                .with(user(personnel())));
-        executer(get("/intra/customers/{id}/sites/{sid}/contacts/delete/{cid}", id, siteSociete.getId(),
-                contactAutreSite.getId()).with(user(personnel())));
+        executer(post("/intra/customers/{id}/contacts/delete/{cid}", id, contactAutre.getId())
+                .with(user(personnel())).with(csrf()));
+        executer(post("/intra/customers/{id}/sites/{sid}/contacts/delete/{cid}", id, siteSociete.getId(),
+                contactAutreSite.getId()).with(user(personnel())).with(csrf()));
 
         entityManager.flush();
         entityManager.clear();
@@ -547,9 +547,9 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
         entityManager.clear();
         assertThat(contactRepository.findById(propre.getId()).orElseThrow().getFirstName()).isEqualTo("Change");
 
-        executer(get("/intra/customers/{id}/contacts/delete/{cid}", id, propre.getId()).with(user(personnel())));
-        executer(get("/intra/customers/{id}/sites/{sid}/contacts/delete/{cid}", id, siteSociete.getId(),
-                propreSite.getId()).with(user(personnel())));
+        executer(post("/intra/customers/{id}/contacts/delete/{cid}", id, propre.getId()).with(user(personnel())).with(csrf()));
+        executer(post("/intra/customers/{id}/sites/{sid}/contacts/delete/{cid}", id, siteSociete.getId(),
+                propreSite.getId()).with(user(personnel())).with(csrf()));
         entityManager.flush();
         entityManager.clear();
         assertThat(contactRepository.findById(propre.getId())).isEmpty();

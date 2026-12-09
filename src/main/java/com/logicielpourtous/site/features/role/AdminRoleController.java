@@ -58,7 +58,7 @@ public class AdminRoleController {
         return "redirect:/admin/settings/roles";
     }   
     
-    @GetMapping("/delete/{id}")
+    @PostMapping("/delete/{id}")
 public String delete(@PathVariable Long id, RedirectAttributes attrs) {
     Role role = roleRepository.findById(id)
             .orElseThrow(() -> new IllegalArgumentException("Rôle introuvable"));

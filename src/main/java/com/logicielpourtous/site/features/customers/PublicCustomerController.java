@@ -79,7 +79,7 @@ public class PublicCustomerController {
         return "redirect:/intra/customers/" + id;
     }
 
-    @GetMapping("/delete/{id}")
+    @PostMapping("/delete/{id}")
     public String delete(@PathVariable Long id, RedirectAttributes redirectAttributes) {
         customerRepository.deleteById(id);
         redirectAttributes.addFlashAttribute("message", "Client supprimé.");

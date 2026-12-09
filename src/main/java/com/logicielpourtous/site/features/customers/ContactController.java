@@ -214,7 +214,7 @@ public class ContactController {
         return s != null ? s.replace("\"", "\\\"") : "";
     }
 
-    @GetMapping("/intra/customers/{customerId}/contacts/delete/{contactId}")
+    @PostMapping("/intra/customers/{customerId}/contacts/delete/{contactId}")
     public String delete(@PathVariable Long customerId,
                          @PathVariable Long contactId,
                          RedirectAttributes redirectAttributes) {
@@ -309,7 +309,7 @@ public class ContactController {
         return "feature/customers/sites/contact-form";
     }
 
-    @GetMapping("/intra/customers/{customerId}/sites/{siteId}/contacts/delete/{contactId}")
+    @PostMapping("/intra/customers/{customerId}/sites/{siteId}/contacts/delete/{contactId}")
     public String deleteSiteContact(@PathVariable Long customerId,
                                     @PathVariable Long siteId,
                                     @PathVariable Long contactId,

@@ -49,11 +49,12 @@
                                            class="btn btn-sm btn-outline-info" title="Modifier">
                                             <i class="fas fa-edit"></i>
                                         </a>
-                                        <a th:href="@{/intra/customers/delete/{id}(id=${c.id})}" 
-                                           class="btn btn-sm btn-outline-danger" 
-                                           onclick="return confirm('Supprimer ce client ?')" title="Supprimer">
-                                            <i class="fas fa-trash"></i>
-                                        </a>
+                                        <form th:action="@{/intra/customers/delete/{id}(id=${c.id})}" method="post" class="d-inline"
+                                              onsubmit="return confirm('Supprimer ce client ?')">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Supprimer">
+                                                <i class="fas fa-trash"></i>
+                                            </button>
+                                        </form>
                                     </div>
                                 </td>
                             </tr>

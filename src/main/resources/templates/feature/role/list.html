@@ -38,10 +38,12 @@
                             <span class="badge bg-primary" th:text="${role.name}">ROLE_ADMIN</span>
                         </td>
                         <td>
-                            <a th:href="@{/admin/settings/roles/delete/{id}(id=${role.id})}" 
-                               class="text-danger" onclick="return confirm('Attention : supprimer un rôle peut bloquer des accès !')">
-                                <i class="fas fa-trash"></i>
-                            </a>
+                            <form th:action="@{/admin/settings/roles/delete/{id}(id=${role.id})}" method="post" class="d-inline"
+                                  onsubmit="return confirm('Attention : supprimer un rôle peut bloquer des accès !')">
+                                <button type="submit" class="btn btn-link p-0 text-danger" title="Supprimer">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            </form>
                         </td>
                     </tr>
                 </tbody>

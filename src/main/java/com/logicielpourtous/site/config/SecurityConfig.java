@@ -350,6 +350,8 @@ public class SecurityConfig {
                 // en-tete via socle.js, charge par les layouts avec les balises meta du jeton).
                 chemins.matcher("/intra/users/**"),
                 chemins.matcher("/intra/roles/**"),
+                // Roles systeme de l'administration (meme table que /intra/roles).
+                chemins.matcher("/admin/settings/roles/**"),
                 chemins.matcher("/intra/teams/**"),
                 // Fiches clients, leurs contacts, sites et equipe (controleurs de customers).
                 chemins.matcher("/intra/customers/**"),

@@ -25,10 +25,15 @@ import org.springframework.transaction.annotation.Transactional;
 import com.logicielpourtous.site.features.auth.CustomUserDetails;
 import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
+import com.logicielpourtous.site.features.customers.Contact;
+import com.logicielpourtous.site.features.customers.ContactRepository;
 import com.logicielpourtous.site.features.customers.Customer;
+import com.logicielpourtous.site.features.customers.Site;
+import com.logicielpourtous.site.features.customers.SiteRepository;
 import com.logicielpourtous.site.features.customers.CustomerRepository;
 import com.logicielpourtous.site.features.portal.PortalUserService;
 import com.logicielpourtous.site.features.role.Role;
+import com.logicielpourtous.site.features.role.RoleRepository;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.support.TenantsDeTest;
 
@@ -48,6 +53,65 @@ class CsrfEcransGestionTest {
     @Autowired private TenantRepository tenantRepository;
     @Autowired private CustomerRepository customerRepository;
     @Autowired private PortalUserService portalUserService;
+    @Autowired private ContactRepository contactRepository;
+    @Autowired private SiteRepository siteRepository;
+    @Autowired private RoleRepository roleRepository;
+
+    @Test
+    void suppressionsDeFicheEtDeContactsSeFontEnPost() throws Exception {
+        TenantsDeTest.premier(tenantRepository);
+        CustomUserDetails admin = admin();
+        Customer f = fiche();
+        Site site = new Site();
+        site.setName("Siege");
+        site.setCustomer(f);
+        site = siteRepository.saveAndFlush(site);
+        Contact contact = contact(f, null);
+        Contact contactDuSite = contact(f, site);
+
+        String suppressionContact = "/intra/customers/" + f.getId() + "/contacts/delete/" + contact.getId();
+        String suppressionContactDuSite = "/intra/customers/" + f.getId() + "/sites/" + site.getId()
+                + "/contacts/delete/" + contactDuSite.getId();
+        String suppressionFiche = "/intra/customers/delete/" + f.getId();
+
+        // Anciennes adresses en GET : refusees (405), rien n'est supprime.
+        for (String adresse : new String[] {suppressionContact, suppressionContactDuSite, suppressionFiche}) {
+            mockMvc.perform(get(adresse).with(user(admin))).andExpect(status().isMethodNotAllowed());
+        }
+        assertThat(contactRepository.findById(contact.getId())).isPresent();
+        assertThat(contactRepository.findById(contactDuSite.getId())).isPresent();
+        assertThat(customerRepository.findById(f.getId())).isPresent();
+
+        verifier(() -> post(suppressionContact).with(user(admin)));
+        verifier(() -> post(suppressionContactDuSite).with(user(admin)));
+        assertThat(contactRepository.findById(contact.getId())).isEmpty();
+        assertThat(contactRepository.findById(contactDuSite.getId())).isEmpty();
+
+        Customer seule = fiche();
+        verifier(() -> post("/intra/customers/delete/" + seule.getId()).with(user(admin)));
+        assertThat(customerRepository.findById(seule.getId())).isEmpty();
+    }
+
+    @Test
+    void rolesSystemeDeLAdministration() throws Exception {
+        CustomUserDetails admin = admin();
+        Role role = roleRepository.saveAndFlush(new Role("ROLE_CSRF_" + UUID.randomUUID().toString().substring(0, 8)));
+        mockMvc.perform(get("/admin/settings/roles/delete/" + role.getId()).with(user(admin)))
+                .andExpect(status().isMethodNotAllowed());
+        verifier(() -> post("/admin/settings/roles/save").param("roleName", "CSRF" + UUID.randomUUID().toString()
+                .substring(0, 6)).with(user(admin)));
+        verifier(() -> post("/admin/settings/roles/delete/" + role.getId()).with(user(admin)));
+        assertThat(roleRepository.findById(role.getId())).isEmpty();
+    }
+
+    private Contact contact(Customer fiche, Site site) {
+        Contact c = new Contact();
+        c.setFirstName("Paul");
+        c.setLastName("Csrf");
+        c.setCustomer(fiche);
+        c.setSite(site);
+        return contactRepository.saveAndFlush(c);
+    }
 
     @Test
     void utilisateursRolesEtEquipes() throws Exception {
@@ -115,7 +179,7 @@ class CsrfEcransGestionTest {
         Customer fiche = fiche();
         for (String page : new String[] {"/intra/users", "/intra/roles", "/intra/teams", "/intra/teams/new",
                 "/intra/customers/" + fiche.getId(), "/intra/customers/new", "/intra/mail/accounts", "/intra/pages",
-                "/intra/menu", "/intra/images", "/intra/images/picker", "/intra/settings/site"}) {
+                "/intra/menu", "/intra/images", "/intra/images/picker", "/intra/settings/site", "/admin/settings/roles"}) {
             compterJetons(page, admin);
         }
         // Fiche societe et equipe de l'espace : gestionnaire du portail.

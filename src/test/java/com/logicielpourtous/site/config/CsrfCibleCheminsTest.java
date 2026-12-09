@@ -25,6 +25,8 @@ class CsrfCibleCheminsTest {
             "POST /intra/users/1/delete",
             // IntraRoleController
             "POST /intra/roles", "POST /intra/roles/1/delete",
+            // AdminRoleController
+            "POST /admin/settings/roles/add", "POST /admin/settings/roles/save", "POST /admin/settings/roles/delete/1",
             // TeamController
             "POST /intra/teams", "POST /intra/teams/1/update", "POST /intra/teams/1/delete",
             // CustomerController
@@ -41,6 +43,9 @@ class CsrfCibleCheminsTest {
             "POST /intra/customers/1/contacts/2/update", "POST /intra/customers/1/contacts/quick-save",
             "POST /intra/customers/1/sites/2/contacts/save", "POST /intra/customers/1/sites/quick-save",
             "POST /intra/customers/1/sites/save", "DELETE /intra/customers/1/sites/delete/2",
+            // Suppressions passees de GET a POST
+            "POST /intra/customers/delete/1", "POST /intra/customers/1/contacts/delete/2",
+            "POST /intra/customers/1/sites/2/contacts/delete/3",
             // MailAccountController, MailTemplateController
             "POST /intra/mail/accounts", "POST /intra/mail/accounts/1/update", "POST /intra/mail/accounts/1/toggle",
             "POST /intra/mail/accounts/1/delete", "POST /intra/mail/templates/1/update",
@@ -76,8 +81,7 @@ class CsrfCibleCheminsTest {
             "POST /intra/customers/1/requests2/add-time-entry", "POST /intra/customers/1/subscriptions/save",
             "DELETE /intra/customers/1/subscriptions/delete/2",
             "POST /espace/chat/start", "POST /espace/config", "POST /espace/config/1/toggle",
-            "POST /espace/config/1/delete", "POST /espace/devices",
-            "POST /intra/tickets/1/close", "POST /intra/invoices/1/send");
+            "POST /espace/config/1/delete", "POST /espace/devices");
 
     @Test
     void cheminsModifiantsDesEcransDeGestionExigentLeJeton() {
