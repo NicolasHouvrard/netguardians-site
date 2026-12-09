@@ -201,8 +201,11 @@ class RepriseRegistreServiceTest {
     @Test
     void ficheAuxNumerosInvalides_estIgnoreeEtListee() {
         String siren = nouveauSiren();
-        // TVA dont la cle ne correspond pas au SIREN
-        Long id = client("Client Invalide", siren, "FR00" + siren, null);
+        // TVA dont la cle ne correspond pas au SIREN : on part de la bonne cle et on en prend une
+        // autre (l'ancienne cle fixe "00" etait la bonne une fois sur 97, test alors instable).
+        String bonneCle = NumerosSociete.tvaFrancaise(siren).substring(2, 4);
+        String mauvaiseCle = String.format("%02d", (Integer.parseInt(bonneCle) + 1) % 97);
+        Long id = client("Client Invalide", siren, "FR" + mauvaiseCle + siren, null);
 
         BilanReprise bilan = service.reprendre(false);
 
