@@ -408,7 +408,6 @@ public class SecurityConfig {
                 .requestMatchers("/actuator/health").permitAll()
                 .requestMatchers("/reset-password", "/reset-password/**").permitAll()
                 .requestMatchers("/boutique", "/boutique/**", "/sitemap.xml", "/robots.txt").permitAll()
-                .requestMatchers("/booking/**").permitAll()
                 .requestMatchers("/blog", "/blog/**").permitAll()
                 .requestMatchers("/chat", "/chat/**", "/ws/**").permitAll()
                 // Intranet : droits fixes du code (plus aucune table de modules). /intra seul

@@ -75,6 +75,13 @@ class ModulesRetiresVague1Test {
     }
 
     @Test
+    void reservation_retiree() throws Exception {
+        CustomUserDetails admin = compte("ADMIN");
+        mockMvc.perform(get("/intra/booking").with(user(admin))).andExpect(status().isNotFound());
+        mockMvc.perform(get("/booking")).andExpect(status().isNotFound());
+    }
+
+    @Test
     void blog_public_intact() throws Exception {
         mockMvc.perform(get("/blog")).andExpect(status().isOk());
     }
