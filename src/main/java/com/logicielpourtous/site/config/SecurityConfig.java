@@ -370,7 +370,7 @@ public class SecurityConfig {
     }
 
     /**
-     * Chemins des modules appeles a quitter le socle (demandes, abonnements, chat, NinjaOne) situes sous
+     * Chemins des modules appeles a quitter le socle (demandes, abonnements, NinjaOne) situes sous
      * un prefixe de {@link #csrfCible()} : leurs ecrans gardent le comportement actuel jusqu'a leur retrait.
      */
     private static RequestMatcher modulesHorsSocle(PathPatternRequestMatcher.Builder chemins) {
@@ -378,7 +378,6 @@ public class SecurityConfig {
                 // « requests* » : RequestController a aussi des chemins de la forme /requests{id}/...
                 chemins.matcher("/intra/customers/*/requests*/**"),
                 chemins.matcher("/intra/customers/*/subscriptions/**"),
-                chemins.matcher("/espace/chat/**"),
                 chemins.matcher("/espace/devices/**"));
     }
 
@@ -409,7 +408,6 @@ public class SecurityConfig {
                 .requestMatchers("/reset-password", "/reset-password/**").permitAll()
                 .requestMatchers("/boutique", "/boutique/**", "/sitemap.xml", "/robots.txt").permitAll()
                 .requestMatchers("/blog", "/blog/**").permitAll()
-                .requestMatchers("/chat", "/chat/**", "/ws/**").permitAll()
                 // Intranet : droits fixes du code (plus aucune table de modules). /intra seul
                 // renvoie a l'accueil ; avant la regle /{slug} (permitAll), qui l'ouvrirait aux anonymes.
                 .requestMatchers("/intra", "/intra/").hasAnyRole("ADMIN", "USER", "COMMERCIAL", "TECHNICIEN", "MARKETING", "COMPTABLE")

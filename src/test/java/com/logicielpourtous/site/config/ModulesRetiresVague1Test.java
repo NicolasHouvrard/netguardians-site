@@ -1,7 +1,10 @@
 package com.logicielpourtous.site.config;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.Set;
@@ -79,6 +82,25 @@ class ModulesRetiresVague1Test {
         CustomUserDetails admin = compte("ADMIN");
         mockMvc.perform(get("/intra/booking").with(user(admin))).andExpect(status().isNotFound());
         mockMvc.perform(get("/booking")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void discussion_retiree() throws Exception {
+        CustomUserDetails admin = compte("ADMIN");
+        mockMvc.perform(get("/intra/chat").with(user(admin))).andExpect(status().isNotFound());
+        mockMvc.perform(get("/espace/chat").with(user(admin))).andExpect(status().isNotFound());
+        mockMvc.perform(get("/chat")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void pages_sans_bulle_de_discussion() throws Exception {
+        mockMvc.perform(get("/"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("chat-widget-container"))))
+                .andExpect(content().string(not(containsString("sockjs"))));
+        mockMvc.perform(get("/intra/users").with(user(compte("ADMIN"))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("intra-chat-tray"))));
     }
 
     @Test

@@ -21,9 +21,9 @@ import jakarta.servlet.http.HttpServletResponse;
  * ({@link CustomUserDetails#selectionRequise()}), elle n'a acces a rien d'autre que le selecteur, la
  * deconnexion, les ressources statiques et la page d'erreur :
  * <ul>
- *   <li>une navigation de page (GET/HEAD acceptant du HTML, hors {@code /api/**} et {@code /ws/**}) est
+ *   <li>une navigation de page (GET/HEAD acceptant du HTML, hors {@code /api/**}) est
  *       redirigee vers {@code /choisir-societe} (en-tete {@code HX-Redirect} pour une requete HTMX) ;</li>
- *   <li>tout le reste (API, poignee de main WebSocket, ecriture, requete JSON) est refuse en 403.</li>
+ *   <li>tout le reste (API, ecriture, requete JSON) est refuse en 403.</li>
  * </ul>
  * Place dans la chaine web juste avant l'autorisation, une fois l'authentification connue (session,
  * formulaire, remember-me). Ce n'est pas un composant Spring : il n'est enregistre que dans la chaine web.
@@ -48,8 +48,7 @@ public class SelectionSocieteFilter extends OncePerRequestFilter {
                 chemins.matcher("/webjars/**"),
                 chemins.matcher("/error"));
         NON_NAVIGABLES = List.of(
-                chemins.matcher("/api/**"),
-                chemins.matcher("/ws/**"));
+                chemins.matcher("/api/**"));
     }
 
     @Override

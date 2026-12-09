@@ -39,8 +39,8 @@ import com.logicielpourtous.site.features.user.User;
  * principal generique que produit {@code @WithMockUser}. On construit donc un vrai
  * {@code CustomUserDetails} (adosse a une entite {@code User} minimale avec un role ADMIN
  * de type "ESN") et on l'injecte via {@code SecurityMockMvcRequestPostProcessors.user(...)}.
- * {@code ChatIntraAdvice}/{@code IntraNavAdvice} (@ControllerAdvice globaux actifs sur toute
- * requete {@code /intra/**}) exigent un {@code Tenant} reellement persiste (sinon
+ * {@code IntraNavAdvice} (@ControllerAdvice global actif sur toute
+ * requete {@code /intra/**}) exige un {@code Tenant} reellement persiste (sinon
  * {@code TransientObjectException}) ; on le persiste donc avant de construire le principal.
  */
 @SpringBootTest

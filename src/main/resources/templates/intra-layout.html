@@ -156,67 +156,6 @@
     </div>
 </div>
 
-<!-- ── Pastille chat agents ──────────────────────────────────────────────── -->
-<style>
-#intra-chat-tray-toggle {
-    width:48px;height:48px;font-size:1.05rem;
-    box-shadow:0 4px 16px rgba(99,102,241,.45)!important;
-    transition:transform .15s;
-}
-#intra-chat-tray-toggle:hover { transform:scale(1.08); }
-#intra-chat-tray-panel {
-    width:300px;max-height:440px;border-radius:14px;overflow:hidden;
-    box-shadow:0 8px 32px rgba(0,0,0,.18);margin-bottom:10px;
-    background:#fff;display:flex;flex-direction:column;
-}
-</style>
-
-<div id="intra-chat-tray-container" sec:authorize="hasRole('ADMIN')"
-     style="position:fixed;bottom:20px;right:20px;z-index:1400;display:flex;flex-direction:column;align-items:flex-end">
-    <div id="intra-chat-tray-panel" style="display:none"></div>
-    <button id="intra-chat-tray-toggle" class="btn btn-primary rounded-circle position-relative"
-            onclick="toggleIntraChatTray()" title="Messagerie">
-        <i class="fas fa-comments" id="intra-tray-icon"></i>
-        <span id="intra-tray-badge"
-              th:if="${chatActiveCount != null and chatActiveCount > 0}"
-              class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger"
-              style="font-size:.55rem;padding:3px 5px"
-              th:text="${chatActiveCount}"></span>
-    </button>
-</div>
-
-<script>
-(function() {
-    let trayOpen = false;
-    let trayLoaded = false;
-
-    window.toggleIntraChatTray = function() {
-        const panel = document.getElementById('intra-chat-tray-panel');
-        const icon  = document.getElementById('intra-tray-icon');
-        trayOpen = !trayOpen;
-        if (trayOpen) {
-            panel.style.display = 'flex';
-            panel.style.flexDirection = 'column';
-            icon.className = 'fas fa-times';
-            if (!trayLoaded) {
-                trayLoaded = true;
-                panel.innerHTML = '<div class="text-center py-4"><div class="spinner-border spinner-border-sm text-primary"></div></div>';
-                fetch('/intra/chat/tray')
-                    .then(r => r.text())
-                    .then(html => { panel.innerHTML = html; });
-            }
-        } else {
-            panel.style.display = 'none';
-            icon.className = 'fas fa-comments';
-        }
-    };
-
-    window.openConvTab = function(id) {
-        window.open('/intra/chat/' + id, '_blank');
-    };
-})();
-</script>
-
 <script>
 function cleanupBootstrapArtifacts() {
     document.querySelectorAll('.modal-backdrop').forEach(b => b.remove());

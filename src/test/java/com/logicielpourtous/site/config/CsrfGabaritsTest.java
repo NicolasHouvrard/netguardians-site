@@ -35,14 +35,14 @@ class CsrfGabaritsTest {
 
     /** Gabarits de modules appeles a quitter le socle, situes dans un dossier couvert. */
     private static final List<String> ECRANS_EXCLUS = List.of(
-            "espace/chat/", "espace/devices.html", "feature/customers/subscriptions/");
+            "espace/devices.html", "feature/customers/subscriptions/");
 
     /** Prefixes de chemins couverts par csrfCible() pour les ecrans de gestion. */
     private static final Pattern CHEMIN_COUVERT = Pattern.compile(
             "^/(intra/(users|roles|teams|customers|mail|pages|menu|images|settings/site)|admin/settings/roles|espace|mon-compte"
             + "|change-password)(/|$|\\?)");
     private static final Pattern CHEMIN_EXCLU = Pattern.compile(
-            "^/(intra/customers/[^/]+/(requests|subscriptions)|espace/(chat|devices))");
+            "^/(intra/customers/[^/]+/(requests|subscriptions)|espace/devices)");
 
     /** Layouts qui posent le jeton et chargent socle.js. */
     private static final List<String> LAYOUTS_AVEC_JETON = List.of(

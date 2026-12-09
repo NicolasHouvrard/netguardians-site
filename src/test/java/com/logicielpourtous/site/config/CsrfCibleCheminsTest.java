@@ -80,7 +80,7 @@ class CsrfCibleCheminsTest {
             "POST /intra/customers/1/requests/save", "POST /intra/customers/1/requests2/add-comment",
             "POST /intra/customers/1/requests2/add-time-entry", "POST /intra/customers/1/subscriptions/save",
             "DELETE /intra/customers/1/subscriptions/delete/2",
-            "POST /espace/chat/start", "POST /espace/devices");
+            "POST /espace/devices");
 
     @Test
     void cheminsModifiantsDesEcransDeGestionExigentLeJeton() {

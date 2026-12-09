@@ -76,14 +76,14 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addInterceptor(tenantInterceptor).order(1)
                 .addPathPatterns("/**")
                 .excludePathPatterns("/css/**", "/js/**", "/img/**", "/uploads/**",
-                                     "/favicon.ico", "/ws/**");
+                                     "/favicon.ico");
         registry.addInterceptor(pageVisitInterceptor).order(4)
                 .addPathPatterns("/intra/**", "/espace/**", "/admin/**")
                 .excludePathPatterns("/api/**");
         registry.addInterceptor(passwordChangeInterceptor).order(3)
                 .addPathPatterns("/**")
                 .excludePathPatterns("/css/**", "/js/**", "/img/**", "/uploads/**", "/favicon.ico",
-                                     "/webjars/**", "/ws/**", "/change-password", "/change-password/**",
+                                     "/webjars/**", "/change-password", "/change-password/**",
                                      "/logout", "/error");
     }
 }

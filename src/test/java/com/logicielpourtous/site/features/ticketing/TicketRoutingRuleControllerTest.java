@@ -39,12 +39,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * SecurityMockMvcRequestPostProcessors.user(UserDetails), pour obtenir le comportement
  * réel de l'application plutôt qu'un principal de test générique incompatible avec son UI.
  *
- * ChatIntraAdvice (@ControllerAdvice global, actif sur toute requête /intra/**) appelle
- * ChatConversationRepository.countByTenantAndStatus(tenant, ...) avec le Tenant du principal —
- * Hibernate exige alors un Tenant réellement persisté (sinon TransientObjectException : un
- * Tenant transitoire ne peut pas servir de paramètre de requête basé sur sa clé étrangère).
- * On persiste donc un Tenant minimal via TenantRepository avant de construire le principal.
- *
  * Ce test est annoté @Transactional : ce @SpringBootTest utilise MockMvc en mode mock
  * (pas de port réel, pas de client HTTP séparé) — la requête simulée s'exécute donc
  * synchroniquement dans le même thread que le test, et les méthodes @Transactional du

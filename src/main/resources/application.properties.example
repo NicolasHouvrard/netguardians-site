@@ -153,9 +153,6 @@ captcha.enabled=${CAPTCHA_ENABLED:true}
 captcha.site-key=${TURNSTILE_SITE_KEY:CHANGEME}
 captcha.secret-key=${TURNSTILE_SECRET_KEY:CHANGEME}
 
-# ── Gemini AI (chat bot + résumé) ──────────────────────────────────────────────
-gemini.api-key=${GEMINI_API_KEY:CHANGEME}
-
 # ── Plateforme de plugins (voir docs/plateforme-plugins-local.md) ─────────────
 # Desactivee par defaut : sans app.plateforme.actif=true, aucun bean, aucune route
 # /api/plateforme/** ni /api/plugins/** n'est servie (le coeur se comporte comme avant).

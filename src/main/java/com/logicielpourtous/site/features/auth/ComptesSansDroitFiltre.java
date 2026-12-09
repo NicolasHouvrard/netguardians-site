@@ -26,10 +26,10 @@ import jakarta.servlet.http.HttpServletResponse;
  * cree pour qu'elle puisse repondre a une demande de rattachement) n'atteint que la page d'acceptation
  * ({@value #ACCEPTATION} et ses sous-chemins), la deconnexion, les ressources statiques et la page d'erreur :
  * <ul>
- *   <li>une navigation de page (GET/HEAD acceptant du HTML, hors {@code /api/**}, {@code /ws/**} et {@code /p/**}) est
+ *   <li>une navigation de page (GET/HEAD acceptant du HTML, hors {@code /api/**} et {@code /p/**}) est
  *       redirigee vers le lien d'acceptation que la personne avait ouvert avant de se connecter s'il y en a un, sinon
  *       vers {@value #ACCEPTATION} (en-tete {@code HX-Redirect} pour une requete HTMX) ;</li>
- *   <li>tout le reste (API, pages de plugin, poignee de main WebSocket, ecriture, requete JSON) est refuse en 403.</li>
+ *   <li>tout le reste (API, pages de plugin, ecriture, requete JSON) est refuse en 403.</li>
  * </ul>
  * Les comptes qui ont un role, les comptes a mot de passe local et les visiteurs anonymes ne sont pas concernes.
  * Place juste avant l'autorisation, une fois l'authentification connue. Pas un composant Spring : il n'est enregistre
@@ -62,7 +62,6 @@ public class ComptesSansDroitFiltre extends OncePerRequestFilter {
                 chemins.matcher("/error"));
         NON_NAVIGABLES = List.of(
                 chemins.matcher("/api/**"),
-                chemins.matcher("/ws/**"),
                 chemins.matcher("/p/**"));
     }
 
