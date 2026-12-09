@@ -32,7 +32,7 @@
 <form method="post" th:action="@{/intra/images/upload}" enctype="multipart/form-data" id="uploadForm">
     <input type="hidden" name="returnTo" value="picker">
     <input type="file" id="fileInput" name="files" multiple accept="image/*" class="d-none"
-           onchange="document.getElementById('uploadForm').submit()">
+           onchange="envoyerSiTailleOk(this)">
 </form>
 
 <div class="p-3">
@@ -51,6 +51,18 @@
 </div>
 
 <script th:inline="none">
+// Limites d'envoi du serveur (spring.servlet.multipart) : message clair avant l'envoi plutot qu'une page d'erreur.
+function envoyerSiTailleOk(input) {
+    const maxFichier = 10 * 1024 * 1024, maxEnvoi = 50 * 1024 * 1024;
+    const fichiers = Array.from(input.files || []);
+    const total = fichiers.reduce((s, f) => s + f.size, 0);
+    if (fichiers.some(f => f.size > maxFichier) || total > maxEnvoi) {
+        alert('Image trop volumineuse : 10 Mo maximum par image et 50 Mo par envoi.');
+        input.value = '';
+        return;
+    }
+    input.form.submit();
+}
 function selectImage(url) {
     if (window.parent && window.parent !== window && typeof window.parent.imageSelected === 'function') {
         window.parent.imageSelected(url);

@@ -34,7 +34,7 @@
                     <div class="small text-muted">JPG, PNG, WebP, GIF, SVG, AVIF — plusieurs fichiers acceptés</div>
                 </div>
                 <input type="file" id="fileInput" name="files" multiple accept="image/*" class="d-none"
-                       onchange="document.getElementById('uploadForm').submit()">
+                       onchange="envoyerSiTailleOk(this)">
             </form>
         </div>
     </div>
@@ -73,6 +73,18 @@
 </div>
 <th:block layout:fragment="script">
 <script th:inline="none">
+// Limites d'envoi du serveur (spring.servlet.multipart) : message clair avant l'envoi plutot qu'une page d'erreur.
+function envoyerSiTailleOk(input) {
+    const maxFichier = 10 * 1024 * 1024, maxEnvoi = 50 * 1024 * 1024;
+    const fichiers = Array.from(input.files || []);
+    const total = fichiers.reduce((s, f) => s + f.size, 0);
+    if (fichiers.some(f => f.size > maxFichier) || total > maxEnvoi) {
+        alert('Image trop volumineuse : 10 Mo maximum par image et 50 Mo par envoi.');
+        input.value = '';
+        return;
+    }
+    input.form.submit();
+}
 // Drag & drop
 const zone = document.getElementById('uploadZone');
 zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('dragover'); });
@@ -83,7 +95,7 @@ zone.addEventListener('drop', e => {
     const dt = new DataTransfer();
     for (const f of e.dataTransfer.files) dt.items.add(f);
     document.getElementById('fileInput').files = dt.files;
-    document.getElementById('uploadForm').submit();
+    envoyerSiTailleOk(document.getElementById('fileInput'));
 });
 
 function copyUrl(url) {
