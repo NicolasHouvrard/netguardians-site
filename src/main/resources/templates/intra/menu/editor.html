@@ -110,7 +110,7 @@
                     </div>
 
                     <!-- Hidden form for top-level order save -->
-                    <form id="orderForm" method="post" action="/intra/menu/save-order">
+                    <form id="orderForm" method="post" th:action="@{/intra/menu/save-order}">
                         <input type="hidden" id="orderJson" name="orderJson" value="[]">
                     </form>
                 </div>
@@ -124,7 +124,7 @@
                     <i class="fas fa-plus me-2 text-success"></i>Ajouter un élément
                 </div>
                 <div class="card-body">
-                    <form method="post" action="/intra/menu/items">
+                    <form method="post" th:action="@{/intra/menu/items}">
                         <div class="mb-3">
                             <label class="form-label fw-semibold small">Label *</label>
                             <input type="text" name="label" class="form-control" required placeholder="Ex: À propos">
@@ -185,6 +185,7 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <form id="editItemForm" method="post">
+                    <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
                     <div class="modal-body">
                         <div class="mb-3">
                             <label class="form-label fw-semibold small">Label</label>

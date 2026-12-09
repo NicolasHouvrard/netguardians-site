@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+<!--
+    Jeton CSRF des layouts de l'intranet, de l'espace client et du compte : balises meta lues par socle.js, qui
+    joint le jeton en en-tete a chaque requete HTMX modifiante vers ce site et l'expose aux fetch() via
+    socleEntetesJeton(). Les balises ne sont posees que pour un compte connecte (aucune session creee pour un
+    visiteur anonyme d'une page publique).
+-->
+<th:block th:fragment="jeton">
+    <th:block sec:authorize="isAuthenticated()" th:if="${_csrf != null}">
+        <meta name="_csrf" th:content="${_csrf.token}">
+        <meta name="_csrf_header" th:content="${_csrf.headerName}">
+    </th:block>
+    <script th:src="@{/js/socle.js}" defer></script>
+</th:block>
+</head>
+</html>

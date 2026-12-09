@@ -29,7 +29,7 @@
 </div>
 
 <!-- Upload form (hidden, submits and reloads picker) -->
-<form method="post" action="/intra/images/upload" enctype="multipart/form-data" id="uploadForm">
+<form method="post" th:action="@{/intra/images/upload}" enctype="multipart/form-data" id="uploadForm">
     <input type="hidden" name="returnTo" value="picker">
     <input type="file" id="fileInput" name="files" multiple accept="image/*" class="d-none"
            onchange="document.getElementById('uploadForm').submit()">

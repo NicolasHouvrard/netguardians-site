@@ -92,6 +92,13 @@ test('lireJeton : balise manquante ou vide', () => {
   assert.equal(socle.lireJeton(faussesBalises({})), null);
 });
 
+test('entetesJeton : en-tete pret pour fetch, vide sans jeton', () => {
+  const d = faussesBalises({ _csrf_header: 'X-CSRF-TOKEN', _csrf: 'abc' });
+  assert.deepEqual(socle.entetesJeton(d), { 'X-CSRF-TOKEN': 'abc' });
+  assert.deepEqual(socle.entetesJeton(faussesBalises({ _csrf: 'abc' })), {});
+  assert.deepEqual(socle.entetesJeton(faussesBalises({})), {});
+});
+
 test('creerMessage : le texte reste du texte', () => {
   const piege = '<img src=x onerror=alert(1)>';
   const el = socle.creerMessage(fauxDocument(), piege);

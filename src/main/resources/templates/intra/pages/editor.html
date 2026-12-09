@@ -644,7 +644,7 @@ document.getElementById('pickerFileInput').addEventListener('change', function()
     if (!this.files.length) return;
     const fd = new FormData();
     Array.from(this.files).forEach(f => fd.append('files', f));
-    fetch('/intra/images/upload-ajax', { method: 'POST', body: fd })
+    fetch('/intra/images/upload-ajax', { method: 'POST', body: fd, headers: socleEntetesJeton() })
         .then(() => loadPickerImages())
         .catch(() => {});
     this.value = '';

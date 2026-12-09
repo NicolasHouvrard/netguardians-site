@@ -26,9 +26,10 @@ import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.user.User;
 
 /**
- * Protection CSRF CIBLEE de la chaine web (session par cookie) : seuls les ecrans sensibles de
- * licence, de gestion des ESN/tenants et de reglage de la societe l'exigent pour l'instant ; le reste
- * de l'interface web est volontairement inchange (extension par lots prevue). Les chaines d'API
+ * Protection CSRF CIBLEE de la chaine web (session par cookie) : ecrans sensibles de licence, de gestion
+ * des ESN/tenants et de reglage de la societe (ici), ecrans de gestion, espace client et compte
+ * ({@link CsrfEcransGestionTest}, {@link CsrfCibleCheminsTest}) ; le reste de l'interface web est
+ * volontairement inchange (extension par lots prevue). Les chaines d'API
  * (cle API / jeton, sans session) n'ont pas de CSRF : hors sujet ici.
  */
 @SpringBootTest
@@ -95,8 +96,8 @@ class CsrfCibleTest {
 
     @Test
     void ecranNonCible_resteAccessibleSansJetonPourLInstant() throws Exception {
-        // Documente le perimetre : le reste de l'interface web n'est pas encore protege.
-        int statut = mockMvc.perform(post("/intra/settings/site").with(user(admin())))
+        // Documente le perimetre : /admin/** (hors ecrans du socle listes) n'exige pas encore le jeton.
+        int statut = mockMvc.perform(post("/admin/users").with(user(admin())))
                 .andReturn().getResponse().getStatus();
         assertThat(statut).isNotEqualTo(403);
     }

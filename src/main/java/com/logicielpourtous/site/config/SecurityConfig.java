@@ -20,6 +20,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
+import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
@@ -315,11 +316,12 @@ public class SecurityConfig {
     /**
      * Requetes de la chaine web qui DOIVENT porter un jeton CSRF : methode modifiante (POST, PUT, PATCH,
      * DELETE) sur la licence et la federation des serveurs, la gestion des ESN/tenants, le reglage de la
-     * societe et le selecteur de societe (choix de la societe active). Chaque formulaire de ces ecrans doit etre ecrit avec {@code th:action} (Thymeleaf ajoute
+     * societe, le selecteur de societe (choix de la societe active), les ecrans de gestion de l'intranet,
+     * l'espace client et le compte personnel. Chaque formulaire de ces ecrans doit etre ecrit avec {@code th:action} (Thymeleaf ajoute
      * alors le jeton) ou porter un champ {@code _csrf} ; tout appel JavaScript y enverrait le jeton en
      * en-tete. Pour proteger un autre ecran, ajouter son chemin ici une fois ses formulaires verifies.
      */
-    private static RequestMatcher csrfCible() {
+    static RequestMatcher csrfCible() {
         PathPatternRequestMatcher.Builder chemins = PathPatternRequestMatcher.withDefaults();
         RequestMatcher ecransSensibles = new OrRequestMatcher(
                 chemins.matcher("/intra/licence/**"),
@@ -343,9 +345,40 @@ public class SecurityConfig {
                 // Reponse a une demande de rattachement (Maitre) : accepter ou refuser.
                 chemins.matcher("/compte/acceptation/**"),
                 // Pages de plugin : TOUTE methode modifiante exige le jeton, par prefixe (aucune liste de chemins).
-                chemins.matcher("/p/**"));
+                chemins.matcher("/p/**"),
+                // Ecrans de gestion de l'intranet (formulaires en th:action ; HTMX et fetch() envoient le jeton en
+                // en-tete via socle.js, charge par les layouts avec les balises meta du jeton).
+                chemins.matcher("/intra/users/**"),
+                chemins.matcher("/intra/roles/**"),
+                chemins.matcher("/intra/teams/**"),
+                // Fiches clients, leurs contacts, sites et equipe (controleurs de customers).
+                chemins.matcher("/intra/customers/**"),
+                // Comptes de messagerie, modeles, boite personnelle (les retours OAuth sont en GET).
+                chemins.matcher("/intra/mail/**"),
+                chemins.matcher("/intra/pages/**"),
+                chemins.matcher("/intra/menu/**"),
+                chemins.matcher("/intra/images/**"),
+                chemins.matcher("/intra/settings/site/**"),
+                // Espace client, compte personnel et changement de mot de passe.
+                chemins.matcher("/espace/**"),
+                chemins.matcher("/mon-compte/**"),
+                chemins.matcher("/change-password/**"));
         RequestMatcher methodeModifiante = request -> !METHODES_SANS_EFFET.contains(request.getMethod());
-        return new AndRequestMatcher(methodeModifiante, ecransSensibles);
+        return new AndRequestMatcher(methodeModifiante, ecransSensibles, new NegatedRequestMatcher(modulesHorsSocle(chemins)));
+    }
+
+    /**
+     * Chemins des modules appeles a quitter le socle (demandes, abonnements, chat, connecteurs, NinjaOne) situes sous
+     * un prefixe de {@link #csrfCible()} : leurs ecrans gardent le comportement actuel jusqu'a leur retrait.
+     */
+    private static RequestMatcher modulesHorsSocle(PathPatternRequestMatcher.Builder chemins) {
+        return new OrRequestMatcher(
+                // « requests* » : RequestController a aussi des chemins de la forme /requests{id}/...
+                chemins.matcher("/intra/customers/*/requests*/**"),
+                chemins.matcher("/intra/customers/*/subscriptions/**"),
+                chemins.matcher("/espace/chat/**"),
+                chemins.matcher("/espace/config/**"),
+                chemins.matcher("/espace/devices/**"));
     }
 
     @Bean

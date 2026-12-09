@@ -39,6 +39,16 @@
     return entete && valeur ? { entete: entete, valeur: valeur } : null;
   }
 
+  // En-tetes a joindre a un fetch() modifiant vers ce site : objet vide si le jeton est absent.
+  function entetesJeton(doc) {
+    var jeton = lireJeton(doc);
+    var entetes = {};
+    if (jeton) {
+      entetes[jeton.entete] = jeton.valeur;
+    }
+    return entetes;
+  }
+
   // Message d'erreur generique : le texte est pose par textContent, jamais interprete comme HTML.
   function creerMessage(doc, texte) {
     var toast = doc.createElement('div');
@@ -52,6 +62,10 @@
   }
 
   if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+    // Pour les fetch() modifiants des gabarits : fetch(url, { method: 'POST', headers: socleEntetesJeton() }).
+    window.socleEntetesJeton = function () {
+      return entetesJeton(document);
+    };
     document.addEventListener('htmx:configRequest', function (evt) {
       var d = evt.detail || {};
       if (!doitAjouterJeton(d.verb, d.path, window.location.href, window.location.origin)) {
@@ -101,6 +115,6 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { memeSite: memeSite, doitAjouterJeton: doitAjouterJeton, lireJeton: lireJeton, creerMessage: creerMessage };
+    module.exports = { memeSite: memeSite, doitAjouterJeton: doitAjouterJeton, lireJeton: lireJeton, entetesJeton: entetesJeton, creerMessage: creerMessage };
   }
 })();

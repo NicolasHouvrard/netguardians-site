@@ -26,7 +26,7 @@
     <!-- Upload zone -->
     <div class="card border-0 shadow-sm mb-4">
         <div class="card-body">
-            <form method="post" action="/intra/images/upload" enctype="multipart/form-data" id="uploadForm">
+            <form method="post" th:action="@{/intra/images/upload}" enctype="multipart/form-data" id="uploadForm">
                 <input type="hidden" name="returnTo" value="">
                 <div class="upload-zone" id="uploadZone" onclick="document.getElementById('fileInput').click()">
                     <i class="fas fa-cloud-upload-alt fa-2x text-primary mb-2 d-block"></i>
@@ -58,7 +58,7 @@
                     <a th:href="${img}" target="_blank" class="btn btn-sm btn-light" title="Ouvrir">
                         <i class="fas fa-external-link-alt"></i>
                     </a>
-                    <form method="post" action="/intra/images/delete" class="d-inline"
+                    <form method="post" th:action="@{/intra/images/delete}" class="d-inline"
                           onsubmit="return confirm('Supprimer cette image ?')">
                         <input type="hidden" name="name" th:value="${#strings.substringAfter(img, '/uploads/images/')}">
                         <button type="submit" class="btn btn-sm btn-danger" title="Supprimer">
