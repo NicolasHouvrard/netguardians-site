@@ -14,6 +14,14 @@ RUN groupadd --system --gid 10001 site \
  && chown -R site:site /app
 
 WORKDIR /app
+
+# Version de l'application, au format du tag de release (ex. v1.32), passee par la CI
+# (publier-image.yml, build-arg APP_VERSION) et lue par Spring dans app.version : le Maitre
+# n'envoie d'ordres de deploiement que s'il tourne lui-meme la derniere release. Vide si l'image
+# est construite sans ce build-arg (version inconnue : controle desactive).
+ARG APP_VERSION=
+ENV APP_VERSION=$APP_VERSION
+
 COPY --chown=site:site target/site-*.jar /app/app.jar
 
 USER site

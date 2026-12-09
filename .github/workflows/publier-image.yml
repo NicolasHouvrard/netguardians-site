@@ -58,3 +58,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # Meme valeur que le tag de l'image et que tag_name de la release GitHub (ex. v1.32) :
+          # lue par l'application dans app.version (voir Dockerfile et DeploiementScheduler).
+          build-args: |
+            APP_VERSION=${{ github.ref_name }}

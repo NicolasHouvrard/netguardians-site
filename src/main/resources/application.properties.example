@@ -49,6 +49,13 @@ app.deploiement.github-repo=${DEPLOIEMENT_GITHUB_REPO:}
 # authentifiee est limitee a 60 requetes/heure par IP, un sondage trop frequent epuiserait ce quota.
 app.deploiement.intervalle-verification-ms=${DEPLOIEMENT_INTERVALLE_VERIFICATION_MS:300000}
 
+# Version executee par cette instance, au format du tag de release GitHub (ex. v1.32). Posee dans
+# l'image Docker par la CI (variable APP_VERSION, voir Dockerfile et publier-image.yml). Cote
+# MAITRE, DeploiementScheduler ne cree et ne relance aucun ordre de deploiement tant que cette
+# version differe de la derniere release. Vide = version inconnue (ancienne image, poste de
+# developpement) : ce controle est alors desactive.
+app.version=${APP_VERSION:}
+
 # Angular intranet — redirect après OAuth2 SSO
 # Dev  : http://localhost:4200/login  (proxy dev server, valeur par défaut dans le code)
 # Prod : /app/login                  (JAR embarqué, même domaine)

@@ -15,6 +15,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
@@ -415,6 +417,187 @@ class DeploiementSchedulerTest {
         assertThat(readTimeout).isEqualTo(Duration.ofSeconds(3));
     }
 
+    // ── Correctif 5 : le Maitre n'envoie d'ordres que s'il tourne lui-meme la derniere version ──
+
+    @Test
+    void verifierNouvelleVersion_maitrePasAJour_aucunOrdreNiReveil() {
+        LicenceServeurRepository licenceServeurRepository = mock(LicenceServeurRepository.class);
+        GitHubReleaseClient gitHubReleaseClientMock = mock(GitHubReleaseClient.class);
+        when(gitHubReleaseClientMock.dernierTag()).thenReturn("v1.32");
+        OrdreDeploiementRepository ordreDeploiementRepository = mock(OrdreDeploiementRepository.class);
+        when(ordreDeploiementRepository.findTopByOrderByCreeADescIdDesc())
+                .thenReturn(Optional.of(ordre(1L, "v1.31", Instant.now().minusSeconds(3600))));
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build(); // aucun appel attendu
+
+        DeploiementScheduler scheduler = nouveauScheduler(licenceServeurRepository, ordreDeploiementRepository,
+                gitHubReleaseClientMock, builder, "v1.31");
+        scheduler.verifierNouvelleVersion();
+        scheduler.verifierNouvelleVersion(); // deuxieme cycle : toujours rien
+
+        verify(ordreDeploiementRepository, never()).save(any());
+        verifyNoInteractions(licenceServeurRepository);
+        server.verify();
+    }
+
+    @Test
+    void verifierNouvelleVersion_maitrePasAJour_pasDeRelanceDUnOrdreExistant() {
+        // Un ordre v1.32 existe deja (ex. cree avant un retour arriere du Maitre) : tant que le
+        // Maitre ne tourne pas v1.32, il ne relance personne.
+        LicenceServeurRepository licenceServeurRepository = mock(LicenceServeurRepository.class);
+        GitHubReleaseClient gitHubReleaseClientMock = mock(GitHubReleaseClient.class);
+        when(gitHubReleaseClientMock.dernierTag()).thenReturn("v1.32");
+        OrdreDeploiementRepository ordreDeploiementRepository = mock(OrdreDeploiementRepository.class);
+        when(ordreDeploiementRepository.findTopByOrderByCreeADescIdDesc())
+                .thenReturn(Optional.of(ordre(5L, "v1.32", Instant.now().minusSeconds(600))));
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        nouveauScheduler(licenceServeurRepository, ordreDeploiementRepository, gitHubReleaseClientMock, builder,
+                "v1.31").verifierNouvelleVersion();
+
+        verify(ordreDeploiementRepository, never()).save(any());
+        verifyNoInteractions(licenceServeurRepository);
+        server.verify();
+    }
+
+    @Test
+    void verifierNouvelleVersion_maitreAJour_creeLOrdreEtReveilleUneSeuleFoisParCycle() {
+        LicenceServeur serveur = serveur("10.0.0.9", null);
+        LicenceServeurRepository licenceServeurRepository = mock(LicenceServeurRepository.class);
+        when(licenceServeurRepository.findByStatut(LicenceServeur.LicenceServeurStatut.ACTIF))
+                .thenReturn(List.of(serveur));
+        GitHubReleaseClient gitHubReleaseClientMock = mock(GitHubReleaseClient.class);
+        when(gitHubReleaseClientMock.dernierTag()).thenReturn("v1.32");
+        OrdreDeploiementRepository ordreDeploiementRepository = mock(OrdreDeploiementRepository.class);
+        when(ordreDeploiementRepository.findTopByOrderByCreeADescIdDesc())
+                .thenReturn(Optional.of(ordre(1L, "v1.31", Instant.now().minusSeconds(86400 * 3))));
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        // UNE seule expectation : un second appel (relance dans le meme cycle) ferait echouer le test.
+        server.expect(requestTo("http://10.0.0.9:" + AGENT_PORT + "/reveil"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess());
+
+        nouveauScheduler(licenceServeurRepository, ordreDeploiementRepository, gitHubReleaseClientMock, builder,
+                "v1.32").verifierNouvelleVersion();
+
+        server.verify();
+        ArgumentCaptor<OrdreDeploiement> captor = ArgumentCaptor.forClass(OrdreDeploiement.class);
+        verify(ordreDeploiementRepository).save(captor.capture());
+        assertThat(captor.getValue().getVersion()).isEqualTo("v1.32");
+    }
+
+    @Test
+    void verifierNouvelleVersion_relanceLesServeursQuiNOntPasConsommeLOrdre() {
+        LicenceServeur dejaServi = serveur("10.0.0.1", 7L);
+        LicenceServeur ancienOrdre = serveur("10.0.0.2", 6L);
+        LicenceServeur jamaisServi = serveur("10.0.0.3", null);
+        LicenceServeurRepository licenceServeurRepository = mock(LicenceServeurRepository.class);
+        when(licenceServeurRepository.findByStatut(LicenceServeur.LicenceServeurStatut.ACTIF))
+                .thenReturn(List.of(dejaServi, ancienOrdre, jamaisServi));
+        GitHubReleaseClient gitHubReleaseClientMock = mock(GitHubReleaseClient.class);
+        when(gitHubReleaseClientMock.dernierTag()).thenReturn("v1.32");
+        OrdreDeploiementRepository ordreDeploiementRepository = mock(OrdreDeploiementRepository.class);
+        when(ordreDeploiementRepository.findTopByOrderByCreeADescIdDesc())
+                .thenReturn(Optional.of(ordre(7L, "v1.32", Instant.now().minusSeconds(3600))));
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        // Rien pour 10.0.0.1 (ordre 7 deja consomme) : un appel vers lui ferait echouer le test.
+        server.expect(requestTo("http://10.0.0.2:" + AGENT_PORT + "/reveil"))
+                .andExpect(method(HttpMethod.POST)).andRespond(withSuccess());
+        server.expect(requestTo("http://10.0.0.3:" + AGENT_PORT + "/reveil"))
+                .andExpect(method(HttpMethod.POST)).andRespond(withSuccess());
+
+        nouveauScheduler(licenceServeurRepository, ordreDeploiementRepository, gitHubReleaseClientMock, builder,
+                "v1.32").verifierNouvelleVersion();
+
+        server.verify();
+        verify(ordreDeploiementRepository, never()).save(any());
+    }
+
+    @Test
+    void verifierNouvelleVersion_versionApplicativeVide_relanceAussi() {
+        // Version inconnue (ancienne image, poste de developpement) : comportement d'avant pour la
+        // creation d'ordre, et relance des serveurs qui n'ont pas consomme le dernier ordre.
+        LicenceServeur jamaisServi = serveur("10.0.0.3", null);
+        LicenceServeurRepository licenceServeurRepository = mock(LicenceServeurRepository.class);
+        when(licenceServeurRepository.findByStatut(LicenceServeur.LicenceServeurStatut.ACTIF))
+                .thenReturn(List.of(jamaisServi));
+        GitHubReleaseClient gitHubReleaseClientMock = mock(GitHubReleaseClient.class);
+        when(gitHubReleaseClientMock.dernierTag()).thenReturn("v1.32");
+        OrdreDeploiementRepository ordreDeploiementRepository = mock(OrdreDeploiementRepository.class);
+        when(ordreDeploiementRepository.findTopByOrderByCreeADescIdDesc())
+                .thenReturn(Optional.of(ordre(7L, "v1.32", Instant.now().minusSeconds(60))));
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("http://10.0.0.3:" + AGENT_PORT + "/reveil")).andRespond(withSuccess());
+
+        nouveauScheduler(licenceServeurRepository, ordreDeploiementRepository, gitHubReleaseClientMock, builder, "")
+                .verifierNouvelleVersion();
+
+        server.verify();
+        verify(ordreDeploiementRepository, never()).save(any());
+    }
+
+    @Test
+    void verifierNouvelleVersion_ordreDePlusDe24h_pasDeRelance() {
+        LicenceServeur jamaisServi = serveur("10.0.0.3", null);
+        LicenceServeurRepository licenceServeurRepository = mock(LicenceServeurRepository.class);
+        when(licenceServeurRepository.findByStatut(LicenceServeur.LicenceServeurStatut.ACTIF))
+                .thenReturn(List.of(jamaisServi));
+        GitHubReleaseClient gitHubReleaseClientMock = mock(GitHubReleaseClient.class);
+        when(gitHubReleaseClientMock.dernierTag()).thenReturn("v1.32");
+        OrdreDeploiementRepository ordreDeploiementRepository = mock(OrdreDeploiementRepository.class);
+        when(ordreDeploiementRepository.findTopByOrderByCreeADescIdDesc())
+                .thenReturn(Optional.of(ordre(7L, "v1.32", Instant.now().minus(Duration.ofHours(25)))));
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build(); // aucun appel attendu
+
+        nouveauScheduler(licenceServeurRepository, ordreDeploiementRepository, gitHubReleaseClientMock, builder,
+                "v1.32").verifierNouvelleVersion();
+
+        server.verify();
+        verify(ordreDeploiementRepository, never()).save(any());
+    }
+
+    @Test
+    void verifierNouvelleVersion_relanceEnEchecPourUnServeur_lesAutresSontRelances() {
+        LicenceServeur enPanne = serveur("10.0.0.2", null);
+        LicenceServeur sain = serveur("10.0.0.3", 6L);
+        LicenceServeurRepository licenceServeurRepository = mock(LicenceServeurRepository.class);
+        when(licenceServeurRepository.findByStatut(LicenceServeur.LicenceServeurStatut.ACTIF))
+                .thenReturn(List.of(enPanne, sain));
+        GitHubReleaseClient gitHubReleaseClientMock = mock(GitHubReleaseClient.class);
+        when(gitHubReleaseClientMock.dernierTag()).thenReturn("v1.32");
+        OrdreDeploiementRepository ordreDeploiementRepository = mock(OrdreDeploiementRepository.class);
+        when(ordreDeploiementRepository.findTopByOrderByCreeADescIdDesc())
+                .thenReturn(Optional.of(ordre(7L, "v1.32", Instant.now().minusSeconds(3600))));
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("http://10.0.0.2:" + AGENT_PORT + "/reveil")).andRespond(withServerError());
+        server.expect(requestTo("http://10.0.0.3:" + AGENT_PORT + "/reveil")).andRespond(withSuccess());
+
+        DeploiementScheduler scheduler = nouveauScheduler(licenceServeurRepository, ordreDeploiementRepository,
+                gitHubReleaseClientMock, builder, "v1.32");
+        assertThatCode(scheduler::verifierNouvelleVersion).doesNotThrowAnyException();
+
+        server.verify();
+    }
+
+    // Point 4 : premiere execution peu apres le demarrage. Avec fixedDelay et sans initialDelay,
+    // Spring lance la tache des l'enregistrement des taches planifiees (fin du rafraichissement du
+    // contexte) : ce test garde cette propriete si quelqu'un ajoute un initialDelay plus tard.
+    @Test
+    void verifierNouvelleVersion_planifieeSansDelaiInitial() throws NoSuchMethodException {
+        Scheduled scheduled = DeploiementScheduler.class.getMethod("verifierNouvelleVersion")
+                .getAnnotation(Scheduled.class);
+        assertThat(scheduled).isNotNull();
+        assertThat(scheduled.fixedDelayString()).isNotBlank();
+        assertThat(scheduled.initialDelay()).isNegative();
+        assertThat(scheduled.initialDelayString()).isEmpty();
+    }
+
     // ── Fixtures ─────────────────────────────────────────────────────────────
 
     /** Construit un {@link DeploiementScheduler} role MASTER dont l'adresse {@code adresse} est
@@ -448,6 +631,31 @@ class DeploiementSchedulerTest {
         // voir la javadoc de classe et celle de ce constructeur.
         return new DeploiementScheduler(licenceServeurRepository, ordreDeploiementRepository, gitHubReleaseClient,
                 role("MASTER"), builder.build(), AGENT_PORT);
+    }
+
+    private static DeploiementScheduler nouveauScheduler(LicenceServeurRepository licenceServeurRepository,
+                                                          OrdreDeploiementRepository ordreDeploiementRepository,
+                                                          GitHubReleaseClient gitHubReleaseClient,
+                                                          RestClient.Builder builder,
+                                                          String versionApplication) {
+        return new DeploiementScheduler(licenceServeurRepository, ordreDeploiementRepository, gitHubReleaseClient,
+                role("MASTER"), builder.build(), AGENT_PORT, versionApplication);
+    }
+
+    private static OrdreDeploiement ordre(Long id, String version, Instant creeA) {
+        OrdreDeploiement ordre = new OrdreDeploiement();
+        ordre.setId(id);
+        ordre.setVersion(version);
+        ordre.setCreeA(creeA);
+        return ordre;
+    }
+
+    /** Stub explicite de l'id consomme : un mock Mockito renverrait 0L (et non null) pour un Long. */
+    private static LicenceServeur serveur(String adresse, Long dernierOrdreConsommeId) {
+        LicenceServeur serveur = mock(LicenceServeur.class);
+        when(serveur.getAdresseDeclaree()).thenReturn(adresse);
+        when(serveur.getDernierOrdreDeploiementConsommeId()).thenReturn(dernierOrdreConsommeId);
+        return serveur;
     }
 
     private static ServerRoleProperties role(String role) {
