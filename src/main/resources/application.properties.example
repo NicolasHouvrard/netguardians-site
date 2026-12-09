@@ -2,6 +2,8 @@ spring.application.name=site
 
 # Désactive la persistance des sessions Tomcat entre les redémarrages
 server.servlet.session.persistent=false
+# Cookie de session envoye seulement par les navigations de premier niveau en GET depuis un autre site.
+server.servlet.session.cookie.same-site=lax
 
 spring.servlet.multipart.enabled=true
 spring.servlet.multipart.max-file-size=10MB
