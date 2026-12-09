@@ -374,7 +374,7 @@ Requêtes en lecture seule, à faire avant de déployer :
 1. **Menus et pages publiques qui pointent vers les routes retirées.** Elles deviendraient des liens morts côté données,
    alors que le grep ne voit que le code :
    `SELECT id, label, url FROM menu_items WHERE url ~ '^/(booking|chat)';`
-   `SELECT p.slug, b.id FROM page_blocks b JOIN public_pages p ON p.id = b.page_id WHERE p.published AND b.content ~ '/(booking|chat)\b';`
+   `SELECT p.slug, b.id FROM page_blocks b JOIN public_pages p ON p.id = b.page_id WHERE p.published AND b.content ~ '/(booking|chat)\y';`
 2. **Publications sociales programmées et non publiées.** Elles ne partiront plus :
    `SELECT count(*) FROM social_posts WHERE scheduled_at IS NOT NULL AND scheduled_at > now();`
    (adapter le nom de colonne si besoin : `\d social_posts`).
