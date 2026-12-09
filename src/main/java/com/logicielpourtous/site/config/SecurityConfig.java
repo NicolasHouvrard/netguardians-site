@@ -508,6 +508,15 @@ public class SecurityConfig {
         };
     }
 
+    /**
+     * Cookie « se souvenir de moi » (nom par defaut de Spring Security) : meme attribut SameSite=Lax que le cookie
+     * de session (server.servlet.session.cookie.same-site), applique par Tomcat a l'ecriture du cookie.
+     */
+    @Bean
+    public org.springframework.boot.web.server.servlet.CookieSameSiteSupplier sameSiteSeSouvenirDeMoi() {
+        return org.springframework.boot.web.server.servlet.CookieSameSiteSupplier.ofLax().whenHasName("remember-me");
+    }
+
     @Bean
     public SpringSecurityDialect springSecurityDialect() {
         return new SpringSecurityDialect();

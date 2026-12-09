@@ -55,6 +55,19 @@ class CookieSessionSameSiteTest {
         assertThat(session).containsIgnoringCase("SameSite=Lax");
     }
 
+    @Test
+    void cookieSeSouvenirDeMoiPorteSameSiteLax() throws Exception {
+        // La deconnexion efface le cookie « se souvenir de moi » : Tomcat ecrit alors ce cookie avec ses attributs.
+        HttpResponse<String> reponse = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/logout"))
+                        .POST(HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofString());
+        List<String> cookies = reponse.headers().allValues("Set-Cookie");
+        String seSouvenir = cookies.stream().filter(c -> c.startsWith("remember-me=")).findFirst().orElse(null);
+        assertThat(seSouvenir).as("cookie se souvenir de moi dans " + cookies).isNotNull();
+        assertThat(seSouvenir).containsIgnoringCase("SameSite=Lax");
+    }
+
     private static Properties lireFichierEmbarque() {
         Properties proprietes = new Properties();
         try (Reader lecteur = Files.newBufferedReader(FICHIER, StandardCharsets.UTF_8)) {
