@@ -370,7 +370,7 @@ public class SecurityConfig {
     }
 
     /**
-     * Chemins des modules appeles a quitter le socle (demandes, abonnements, chat, connecteurs, NinjaOne) situes sous
+     * Chemins des modules appeles a quitter le socle (demandes, abonnements, chat, NinjaOne) situes sous
      * un prefixe de {@link #csrfCible()} : leurs ecrans gardent le comportement actuel jusqu'a leur retrait.
      */
     private static RequestMatcher modulesHorsSocle(PathPatternRequestMatcher.Builder chemins) {
@@ -379,7 +379,6 @@ public class SecurityConfig {
                 chemins.matcher("/intra/customers/*/requests*/**"),
                 chemins.matcher("/intra/customers/*/subscriptions/**"),
                 chemins.matcher("/espace/chat/**"),
-                chemins.matcher("/espace/config/**"),
                 chemins.matcher("/espace/devices/**"));
     }
 

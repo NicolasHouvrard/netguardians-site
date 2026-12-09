@@ -27,7 +27,6 @@ import com.logicielpourtous.site.features.customers.Contact;
 import com.logicielpourtous.site.features.customers.ContactRepository;
 import com.logicielpourtous.site.features.customers.Customer;
 import com.logicielpourtous.site.features.customers.CustomerRepository;
-import com.logicielpourtous.site.features.integration.ClientIntegrationRepository;
 import com.logicielpourtous.site.features.portal.PortalUserService;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.user.User;
@@ -51,7 +50,6 @@ class RolesComptesPortailWebTest {
     @Autowired private TenantRepository tenantRepository;
     @Autowired private CustomerRepository customerRepository;
     @Autowired private ContactRepository contactRepository;
-    @Autowired private ClientIntegrationRepository integrationRepository;
     @Autowired private PortalUserService portalUserService;
 
     private Customer societe;
@@ -230,26 +228,6 @@ class RolesComptesPortailWebTest {
         assertThat(statut).isEqualTo(302);
         assertThat(customerRepository.findById(societe.getId())).get()
                 .extracting(Customer::getPhone).isEqualTo("0102030405");
-    }
-
-    @Test
-    void un_client_ne_declare_pas_d_integration_pour_la_societe() {
-        int statut = executer(post("/espace/config").param("serviceType",
-                        com.logicielpourtous.site.features.integration.ClientIntegration.ServiceType.values()[0].name())
-                .with(user(client())).with(csrf()));
-
-        assertThat(statut).isEqualTo(REFUSE);
-        assertThat(integrationRepository.findByCustomerIdOrderByServiceTypeAscLabelAsc(societe.getId())).isEmpty();
-    }
-
-    @Test
-    void un_gestionnaire_declare_une_integration_pour_la_societe() {
-        int statut = executer(post("/espace/config").param("serviceType",
-                        com.logicielpourtous.site.features.integration.ClientIntegration.ServiceType.values()[0].name())
-                .with(user(gestionnaire())).with(csrf()));
-
-        assertThat(statut).isEqualTo(302);
-        assertThat(integrationRepository.findByCustomerIdOrderByServiceTypeAscLabelAsc(societe.getId())).hasSize(1);
     }
 
     // ---------- Profil ----------
