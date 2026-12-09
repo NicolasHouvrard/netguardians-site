@@ -1,0 +1,60 @@
+package com.logicielpourtous.site.config;
+
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.Set;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.logicielpourtous.site.features.auth.CustomUserDetails;
+import com.logicielpourtous.site.features.commun.Tenant;
+import com.logicielpourtous.site.features.commun.TenantRepository;
+import com.logicielpourtous.site.features.role.Role;
+import com.logicielpourtous.site.features.user.User;
+
+/**
+ * Routes des modules retirés en vague 1 : absentes (404), routes voisines du socle intactes.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Transactional
+class ModulesRetiresVague1Test {
+
+    @Autowired private MockMvc mockMvc;
+    @Autowired private TenantRepository tenantRepository;
+
+    private CustomUserDetails compte(String role) {
+        Tenant tenant = new Tenant();
+        tenant.setName("Tenant modules retirés");
+        tenant.setSchemaName("test_modules_retires_" + UUID.randomUUID());
+        tenant = tenantRepository.save(tenant);
+        User user = new User();
+        user.setEmail("modules-retires-" + UUID.randomUUID() + "@logicielpourtous.com");
+        user.setPassword("test");
+        user.setFullName("Test " + role);
+        user.setActive(true);
+        user.setTenant(tenant);
+        user.setRoles(Set.of(new Role("ROLE_" + role, role, "ESN")));
+        return new CustomUserDetails(user);
+    }
+
+    @Test
+    void blog_et_campagnes_retires() throws Exception {
+        CustomUserDetails admin = compte("ADMIN");
+        mockMvc.perform(get("/intra/blog").with(user(admin))).andExpect(status().isNotFound());
+        mockMvc.perform(get("/intra/campaigns").with(user(admin))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void blog_public_intact() throws Exception {
+        mockMvc.perform(get("/blog")).andExpect(status().isOk());
+    }
+}
