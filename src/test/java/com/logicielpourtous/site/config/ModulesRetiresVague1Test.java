@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.Set;
@@ -82,6 +83,11 @@ class ModulesRetiresVague1Test {
         CustomUserDetails admin = compte("ADMIN");
         mockMvc.perform(get("/intra/booking").with(user(admin))).andExpect(status().isNotFound());
         mockMvc.perform(get("/booking")).andExpect(status().isNotFound());
+        // Sous-chemins : plus de permitAll, un anonyme est renvoye vers la connexion.
+        mockMvc.perform(get("/booking/x/slots"))
+                .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/login"));
+        mockMvc.perform(get("/booking/cancel/abc"))
+                .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/login"));
     }
 
     @Test
@@ -90,6 +96,11 @@ class ModulesRetiresVague1Test {
         mockMvc.perform(get("/intra/chat").with(user(admin))).andExpect(status().isNotFound());
         mockMvc.perform(get("/espace/chat").with(user(admin))).andExpect(status().isNotFound());
         mockMvc.perform(get("/chat")).andExpect(status().isNotFound());
+        // Sous-chemins et WebSocket : plus de permitAll, un anonyme est renvoye vers la connexion.
+        mockMvc.perform(get("/chat/widget"))
+                .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/login"));
+        mockMvc.perform(get("/ws/info"))
+                .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/login"));
     }
 
     @Test

@@ -26,7 +26,7 @@ entrants sont des liens hors Java ou des tests, coupés dans la tâche du module
 disparu et que les routes du socle voisines répondent encore (pas de test de « non-existence de classe »).
 `ModularityTests` ne change pas : aucun module vérifié ne dépend des paquets supprimés.
 
-**Pile :** Spring Boot / Java, Spring Modulith (`ModularityTests`), Thymeleaf + HTMX, Flyway (`ddl-auto=validate`),
+**Pile :** Spring Boot / Java, Spring Modulith (`ModularityTests`), Thymeleaf + HTMX, Flyway (`ddl-auto=update`, forcé par `MultiTenantJpaConfiguration`),
 PostgreSQL, JUnit 5 + MockMvc.
 
 **Conception (autorité) :** `docs/superpowers/specs/2026-12-07-reduction-socle-design.md` (décisions 9 et 10, vague 1).
@@ -39,7 +39,7 @@ Modèle et pièges : plan et compte rendu de la vague 0 (`docs/superpowers/plans
 - **Le code part, les tables restent.** Aucune migration Flyway n'est créée ni modifiée. Les tables `blog_posts`,
   `booking_configs`, `booking_config_open_days`, `mail_campaigns`, `social_network_configs`, `social_posts`,
   `social_post_targets`, `stock_items`, `stock_movements`, `chat_conversations`, `chat_messages`, `client_integrations`
-  partent en V24 (vague 4), par `DROP … IF EXISTS`. `ddl-auto=validate` tolère une table sans entité.
+  partent en V24 (vague 4), par `DROP … IF EXISTS`. `ddl-auto=update` (mode réel, forcé) ne supprime aucune table sans entité.
 - Aucun script de démarrage ne touche ces tables, à part les deux lignes `social_*` de `DataInitializer`, supprimées en
   tâche 2 (vérifié : `beforeEachMigrate.sql`, `sync-id-backfill-migration.sql` et `migration-*.sql` n'en citent aucune).
 - **La route publique `/blog` reste.** Elle est servie par `pages.PublicPageController` (`PageType.BLOG_POST`) et
@@ -59,11 +59,11 @@ Modèle et pièges : plan et compte rendu de la vague 0 (`docs/superpowers/plans
   de `RolesComptesPortailWebTest` (tâche 4). Tout autre test rouge se corrige ; il ne se supprime pas.
 - Outil commun « liens morts », à lancer en fin de tâche et en tâche 7. Il ne doit **rien** renvoyer : contrairement à
   la vague 0, il n'y a aucune exception admise.
-  ```bash
+  `\b``bash
   P='/intra/(blog|booking|campaigns|social|stock|commercial|chat|integrations)\b|/espace/(chat|config)\b|["'"'"'(]/(booking|chat)\b|/ws\b|sockjs|stomp|chatActiveCount|chatPendingCount'
   grep -rnE "$P" src/main/resources/templates src/main/resources/static
   grep -rnE "\"/(booking|chat|ws)\b|\"/(intra|espace)/(blog|booking|campaigns|social|stock|commercial|chat|integrations|config)\b" src/main/java | grep -v "ninja/NinjaOneClient.java"
-  ```
+  `\b``
   (`NinjaOneClient` contient l'URL `"/ws/oauth/token"` de l'API NinjaOne, sans rapport ; il part en vague 3.)
   Quand la tâche ne supprime qu'une partie des paquets, seules les lignes des paquets déjà supprimés comptent.
 
@@ -125,7 +125,7 @@ Modèle et pièges : plan et compte rendu de la vague 0 (`docs/superpowers/plans
 
 - [ ] **Étape 1 : mesure de départ** (avant toute modification, sur le HEAD de la branche ; consigner les chiffres dans
   le compte rendu de la tâche, ils servent à la tâche 7) :
-  ```bash
+  `\b``bash
   cd C:/Users/nicolas/Desktop/springboot/site-depot-neuf
   git ls-files src/main/java | wc -l; git ls-files src/main/resources/templates | wc -l; git ls-files src/test/java | wc -l
   export JAVA_HOME="C:\Users\nicolas\scoop\apps\temurin25-jdk\current"; export MAVEN_OPTS=-Xmx512m
@@ -133,7 +133,7 @@ Modèle et pièges : plan et compte rendu de la vague 0 (`docs/superpowers/plans
   ls -l target/site-0.0.1-SNAPSHOT.jar
   unzip -l target/site-0.0.1-SNAPSHOT.jar | grep -c 'BOOT-INF/classes/.*\.class$'
   unzip -l target/site-0.0.1-SNAPSHOT.jar | grep -c 'BOOT-INF/lib/.*\.jar$'
-  ```
+  `\b``
   Valeurs attendues pour les fichiers suivis : 640 Java, 231 gabarits, 221 tests. **Vérifier la sortie elle-même**
   (taille du jar et date) et pas seulement le code retour : une compilation peut échouer pour manque de mémoire tout en
   rendant 0.
@@ -252,7 +252,7 @@ avant `crm` (vague 2). L'entité `crm.objective.CommercialObjective` reste dans 
   modèles), `V23__…sql`. Voir Hypothèses.
 
 **Interfaces :**
-- Après la tâche, `/booking` tombe dans `/{slug}` (permitAll) et renvoie 404 « Page introuvable ». `/booking/cancel?…`
+- Après la tâche, `/booking` tombe dans `/{slug}` (permitAll) et renvoie 404 « Page introuvable ». `/booking/cancel/{token}`
   (liens des courriels déjà envoyés) tombe dans `anyRequest().authenticated()` : redirection vers `/login` pour un
   anonyme. Ce comportement est accepté, puisque le module n'a aucun client en production (spécification, Intention).
 
@@ -362,7 +362,7 @@ puisque rien d'autre ne les utilise.
 - [ ] **Étape 5 :** `run.sh ModularityTests` vert. Le contrôleur pousse la branche ; la CI GitHub doit être verte (suite
   complète).
 - [ ] **Étape 6 : base déployée** (avec le propriétaire, sur une copie de la base du Maître ; profil local,
-  `ddl-auto=validate`, `PLATEFORME_ACTIF` comme sur le serveur). Le jar doit démarrer sans erreur. Pour un
+  `ddl-auto=update`, `PLATEFORME_ACTIF` comme sur le serveur). Le jar doit démarrer sans erreur. Pour un
   administrateur, `/accueil`, `/intra/users`, `/intra/mail/templates` (les deux modèles de réservation y figurent encore)
   et `/blog` doivent répondre 200, et `/chat` 404. Consigner le résultat dans le compte rendu.
 
@@ -370,15 +370,28 @@ puisque rien d'autre ne les utilise.
 
 ## À vérifier sur les serveurs avant déploiement (Maître, VPS, chaque NAS)
 
-Requêtes en lecture seule, à faire avant de déployer :
-1. **Menus et pages publiques qui pointent vers les routes retirées.** Elles deviendraient des liens morts côté données,
-   alors que le grep ne voit que le code :
-   `SELECT id, label, url FROM menu_items WHERE url ~ '^/(booking|chat)';`
-   `SELECT p.slug, b.id FROM page_blocks b JOIN public_pages p ON p.id = b.page_id WHERE p.published AND b.content ~ '/(booking|chat)\y';`
-2. **Publications sociales programmées et non publiées.** Elles ne partiront plus :
-   `SELECT count(*) FROM social_posts WHERE scheduled_at IS NOT NULL AND scheduled_at > now();`
-   (adapter le nom de colonne si besoin : `\d social_posts`).
-3. **`GEMINI_API_KEY`** dans `app.env` ou dans l'environnement du conteneur : à retirer quand on veut, sans urgence.
+Requêtes en lecture seule, à faire avant de déployer (noms vérifiés contre `V1__baseline.sql` ; `\y` est la borne de
+mot de PostgreSQL, `\b` n'y existe pas) :
+1. **Menus, pages et blocs qui pointent vers les routes retirées.** Ce seraient des liens morts côté données, que le grep
+   ne voit pas. Les URL absolues sont couvertes, les brouillons aussi (un brouillon publié plus tard garderait le lien),
+   et `chatwidget` attrape un appel à `toggleChatWidget()` dans un bloc HTML (ancienne fonction globale) :
+   `SELECT id, label, url FROM menu_items WHERE url ~ '/(booking|chat)(/|$|\?)';`
+   `SELECT p.slug, p.published, b.id FROM page_blocks b JOIN public_pages p ON p.id = b.page_id WHERE b.content ~* '(/(booking|chat)\y|chatwidget)';`
+2. **Page publique de slug `chat` ou `booking`.** Elle était masquée par l'ancien `@GetMapping("/chat")` ; elle
+   deviendrait visible :
+   `SELECT slug, published FROM public_pages WHERE slug IN ('chat', 'booking');`
+3. **Publications sociales non traitées.** Elles ne partiront plus. Il faut compter aussi celles déjà échues mais
+   encore `SCHEDULED` (ou `PUBLISHING`), que le planificateur n'avait pas encore traitées :
+   `SELECT status, count(*) FROM social_posts WHERE status IN ('SCHEDULED', 'PUBLISHING') GROUP BY status;`
+4. **Réservations actives et rendez-vous à venir.** Le lien d'annulation des courriels déjà envoyés
+   (`/booking/cancel/{token}`) mène désormais à `/login` pour un anonyme :
+   `SELECT slug, title FROM booking_configs WHERE active;`
+   `SELECT count(*) FROM appointments WHERE cancellation_token IS NOT NULL AND start_at > now() AND status IN ('SCHEDULED', 'CONFIRMED');`
+5. **Conversations ouvertes** (elles ne seront plus consultables) :
+   `SELECT status, count(*) FROM chat_conversations WHERE status IN ('PENDING', 'OPEN') GROUP BY status;`
+6. **`GEMINI_API_KEY`** dans `app.env` ou dans l'environnement du conteneur : à retirer quand on veut, sans urgence.
+7. Une iframe `/chat/widget` ou un lien `/booking/{slug}` posé sur un site tiers ou dans une signature de courriel
+   affichera désormais la page de connexion : à garder en tête si quelqu'un le signale.
 
 ## Corrections et précisions apportées à la carte
 

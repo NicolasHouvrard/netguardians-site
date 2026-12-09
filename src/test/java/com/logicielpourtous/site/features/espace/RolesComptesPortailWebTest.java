@@ -34,8 +34,8 @@ import com.logicielpourtous.site.features.user.UserRepository;
 import com.logicielpourtous.site.support.TenantsDeTest;
 
 /**
- * Comptes de portail : seuls les roles CLIENT et GESTIONNAIRE peuvent leur etre donnes, la gestion de l'equipe, de la
- * societe et de ses integrations est reservee au gestionnaire (et a l'administrateur), et un utilisateur garde la main
+ * Comptes de portail : seuls les roles CLIENT et GESTIONNAIRE peuvent leur etre donnes, la gestion de l'equipe et de la
+ * societe est reservee au gestionnaire (et a l'administrateur), et un utilisateur garde la main
  * sur son propre profil. Vraie chaine web, transaction annulee en fin de test.
  */
 @SpringBootTest
@@ -200,7 +200,7 @@ class RolesComptesPortailWebTest {
         }
     }
 
-    // ---------- Societe et integrations ----------
+    // ---------- Societe ----------
 
     @Test
     void un_client_ne_modifie_pas_la_societe() {
