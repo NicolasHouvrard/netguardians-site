@@ -174,35 +174,32 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
         }
     }
 
-    // ---------- Fiche client : rattachement d'un compte existant ----------
+    // ---------- Fiche client : pas de rattachement par adresse ----------
 
-    @Test
-    void le_personnel_ne_rattache_a_une_fiche_que_des_comptes_client_ou_gestionnaire() {
-        User interneLibre = compte(null, "ROLE_USER");
-        User adminLibre = compte(null, "ROLE_ADMIN");
-        User clientLibre = compte(null, "CLIENT");
-
-        for (User u : new User[] {interneLibre, adminLibre, clientLibre}) {
-            executer(post("/intra/customers/{id}/portal-user", societe.getId()).param("email", u.getEmail())
-                    .param("role", "GESTIONNAIRE").with(user(personnel())).with(csrf()));
+    private int statut(RequestBuilder requete) {
+        try {
+            return mockMvc.perform(requete).andReturn().getResponse().getStatus();
+        } catch (Exception e) {
+            return -1;
         }
-
-        assertThat(relire(interneLibre.getId()).getCustomerId()).isNull();
-        assertThat(roles(relire(interneLibre.getId()))).containsExactly("ROLE_USER");
-        assertThat(relire(adminLibre.getId()).getCustomerId()).isNull();
-        assertThat(roles(relire(adminLibre.getId()))).containsExactly("ROLE_ADMIN");
-        assertThat(relire(clientLibre.getId()).getCustomerId()).isEqualTo(societe.getId());
-        assertThat(roles(relire(clientLibre.getId()))).contains("GESTIONNAIRE");
     }
 
     @Test
-    void un_administrateur_rattache_un_compte_interne_a_une_fiche() {
-        User interneLibre = compte(null, "ROLE_USER");
+    void la_fiche_client_n_offre_pas_de_rattachement_ni_de_retrait_de_compte_par_adresse() {
+        User clientLibre = compte(null, "CLIENT");
+        User rattache = compte(societe.getId(), "CLIENT");
 
-        executer(post("/intra/customers/{id}/portal-user", societe.getId()).param("email", interneLibre.getEmail())
-                .param("role", "CLIENT").with(user(administrateur())).with(csrf()));
+        for (CustomUserDetails appelant : new CustomUserDetails[] {personnel(), administrateur()}) {
+            assertThat(statut(post("/intra/customers/{id}/portal-user", societe.getId())
+                    .param("email", clientLibre.getEmail()).param("role", "GESTIONNAIRE")
+                    .with(user(appelant)).with(csrf()))).isIn(404, 405);
+            assertThat(statut(get("/intra/customers/{id}/portal-user/{uid}/delete", societe.getId(), rattache.getId())
+                    .with(user(appelant)))).isIn(404, 405);
+        }
 
-        assertThat(relire(interneLibre.getId()).getCustomerId()).isEqualTo(societe.getId());
+        assertThat(relire(clientLibre.getId()).getCustomerId()).isNull();
+        assertThat(roles(relire(clientLibre.getId()))).containsExactly("CLIENT");
+        assertThat(relire(rattache.getId())).isNotNull();
     }
 
     // ---------- Fiche client : actions sur un compte rattache ----------
@@ -245,7 +242,6 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
         User parSuppressionContact = compte(id, "ROLE_ADMIN");
         Contact c2 = contactLie(parSuppressionContact);
         User parEquipe = compte(id, "ROLE_USER");
-        User parLienPortail = compte(id, "ROLE_USER");
 
         executer(post("/intra/customers/{id}/contacts/{cid}/revoke-access", id, c1.getId())
                 .with(user(personnel())).with(csrf()));
@@ -253,13 +249,10 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
                 .with(user(personnel())).with(csrf()));
         executer(post("/intra/customers/{id}/team/{uid}/delete", id, parEquipe.getId())
                 .with(user(personnel())).with(csrf()));
-        executer(get("/intra/customers/{id}/portal-user/{uid}/delete", id, parLienPortail.getId())
-                .with(user(personnel())));
 
         assertThat(relire(parRevocation.getId())).isNotNull();
         assertThat(relire(parSuppressionContact.getId())).isNotNull();
         assertThat(relire(parEquipe.getId())).isNotNull();
-        assertThat(relire(parLienPortail.getId())).isNotNull();
     }
 
     @Test
@@ -421,8 +414,6 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
                 .with(user(personnel())).with(csrf()));
         executer(post("/intra/customers/{id}/team/{uid}/delete", id, cible.getId())
                 .with(user(personnel())).with(csrf()));
-        executer(get("/intra/customers/{id}/portal-user/{uid}/delete", id, cible.getId())
-                .with(user(personnel())));
     }
 
     private void inchange(User avant) {
