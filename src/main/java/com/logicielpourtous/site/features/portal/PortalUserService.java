@@ -5,6 +5,8 @@ import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.customers.Contact;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.role.RoleRepository;
+import com.logicielpourtous.site.features.user.Appartenance;
+import com.logicielpourtous.site.features.user.AppartenanceRepository;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
 import org.springframework.security.core.Authentication;
@@ -13,6 +15,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -24,15 +27,18 @@ public class PortalUserService {
     private final RoleRepository    roleRepository;
     private final TenantRepository  tenantRepository;
     private final PasswordEncoder   passwordEncoder;
+    private final AppartenanceRepository appartenanceRepository;
 
     public PortalUserService(UserRepository userRepository,
                              RoleRepository roleRepository,
                              TenantRepository tenantRepository,
-                             PasswordEncoder passwordEncoder) {
+                             PasswordEncoder passwordEncoder,
+                             AppartenanceRepository appartenanceRepository) {
         this.userRepository   = userRepository;
         this.roleRepository   = roleRepository;
         this.tenantRepository = tenantRepository;
         this.passwordEncoder  = passwordEncoder;
+        this.appartenanceRepository = appartenanceRepository;
     }
 
     public record CreationResult(User user, String tempPassword) {}
@@ -75,17 +81,45 @@ public class PortalUserService {
 
     /** Vrai si le compte ne porte que des rôles de portail (CLIENT, GESTIONNAIRE). */
     public static boolean compteDePortail(User user) {
-        return user.getRoles().stream().allMatch(r -> r.getName() != null
-                && NOMS_ROLES_PORTAIL.contains(r.getName().toUpperCase(Locale.ROOT)));
+        return rolesDePortail(user.getRoles());
     }
 
     /**
      * Vrai si l'utilisateur connecté peut rattacher, modifier, réinitialiser, changer de rôle ou supprimer ce compte
-     * depuis les écrans clients (fiche client de l'intranet, équipe de l'espace client) : compte de portail, ou
-     * utilisateur connecté administrateur.
+     * depuis l'écran de la fiche client {@code ficheDeLEcran} (fiche client de l'intranet, équipe de l'espace client).
+     * Un administrateur le peut toujours. Sinon, il faut :
+     * <ul>
+     *   <li>que le compte ne porte que des rôles de portail, sur sa fiche comme sur chacune de ses appartenances ;</li>
+     *   <li>qu'il ne soit rattaché à aucune autre fiche que celle de l'écran ({@code customerId} nul ou égal) ;</li>
+     *   <li>que chacune de ses appartenances soit la sienne (même tenant, fiche nulle ou égale à la sienne, sans
+     *       société du registre) : toute autre appartenance le rend membre d'une autre société.</li>
+     * </ul>
      */
-    public static boolean gerableDepuisLesEcransClients(User user) {
-        return compteDePortail(user) || utilisateurConnecteAdministrateur();
+    public boolean gerableDepuisLesEcransClients(User user, Long ficheDeLEcran) {
+        if (utilisateurConnecteAdministrateur()) return true;
+        if (!compteDePortail(user)) return false;
+        if (user.getCustomerId() != null && !user.getCustomerId().equals(ficheDeLEcran)) return false;
+        for (Appartenance a : appartenanceRepository.findByUserIdOrderById(user.getId())) {
+            if (!rolesDePortail(a.getRoles()) || !appartenanceDeSaFiche(user, a)) return false;
+        }
+        return true;
+    }
+
+    private static boolean rolesDePortail(Set<Role> roles) {
+        return roles.stream().allMatch(r -> r.getName() != null
+                && NOMS_ROLES_PORTAIL.contains(r.getName().toUpperCase(Locale.ROOT)));
+    }
+
+    /**
+     * Vrai si l'appartenance est celle du compte lui-même : même tenant que le compte, fiche client nulle ou égale à
+     * celle du compte, sans société du registre.
+     */
+    private static boolean appartenanceDeSaFiche(User user, Appartenance a) {
+        Long tenantCompte = user.getTenant() != null ? user.getTenant().getId() : null;
+        Long tenantAppartenance = a.getTenant() != null ? a.getTenant().getId() : null;
+        return a.getSocieteId() == null
+                && Objects.equals(tenantCompte, tenantAppartenance)
+                && (a.getCustomerId() == null || a.getCustomerId().equals(user.getCustomerId()));
     }
 
     private static boolean utilisateurConnecteAdministrateur() {

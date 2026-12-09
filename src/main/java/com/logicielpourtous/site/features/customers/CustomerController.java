@@ -211,7 +211,7 @@ public class CustomerController {
                 .filter(c -> id.equals(c.getCustomer().getId()))
                 .orElseThrow();
         if (contact.getUserId() != null) {
-            if (compteNonGerable(contact.getUserId())) {
+            if (compteNonGerable(contact.getUserId(), id)) {
                 ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
                 return "redirect:/intra/customers/" + id + "#tab-contacts";
             }
@@ -235,7 +235,7 @@ public class CustomerController {
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
         User user = userRepository.findById(contact.getUserId()).orElseThrow();
-        if (user.isSsoSeulement() || !PortalUserService.gerableDepuisLesEcransClients(user)) {
+        if (user.isSsoSeulement() || !portalUserService.gerableDepuisLesEcransClients(user, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -256,7 +256,7 @@ public class CustomerController {
                 .filter(c -> id.equals(c.getCustomer().getId()))
                 .orElseThrow();
         User user = userRepository.findById(contact.getUserId()).orElseThrow();
-        if (!PortalUserService.gerableDepuisLesEcransClients(user)) {
+        if (!portalUserService.gerableDepuisLesEcransClients(user, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -272,7 +272,7 @@ public class CustomerController {
                 .filter(c -> id.equals(c.getCustomer().getId()))
                 .orElseThrow();
         User user = userRepository.findById(contact.getUserId()).orElseThrow();
-        if (!PortalUserService.gerableDepuisLesEcransClients(user)) {
+        if (!portalUserService.gerableDepuisLesEcransClients(user, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -288,7 +288,7 @@ public class CustomerController {
                 .filter(c -> id.equals(c.getCustomer().getId()))
                 .orElseThrow();
         if (contact.getUserId() != null) {
-            if (compteNonGerable(contact.getUserId())) {
+            if (compteNonGerable(contact.getUserId(), id)) {
                 ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
                 return "redirect:/intra/customers/" + id + "#tab-contacts";
             }
@@ -330,10 +330,8 @@ public class CustomerController {
 
     @PostMapping("/{id}/team/{userId}/promote")
     public String promoteTeamMember(@PathVariable Long id, @PathVariable Long userId, RedirectAttributes ra) {
-        User target = userRepository.findById(userId)
-                .filter(u -> id.equals(u.getCustomerId()))
-                .orElseThrow();
-        if (!PortalUserService.gerableDepuisLesEcransClients(target)) {
+        User target = membreDeLEquipe(id, userId);
+        if (!portalUserService.gerableDepuisLesEcransClients(target, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -344,10 +342,8 @@ public class CustomerController {
 
     @PostMapping("/{id}/team/{userId}/demote")
     public String demoteTeamMember(@PathVariable Long id, @PathVariable Long userId, RedirectAttributes ra) {
-        User target = userRepository.findById(userId)
-                .filter(u -> id.equals(u.getCustomerId()))
-                .orElseThrow();
-        if (!PortalUserService.gerableDepuisLesEcransClients(target)) {
+        User target = membreDeLEquipe(id, userId);
+        if (!portalUserService.gerableDepuisLesEcransClients(target, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -362,10 +358,8 @@ public class CustomerController {
                                  @RequestParam(required = false) String password,
                                  @RequestParam(defaultValue = "CLIENT") String role,
                                  RedirectAttributes ra) {
-        User target = userRepository.findById(userId)
-                .filter(u -> id.equals(u.getCustomerId()))
-                .orElseThrow();
-        if (!PortalUserService.gerableDepuisLesEcransClients(target)) {
+        User target = membreDeLEquipe(id, userId);
+        if (!portalUserService.gerableDepuisLesEcransClients(target, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -394,10 +388,8 @@ public class CustomerController {
 
     @PostMapping("/{id}/team/{userId}/delete")
     public String deleteTeamMember(@PathVariable Long id, @PathVariable Long userId, RedirectAttributes ra) {
-        User target = userRepository.findById(userId)
-                .filter(u -> id.equals(u.getCustomerId()))
-                .orElseThrow();
-        if (!PortalUserService.gerableDepuisLesEcransClients(target)) {
+        User target = membreDeLEquipe(id, userId);
+        if (!portalUserService.gerableDepuisLesEcransClients(target, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -407,10 +399,18 @@ public class CustomerController {
     }
 
     /** Vrai si le compte lié existe et n'est pas gérable depuis la fiche client par l'utilisateur connecté. */
-    private boolean compteNonGerable(Long userId) {
+    private boolean compteNonGerable(Long userId, Long id) {
         return userRepository.findById(userId)
-                .filter(u -> !PortalUserService.gerableDepuisLesEcransClients(u))
+                .filter(u -> !portalUserService.gerableDepuisLesEcransClients(u, id))
                 .isPresent();
+    }
+
+    /** Compte de l'équipe de la fiche : rattaché à cette fiche et lié à l'un de ses contacts (schéma courant). */
+    private User membreDeLEquipe(Long id, Long userId) {
+        return userRepository.findById(userId)
+                .filter(u -> id.equals(u.getCustomerId()))
+                .filter(u -> contactRepository.existsByCustomerIdAndUserId(id, u.getId()))
+                .orElseThrow();
     }
 
     // ── Sites ─────────────────────────────────────────────────────────────

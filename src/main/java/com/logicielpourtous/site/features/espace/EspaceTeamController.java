@@ -42,7 +42,8 @@ public class EspaceTeamController {
     /** Vrai si le contact est lié à un compte que l'utilisateur connecté ne peut pas gérer depuis cet écran. */
     private boolean compteNonGerable(Contact contact) {
         return contact.getUserId() != null && userRepository.findById(contact.getUserId())
-                .filter(u -> !PortalUserService.gerableDepuisLesEcransClients(u)).isPresent();
+                .filter(u -> !portalUserService.gerableDepuisLesEcransClients(u, contact.getCustomer().getId()))
+                .isPresent();
     }
 
     @GetMapping

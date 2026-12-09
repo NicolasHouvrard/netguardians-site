@@ -28,19 +28,22 @@ public class PublicCustomerController {
     private final RoleRepository           roleRepository;
     private final TenantRepository         tenantRepository;
     private final PasswordEncoder          passwordEncoder;
+    private final PortalUserService        portalUserService;
 
     public PublicCustomerController(CustomerRepository customerRepository,
                                     SiteRepository siteRepository,
                                     UserRepository userRepository,
                                     RoleRepository roleRepository,
                                     TenantRepository tenantRepository,
-                                    PasswordEncoder passwordEncoder) {
+                                    PasswordEncoder passwordEncoder,
+                                    PortalUserService portalUserService) {
         this.customerRepository   = customerRepository;
         this.siteRepository       = siteRepository;
         this.userRepository        = userRepository;
         this.roleRepository        = roleRepository;
         this.tenantRepository      = tenantRepository;
         this.passwordEncoder       = passwordEncoder;
+        this.portalUserService     = portalUserService;
     }
 
     /** Seuls les champs de la fiche sont liés par le formulaire, pas ses contacts, sites ni demandes. */
@@ -118,7 +121,7 @@ public class PublicCustomerController {
                         "Ce compte est déjà lié à un autre client.");
                 return "redirect:/intra/customers/" + id;
             }
-            if (!PortalUserService.gerableDepuisLesEcransClients(u)) {
+            if (!portalUserService.gerableDepuisLesEcransClients(u, id)) {
                 redirectAttributes.addFlashAttribute("errorMessage", "Action impossible pour ce compte.");
                 return "redirect:/intra/customers/" + id;
             }
@@ -156,7 +159,7 @@ public class PublicCustomerController {
                                    @PathVariable Long userId,
                                    RedirectAttributes redirectAttributes) {
         userRepository.findById(userId).ifPresent(u -> {
-            if (customerId.equals(u.getCustomerId()) && PortalUserService.gerableDepuisLesEcransClients(u)) {
+            if (customerId.equals(u.getCustomerId()) && portalUserService.gerableDepuisLesEcransClients(u, customerId)) {
                 userRepository.delete(u);
             }
         });

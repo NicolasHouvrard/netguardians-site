@@ -288,7 +288,7 @@ class InscriptionClientTest {
 
     @Test
     void echecApresLeRegistre_rienNeSubsiste() {
-        PortalUserService comptesEnPanne = new PortalUserService(null, null, null, null) {
+        PortalUserService comptesEnPanne = new PortalUserService(null, null, null, null, null) {
             @Override
             public CreationResult createExplicit(String email, String fullName, String rawPassword,
                                                  Long customerId, String roleName) {

@@ -37,15 +37,20 @@ public class ContactController {
         binder.setAllowedFields("firstName", "lastName", "email", "phone", "position");
     }
 
+    /** Contact de cette fiche client ; tout autre identifiant est refusé. */
+    private Contact contactDeLaFiche(Long customerId, Long contactId) {
+        return contactRepository.findById(contactId)
+                .filter(c -> c.getCustomer() != null && customerId.equals(c.getCustomer().getId()))
+                .orElseThrow(() -> new IllegalArgumentException("Contact invalide"));
+    }
+
     /**
      * Contact à enregistrer : le contact saisi s'il est nouveau, sinon le contact existant de ce client, dont seuls les
      * champs du formulaire changent.
      */
     private Contact contactDuFormulaire(Long customerId, Long id, Contact saisi) {
         if (id == null) return saisi;
-        Contact existant = contactRepository.findById(id)
-                .filter(c -> c.getCustomer() != null && customerId.equals(c.getCustomer().getId()))
-                .orElseThrow(() -> new IllegalArgumentException("Contact invalide"));
+        Contact existant = contactDeLaFiche(customerId, id);
         existant.setFirstName(saisi.getFirstName());
         existant.setLastName(saisi.getLastName());
         existant.setEmail(saisi.getEmail());
@@ -82,6 +87,8 @@ public class ContactController {
         contact.setCustomer(customer);
         if (selectedSiteId != null) {
             siteRepository.findById(selectedSiteId).ifPresent(contact::setSite);
+        } else {
+            contact.setSite(null);
         }
         contactRepository.save(contact);
 
@@ -113,9 +120,9 @@ public class ContactController {
                                 @RequestParam(required = false) String position,
                                 @RequestParam(required = false) Long selectedSiteId,
                                 RedirectAttributes redirectAttributes) {
-        Contact contact = contactRepository.findById(contactId).orElseThrow();
+        Contact contact = contactDeLaFiche(customerId, contactId);
         if (contact.getUserId() != null && userRepository.findById(contact.getUserId())
-                .filter(u -> !PortalUserService.gerableDepuisLesEcransClients(u)).isPresent()) {
+                .filter(u -> !portalUserService.gerableDepuisLesEcransClients(u, customerId)).isPresent()) {
             redirectAttributes.addFlashAttribute("errorMessage", "Action impossible pour ce compte.");
             return "redirect:/intra/customers/" + customerId;
         }
@@ -211,7 +218,7 @@ public class ContactController {
     public String delete(@PathVariable Long customerId,
                          @PathVariable Long contactId,
                          RedirectAttributes redirectAttributes) {
-        contactRepository.deleteById(contactId);
+        contactRepository.delete(contactDeLaFiche(customerId, contactId));
         redirectAttributes.addFlashAttribute("message", "Contact supprimé avec succès !");
         return "redirect:/intra/customers/edit/" + customerId + "#contacts-pane";
     }
@@ -307,7 +314,7 @@ public class ContactController {
                                     @PathVariable Long siteId,
                                     @PathVariable Long contactId,
                                     RedirectAttributes redirectAttributes) {
-        contactRepository.deleteById(contactId);
+        contactRepository.delete(contactDeLaFiche(customerId, contactId));
         redirectAttributes.addFlashAttribute("message", "Contact supprimé.");
         return "redirect:/intra/customers/" + customerId + "/sites/" + siteId + "/contacts";
     }

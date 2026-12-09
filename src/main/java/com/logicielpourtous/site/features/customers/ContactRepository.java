@@ -14,6 +14,9 @@ public interface ContactRepository extends JpaRepository<Contact, Long> {
     List<Contact> findByCustomerId(Long customerId);
     Optional<Contact> findFirstByEmail(String email);
     Optional<Contact> findByUserId(Long userId);
+
+    /** Vrai si un contact de cette fiche client est lié à ce compte. */
+    boolean existsByCustomerIdAndUserId(Long customerId, Long userId);
     List<Contact> findByUserIdIn(List<Long> userIds);
 
     @Query("SELECT c FROM Contact c " +

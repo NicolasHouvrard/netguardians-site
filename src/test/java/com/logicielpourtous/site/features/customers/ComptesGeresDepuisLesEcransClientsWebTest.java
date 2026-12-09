@@ -20,9 +20,12 @@ import org.springframework.test.web.servlet.RequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.logicielpourtous.site.features.auth.CustomUserDetails;
+import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.role.RoleRepository;
+import com.logicielpourtous.site.features.user.Appartenance;
+import com.logicielpourtous.site.features.user.AppartenanceRepository;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
 import com.logicielpourtous.site.support.TenantsDeTest;
@@ -49,6 +52,7 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
     @Autowired private CustomerRepository customerRepository;
     @Autowired private ContactRepository contactRepository;
     @Autowired private SiteRepository siteRepository;
+    @Autowired private AppartenanceRepository appartenanceRepository;
     @PersistenceContext private EntityManager entityManager;
 
     private Customer societe;
@@ -92,6 +96,37 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
         c.setCustomer(societe);
         c.setUserId(u.getId());
         return contactRepository.saveAndFlush(c);
+    }
+
+    /** Appartenance du compte a la fiche donnee d'un tenant, avec ces roles. */
+    private void appartenance(User u, Tenant tenant, Long customerId, String... roles) {
+        Appartenance a = new Appartenance();
+        a.setUserId(u.getId());
+        a.setTenant(tenant);
+        a.setCustomerId(customerId);
+        for (String r : roles) a.getRoles().add(role(r));
+        appartenanceRepository.saveAndFlush(a);
+    }
+
+    private Customer autreSociete() {
+        Customer c = new Customer();
+        c.setCompanyName("Autre societe " + UUID.randomUUID());
+        return customerRepository.saveAndFlush(c);
+    }
+
+    private Site site(Customer c, String nom) {
+        Site s = new Site();
+        s.setName(nom);
+        s.setCustomer(c);
+        return siteRepository.saveAndFlush(s);
+    }
+
+    private Contact contactSansCompte(Customer c) {
+        Contact ct = new Contact();
+        ct.setFirstName("Paul");
+        ct.setLastName("Simple");
+        ct.setCustomer(c);
+        return contactRepository.saveAndFlush(ct);
     }
 
     private User relire(Long id) {
@@ -359,5 +394,190 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
                 .with(user(gestionnaire())).with(csrf()));
 
         assertThat(relire(membre.getId())).isNull();
+    }
+
+    // ---------- Appartenances du compte ----------
+
+    /** Tentatives du personnel et d'un gestionnaire de la societe sur le compte lie a ce contact. */
+    private void tentativesDuPersonnelEtDuGestionnaire(User cible, Contact contact) {
+        Long id = societe.getId();
+        executer(post("/intra/customers/{id}/contacts/{cid}/reset-password", id, contact.getId())
+                .param("password", "mot-de-passe-pose").with(user(personnel())).with(csrf()));
+        executer(post("/intra/customers/{id}/contacts/{cid}/update", id, contact.getId())
+                .param("firstName", "Autre").param("lastName", "Nom").param("email", adresse())
+                .with(user(personnel())).with(csrf()));
+        executer(post("/intra/customers/{id}/team/{uid}/edit", id, cible.getId()).param("fullName", "Autre")
+                .param("email", adresse()).param("password", "mot-de-passe-pose").param("role", "GESTIONNAIRE")
+                .with(user(personnel())).with(csrf()));
+        executer(post("/intra/customers/{id}/contacts/{cid}/promote", id, contact.getId())
+                .with(user(personnel())).with(csrf()));
+        executer(post("/espace/team/contacts/{cid}/update", contact.getId()).param("firstName", "Autre")
+                .param("lastName", "Nom").param("email", adresse()).with(user(gestionnaire())).with(csrf()));
+        executer(post("/espace/team/contacts/{cid}/promote", contact.getId())
+                .with(user(gestionnaire())).with(csrf()));
+        executer(post("/espace/team/contacts/{cid}/delete", contact.getId())
+                .with(user(gestionnaire())).with(csrf()));
+        executer(post("/intra/customers/{id}/contacts/{cid}/revoke-access", id, contact.getId())
+                .with(user(personnel())).with(csrf()));
+        executer(post("/intra/customers/{id}/team/{uid}/delete", id, cible.getId())
+                .with(user(personnel())).with(csrf()));
+        executer(get("/intra/customers/{id}/portal-user/{uid}/delete", id, cible.getId())
+                .with(user(personnel())));
+    }
+
+    private void inchange(User avant) {
+        User apres = relire(avant.getId());
+        assertThat(apres).isNotNull();
+        assertThat(apres.getPassword()).isEqualTo(EMPREINTE);
+        assertThat(apres.getEmail()).isEqualTo(avant.getEmail());
+        assertThat(apres.getFullName()).isEqualTo("Titulaire");
+        assertThat(roles(apres)).containsExactly("CLIENT");
+    }
+
+    @Test
+    void un_compte_dont_une_appartenance_porte_un_role_interne_ne_se_gere_que_par_un_administrateur() {
+        Tenant tenant = TenantsDeTest.premier(tenantRepository);
+        User cible = compte(societe.getId(), "CLIENT");
+        appartenance(cible, tenant, societe.getId(), "CLIENT", "ROLE_USER");
+        Contact contact = contactLie(cible);
+
+        tentativesDuPersonnelEtDuGestionnaire(cible, contact);
+
+        inchange(cible);
+
+        executer(post("/intra/customers/{id}/contacts/{cid}/reset-password", societe.getId(), contact.getId())
+                .param("password", "mot-de-passe-pose").with(user(administrateur())).with(csrf()));
+        assertThat(relire(cible.getId()).getPassword()).isNotEqualTo(EMPREINTE);
+    }
+
+    @Test
+    void un_compte_aussi_membre_d_une_autre_societe_ne_se_gere_que_par_un_administrateur() {
+        Tenant autreTenant = TenantsDeTest.nouveau(tenantRepository);
+        User cible = compte(societe.getId(), "CLIENT");
+        appartenance(cible, TenantsDeTest.premier(tenantRepository), societe.getId(), "CLIENT");
+        appartenance(cible, autreTenant, 424242L, "GESTIONNAIRE");
+        Contact contact = contactLie(cible);
+
+        tentativesDuPersonnelEtDuGestionnaire(cible, contact);
+
+        inchange(cible);
+
+        executer(post("/intra/customers/{id}/contacts/{cid}/reset-password", societe.getId(), contact.getId())
+                .param("password", "mot-de-passe-pose").with(user(administrateur())).with(csrf()));
+        assertThat(relire(cible.getId()).getPassword()).isNotEqualTo(EMPREINTE);
+    }
+
+    @Test
+    void un_compte_rattache_a_une_autre_fiche_ne_se_gere_pas_depuis_celle_ci() {
+        User cible = compte(autreSociete().getId(), "CLIENT");
+        Contact contact = contactLie(cible);
+
+        tentativesDuPersonnelEtDuGestionnaire(cible, contact);
+
+        inchange(cible);
+    }
+
+    @Test
+    void un_compte_client_avec_son_appartenance_d_origine_se_gere_par_le_personnel_et_le_gestionnaire() {
+        User parPersonnel = compte(societe.getId(), "CLIENT");
+        appartenance(parPersonnel, TenantsDeTest.premier(tenantRepository), societe.getId(), "CLIENT");
+        Contact c1 = contactLie(parPersonnel);
+        User parGestionnaire = compte(societe.getId(), "CLIENT");
+        appartenance(parGestionnaire, TenantsDeTest.premier(tenantRepository), societe.getId(), "CLIENT");
+        Contact c2 = contactLie(parGestionnaire);
+        String adresse1 = adresse();
+        String adresse2 = adresse();
+
+        executer(post("/intra/customers/{id}/contacts/{cid}/update", societe.getId(), c1.getId())
+                .param("firstName", "Lea").param("lastName", "Petit").param("email", adresse1)
+                .with(user(personnel())).with(csrf()));
+        executer(post("/intra/customers/{id}/contacts/{cid}/reset-password", societe.getId(), c1.getId())
+                .param("password", "mot-de-passe-pose").with(user(personnel())).with(csrf()));
+        executer(post("/espace/team/contacts/{cid}/update", c2.getId()).param("firstName", "Marc")
+                .param("lastName", "Grand").param("email", adresse2).with(user(gestionnaire())).with(csrf()));
+        executer(post("/espace/team/contacts/{cid}/promote", c2.getId())
+                .with(user(gestionnaire())).with(csrf()));
+
+        User apres1 = relire(parPersonnel.getId());
+        assertThat(apres1.getEmail()).isEqualTo(adresse1);
+        assertThat(apres1.getPassword()).isNotEqualTo(EMPREINTE);
+        User apres2 = relire(parGestionnaire.getId());
+        assertThat(apres2.getEmail()).isEqualTo(adresse2);
+        assertThat(roles(apres2)).containsExactly("GESTIONNAIRE");
+    }
+
+    // ---------- Contacts de la fiche de l'adresse ----------
+
+    @Test
+    void le_formulaire_complet_retire_le_site_d_un_contact_quand_aucun_site_n_est_choisi() {
+        Contact contact = contactSansCompte(societe);
+        contact.setSite(site(societe, "Siege"));
+        contactRepository.saveAndFlush(contact);
+
+        executer(post("/intra/customers/{id}/contacts/save", societe.getId()).param("id", contact.getId().toString())
+                .param("firstName", "Paul").param("lastName", "Simple").param("selectedSiteId", "")
+                .with(user(personnel())).with(csrf()));
+
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(contactRepository.findById(contact.getId()).orElseThrow().getSite()).isNull();
+    }
+
+    @Test
+    void la_modification_et_la_suppression_d_un_contact_ne_visent_que_la_fiche_de_l_adresse() {
+        Customer autre = autreSociete();
+        Site siteAutre = site(autre, "Annexe");
+        Contact contactAutre = contactSansCompte(autre);
+        Contact contactAutreSite = contactSansCompte(autre);
+        contactAutreSite.setSite(siteAutre);
+        contactRepository.saveAndFlush(contactAutreSite);
+        Site siteSociete = site(societe, "Siege");
+        Long id = societe.getId();
+
+        executer(post("/intra/customers/{id}/contacts/{cid}/update", id, contactAutre.getId())
+                .param("firstName", "Change").param("lastName", "Nom").with(user(personnel())).with(csrf()));
+        executer(get("/intra/customers/{id}/contacts/delete/{cid}", id, contactAutre.getId())
+                .with(user(personnel())));
+        executer(get("/intra/customers/{id}/sites/{sid}/contacts/delete/{cid}", id, siteSociete.getId(),
+                contactAutreSite.getId()).with(user(personnel())));
+
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(contactRepository.findById(contactAutre.getId()).orElseThrow().getFirstName()).isEqualTo("Paul");
+        assertThat(contactRepository.findById(contactAutreSite.getId())).isPresent();
+
+        Contact propre = contactSansCompte(societe);
+        Contact propreSite = contactSansCompte(societe);
+        propreSite.setSite(siteSociete);
+        contactRepository.saveAndFlush(propreSite);
+        executer(post("/intra/customers/{id}/contacts/{cid}/update", id, propre.getId())
+                .param("firstName", "Change").param("lastName", "Nom").with(user(personnel())).with(csrf()));
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(contactRepository.findById(propre.getId()).orElseThrow().getFirstName()).isEqualTo("Change");
+
+        executer(get("/intra/customers/{id}/contacts/delete/{cid}", id, propre.getId()).with(user(personnel())));
+        executer(get("/intra/customers/{id}/sites/{sid}/contacts/delete/{cid}", id, siteSociete.getId(),
+                propreSite.getId()).with(user(personnel())));
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(contactRepository.findById(propre.getId())).isEmpty();
+        assertThat(contactRepository.findById(propreSite.getId())).isEmpty();
+    }
+
+    @Test
+    void les_actions_d_equipe_de_la_fiche_visent_les_comptes_lies_a_un_contact_de_cette_fiche() {
+        Long id = societe.getId();
+        User sansContact = compte(id, "CLIENT");
+        User avecContact = compte(id, "CLIENT");
+        contactLie(avecContact);
+
+        for (User u : new User[] {sansContact, avecContact}) {
+            executer(post("/intra/customers/{id}/team/{uid}/edit", id, u.getId()).param("fullName", "Nouveau Nom")
+                    .param("email", u.getEmail()).param("role", "CLIENT").with(user(personnel())).with(csrf()));
+        }
+
+        assertThat(relire(sansContact.getId()).getFullName()).isEqualTo("Titulaire");
+        assertThat(relire(avecContact.getId()).getFullName()).isEqualTo("Nouveau Nom");
     }
 }
