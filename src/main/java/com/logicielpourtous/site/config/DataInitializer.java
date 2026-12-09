@@ -53,9 +53,6 @@ public class DataInitializer {
             jdbc.execute("ALTER TABLE IF EXISTS shop_orders DROP CONSTRAINT IF EXISTS shop_orders_status_check");
             // -- socle
             jdbc.execute("ALTER TABLE IF EXISTS page_blocks DROP CONSTRAINT IF EXISTS page_blocks_block_type_check");
-            // -- paquet social (partira avec lui)
-            jdbc.execute("ALTER TABLE IF EXISTS social_network_configs DROP CONSTRAINT IF EXISTS social_network_configs_network_type_check");
-            jdbc.execute("ALTER TABLE IF EXISTS social_post_targets DROP CONSTRAINT IF EXISTS social_post_targets_status_check");
             // -- paquet payment (partira avec lui) : champs chiffrés AES, varchar(255) -> TEXT si la table existe déjà
             jdbc.execute("ALTER TABLE IF EXISTS payment_configs ALTER COLUMN iban TYPE TEXT");
             jdbc.execute("ALTER TABLE IF EXISTS payment_configs ALTER COLUMN bic TYPE TEXT");

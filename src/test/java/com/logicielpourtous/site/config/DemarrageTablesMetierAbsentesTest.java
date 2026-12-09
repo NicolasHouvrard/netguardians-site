@@ -44,8 +44,8 @@ class DemarrageTablesMetierAbsentesTest {
 
     @Test
     void initialisation_sans_tables_candidates_ne_plante_pas() {
-        for (String table : new String[] {"interventions", "shop_orders", "social_network_configs",
-                "social_post_targets", "payment_configs", "vat_rates"}) {
+        for (String table : new String[] {"interventions", "shop_orders",
+                "payment_configs", "vat_rates"}) {
             masquer(table);
         }
 

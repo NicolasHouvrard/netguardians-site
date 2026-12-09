@@ -54,6 +54,13 @@ class ModulesRetiresVague1Test {
     }
 
     @Test
+    void reseaux_sociaux_retires() throws Exception {
+        CustomUserDetails admin = compte("ADMIN");
+        mockMvc.perform(get("/intra/social").with(user(admin))).andExpect(status().isNotFound());
+        mockMvc.perform(get("/intra/social/posts").with(user(admin))).andExpect(status().isNotFound());
+    }
+
+    @Test
     void blog_public_intact() throws Exception {
         mockMvc.perform(get("/blog")).andExpect(status().isOk());
     }
