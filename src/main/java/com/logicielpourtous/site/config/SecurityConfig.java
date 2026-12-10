@@ -155,6 +155,8 @@ public class SecurityConfig {
                 // Task 3 : l'Agent de deploiement (via la cle API de CE serveur) sonde son ordre de
                 // deploiement en attente — meme garde que les autres routes reservees aux cles actives.
                 .requestMatchers(HttpMethod.GET, "/api/licence/ordre-deploiement").hasRole(LicenceApiKeyAuthFilter.ROLE)
+                // convergence : l'Agent compare sa version a celle du Maitre
+                .requestMatchers(HttpMethod.GET, "/api/licence/version-cible").hasRole(LicenceApiKeyAuthFilter.ROLE)
                 // Plateforme de plugins (SP2) : un serveur tire le catalogue et les paires jar + .sig du Maitre et
                 // rapporte l'etat de chaque installation. Le controleur (plateforme.DistributionController) n'existe
                 // que sur un Maitre a plateforme active ; ailleurs ces routes repondent 404 apres authentification.

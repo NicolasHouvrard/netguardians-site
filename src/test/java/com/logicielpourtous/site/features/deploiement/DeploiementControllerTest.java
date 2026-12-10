@@ -195,6 +195,80 @@ class DeploiementControllerTest {
         mockMvc.perform(get("/api/licence/ordre-deploiement")).andExpect(status().isUnauthorized());
     }
 
+    @Test
+    void versionCible_versionConnue_renvoieLaVersionDuMaitre() throws Exception {
+        ReflectionTestUtils.setField(controller, "versionMaitre", "v1.36");
+        String cleApi = LicenceCles.generate();
+        enrolerServeur(cleApi);
+
+        MvcResult result = mockMvc.perform(versionCible(cleApi)).andExpect(status().isOk()).andReturn();
+
+        assertThat(json.readTree(result.getResponse().getContentAsString()).path("version").asText())
+                .isEqualTo("v1.36");
+    }
+
+    @Test
+    void versionCible_versionVide_renvoieNull() throws Exception {
+        ReflectionTestUtils.setField(controller, "versionMaitre", "");
+        String cleApi = LicenceCles.generate();
+        enrolerServeur(cleApi);
+
+        MvcResult result = mockMvc.perform(versionCible(cleApi)).andExpect(status().isOk()).andReturn();
+
+        assertThat(json.readTree(result.getResponse().getContentAsString()).get("version").isNull()).isTrue();
+    }
+
+    @Test
+    void versionCible_reponseNonMiseEnCache() throws Exception {
+        ReflectionTestUtils.setField(controller, "versionMaitre", "v1.36");
+        String cleApi = LicenceCles.generate();
+        enrolerServeur(cleApi);
+
+        MvcResult result = mockMvc.perform(versionCible(cleApi)).andExpect(status().isOk()).andReturn();
+
+        assertThat(result.getResponse().getHeader("Cache-Control")).contains("no-store");
+    }
+
+    @Test
+    void versionCible_neConsommeNiNeCreeAucunOrdre() throws Exception {
+        ReflectionTestUtils.setField(controller, "versionMaitre", "v1.36");
+        String cleApi = LicenceCles.generate();
+        LicenceServeur serveur = enrolerServeur(cleApi);
+        nouvelOrdre("v1.36");
+        long avant = ordreDeploiementRepository.count();
+
+        mockMvc.perform(versionCible(cleApi)).andExpect(status().isOk());
+
+        assertThat(ordreDeploiementRepository.count()).isEqualTo(avant);
+        assertThat(licenceServeurRepository.findById(serveur.getId()).orElseThrow()
+                .getDernierOrdreDeploiementConsommeId()).isNull();
+        MvcResult result = mockMvc.perform(ordreDeploiement(cleApi)).andExpect(status().isOk()).andReturn();
+        assertThat(json.readTree(result.getResponse().getContentAsString()).path("version").asText())
+                .isEqualTo("v1.36");
+    }
+
+    @Test
+    void versionCible_sansCle_estNonAutorisee() throws Exception {
+        mockMvc.perform(get("/api/licence/version-cible")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void versionCible_cleInconnue_estNonAutorisee() throws Exception {
+        mockMvc.perform(versionCible(LicenceCles.generate())).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void versionCible_serveurNonActif_estNonAutorisee() throws Exception {
+        String cleApi = LicenceCles.generate();
+        LicenceServeur serveur = enrolerServeur(cleApi);
+        serveur.setStatut(LicenceServeur.LicenceServeurStatut.REVOQUE);
+        licenceServeurRepository.saveAndFlush(serveur);
+
+        MvcResult result = mockMvc.perform(versionCible(cleApi)).andReturn();
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(401);
+    }
+
     // ── Fixtures ─────────────────────────────────────────────────────────────
 
     private LicenceServeur enrolerServeur(String cleApi) {
@@ -215,5 +289,9 @@ class DeploiementControllerTest {
 
     private static RequestBuilder ordreDeploiement(String cleApi) {
         return get("/api/licence/ordre-deploiement").header(LicenceApiKeyAuthFilter.HEADER, cleApi);
+    }
+
+    private static RequestBuilder versionCible(String cleApi) {
+        return get("/api/licence/version-cible").header(LicenceApiKeyAuthFilter.HEADER, cleApi);
     }
 }

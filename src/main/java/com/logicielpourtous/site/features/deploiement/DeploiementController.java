@@ -27,6 +27,8 @@ import com.logicielpourtous.site.features.licence.LicenceServeurRepository;
  * LicenceApiKeyAuthFilter#HEADER}) que les autres routes {@code /api/licence/**} — le principal
  * pose par {@link LicenceApiKeyAuthFilter} est l'id du {@link LicenceServeur} appelant, meme patron
  * que {@code LicenceEnrolementController}.
+ *
+ * <p>{@code GET /version-cible} expose la version que CE Maitre execute, pour que l'Agent converge vers elle.
  */
 @RestController
 @RequestMapping("/api/licence")
@@ -53,6 +55,25 @@ public class DeploiementController {
     }
 
     public record OrdreDeploiementReponse(String version) {}
+
+    public record VersionCibleReponse(String version) {}
+
+    /**
+     * Version que CE Maitre execute ({@code app.version}), pour la convergence des Agents ; {@code null}
+     * si inconnue. Ne lit ni n'ecrit aucun ordre. Le filtre d'authentification garantit deja un serveur
+     * {@code ACTIF} ; seule la garde defensive sur le principal est conservee (403 sinon).
+     */
+    @GetMapping("/version-cible")
+    public ResponseEntity<VersionCibleReponse> versionCible() {
+        Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        if (!(principal instanceof Long)) {
+            log.warn("Appel version-cible refuse : principal inattendu {}", principal);
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        String maVersion = versionMaitre == null ? "" : versionMaitre;
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new VersionCibleReponse(maVersion.isEmpty() ? null : maVersion));
+    }
 
     /**
      * Renvoie la version du dernier {@link OrdreDeploiement} pas encore consomme par le {@link
