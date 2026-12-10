@@ -269,7 +269,7 @@ poste de développement) se comporte de même.
    Sur une installation existante, l'installateur suit le chemin « mise à jour » : il remplace
    /usr/local/site-nas/agent/agent.jar et les scripts, réécrit la configuration de l'Agent, puis redémarre
    le service site-agent. Il ne touche ni à Postgres ni aux conteneurs de l'application.
-3. Si la sortie contient « la configuration de l'Agent n'a pas pu être rafraîchie » : sudo systemctl restart site-agent
+3. Si la sortie contient « la configuration de l'Agent n'a pas pu etre rafraichie » (écrit sans accents par l'installateur) : sudo systemctl restart site-agent
 4. Vérifier : sudo journalctl -u site-agent -n 50 --no-pager | grep "version du Maitre"
    → la ligne « suivi de la version du Maitre actif » (« desactive » sur le Maître, c'est voulu).
 Retour arrière : relancer installer-nas.sh avec le .spk de la version précédente (même chemin « mise à jour »).
@@ -281,11 +281,13 @@ Retour arrière : relancer installer-nas.sh avec le .spk de la version précéde
 # 1. Copier agent.jar (artefact « site-nas-armv8 » de l'exécution du tag) sur le VPS, puis contrôler sa somme
 #    avec celle affichée dans le résumé de l'exécution GitHub :
 sha256sum agent.jar
+#    Si la somme diffère, ne pas continuer : recopier le fichier (copie interrompue ou mauvais artefact).
 # 2. Sauvegarde de l'Agent actuel, puis remplacement par renommage (le processus en cours garde l'ancien fichier) :
 sudo cp -p /usr/local/site-nas/agent/agent.jar /usr/local/site-nas/agent/agent.jar.precedent
 sudo install -o root -g root -m 0644 agent.jar /usr/local/site-nas/agent/agent.jar.nouveau
 sudo mv /usr/local/site-nas/agent/agent.jar.nouveau /usr/local/site-nas/agent/agent.jar
-# 3. Redémarrage (hors bascule en cours : vérifier d'abord que le journal ne montre pas une bascule commencée)
+# 3. Redémarrage, jamais pendant une bascule : dans le journal ci-dessous, une bascule est en cours si la dernière
+#    ligne « Agent : » date de moins de 15 minutes et n'annonce pas « bascule reussie » ou un échec ; dans ce cas, attendre :
 sudo journalctl -u site-agent -n 20 --no-pager
 sudo systemctl restart site-agent
 # 4. Vérification
