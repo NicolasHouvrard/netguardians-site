@@ -175,6 +175,22 @@ test_installer_nas_donne_a_l_agent_les_memes_options_que_la_premiere_instance() 
     && grep -F 'Environment="APP_AGENT_DOCKER_RUNOPTIONS=' "$dropin" | grep -Fq -- "DATABASE_URL=jdbc:postgresql://127.0.0.1:15432/site"
 }
 
+# Convergence de version de l'Agent : coupee sur le Maitre (il est la reference, il ne se suit pas lui-meme).
+test_installer_nas_coupe_la_convergence_de_l_agent_sur_le_maitre() {
+  _preparer_installation   # hostname simule = LogiPourtous
+  bash "$RACINE_TEST_INSTALLATEUR/installer/installer-nas.sh" "$SPK" "$(_hash "$SPK")" >/dev/null 2>&1 < /dev/null || return 1
+  grep -q '^Environment=APP_AGENT_CONVERGENCE_ACTIVE=false$' "$T/systemd-etc/site-agent.service.d/10-site-nas.conf"
+}
+
+test_installer_nas_laisse_la_convergence_active_hors_du_maitre() {
+  _preparer_installation
+  printf '#!/bin/bash
+echo client-01
+' > "$STUBS/hostname"; chmod +x "$STUBS/hostname"
+  bash "$RACINE_TEST_INSTALLATEUR/installer/installer-nas.sh" "$SPK" "$(_hash "$SPK")" >/dev/null 2>&1 < /dev/null || return 1
+  [ -f "$T/systemd-etc/site-agent.service.d/10-site-nas.conf" ]     && ! grep -q 'APP_AGENT_CONVERGENCE_ACTIVE' "$T/systemd-etc/site-agent.service.d/10-site-nas.conf"
+}
+
 # Installation en mode VPS (serveur Linux generique), toutes les commandes systeme simulees.
 _preparer_vps() {
   _preparer_installation
@@ -207,6 +223,12 @@ test_installer_vps_installe_nginx_public_enrole_et_demarre_l_agent() {
     && grep -q 'Environment="APP_AGENT_DOCKER_RUNOPTIONS=.*app.licence.login' "$T/systemd-etc/site-agent.service.d/10-site-nas.conf" \
     && grep -q 'FENETRESANTESECONDES=600' "$T/systemd-etc/site-agent.service.d/10-site-nas.conf" \
     && [ ! -e "$SITE_NAS_PREFIXE/demarrage-nas.sh" ]
+}
+
+test_installer_vps_laisse_la_convergence_de_l_agent_active() {
+  _preparer_vps
+  bash "$RACINE_TEST_INSTALLATEUR/installer/installer-nas.sh" "$SPK" "$(_hash "$SPK")" >/dev/null 2>&1 < /dev/null || return 1
+  [ -f "$T/systemd-etc/site-agent.service.d/10-site-nas.conf" ]     && ! grep -q 'APP_AGENT_CONVERGENCE_ACTIVE' "$T/systemd-etc/site-agent.service.d/10-site-nas.conf"
 }
 
 test_installer_vps_ne_laisse_jamais_le_mot_de_passe_dans_la_sortie_ni_dans_les_arguments() {

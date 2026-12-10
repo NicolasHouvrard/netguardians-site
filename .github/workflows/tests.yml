@@ -55,6 +55,10 @@ jobs:
           mvn -B -f plugins-sdk/pom.xml install
           mvn -B -f plugins-clients/pom.xml package
 
+      # L'agent est un module Maven autonome et leger : aucune base de donnees necessaire.
+      - name: Tests de l'agent
+        run: mvn -B -f agent/pom.xml test
+
       - name: Tests
         env:
           SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/site_test

@@ -290,6 +290,10 @@ Environment=APP_DEPLOIEMENT_FENETRESANTESECONDES=600
 Environment=APP_AGENT_DOCKER_RESEAUHOTE=true
 Environment="APP_AGENT_DOCKER_RUNOPTIONS=$options_application"
 EOF
+  # Le Maitre est la reference de version : il ne converge pas vers lui-meme (les autres serveurs le suivent).
+  if nas_est_maitre; then
+    echo 'Environment=APP_AGENT_CONVERGENCE_ACTIVE=false' >> "$temp"
+  fi
   mv "$temp" "$FICHIER_DROPIN_AGENT"
 }
 

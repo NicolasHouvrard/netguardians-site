@@ -68,6 +68,10 @@ jobs:
           mkdir -p livrable
           cp nas-package/spk/dist/*.spk livrable/
           cp nas-package/installer/installer-nas.sh nas-package/installer/desinstaller-nas.sh livrable/
+          # Jar de l'Agent (produit par l'etape Agent (jar)) : necessaire pour mettre a jour un VPS, ou le
+          # paquet n'est pas reinstalle (voir nas-package/README.md).
+          AGENT_JAR_SOURCE="$(ls agent/target/agent-*.jar | grep -v original | head -n 1)"
+          cp "$AGENT_JAR_SOURCE" livrable/agent.jar
           ls -la livrable
           # Somme SHA-256 a fournir a l'installateur : elle est affichee ICI (journal et resume de
           # l'execution GitHub), un canal different du fichier telecharge, qui ne permet pas a
@@ -75,6 +79,7 @@ jobs:
           SPK_FICHIER="$(basename livrable/*.spk)"
           SPK_SOMME="$(sha256sum livrable/*.spk | cut -d' ' -f1)"
           INSTALLATEUR_SOMME="$(sha256sum livrable/installer-nas.sh | cut -d' ' -f1)"
+          AGENT_SOMME="$(sha256sum livrable/agent.jar | cut -d' ' -f1)"
           {
             echo "### Livrable du paquet NAS"
             echo
@@ -93,6 +98,12 @@ jobs:
               echo "D=\"\$(sudo mktemp -d)\" && sudo cp -- installer-nas.sh \"\$D/i.sh\" && echo \"$INSTALLATEUR_SOMME  \$D/i.sh\" | sudo sha256sum -c - && sudo bash \"\$D/i.sh\" $SPK_FICHIER $SPK_SOMME; sudo rm -rf \"\$D\""
             fi
             echo '```'
+            echo
+            echo "Mise a jour de l'Agent seul sur un VPS (ne pas relancer installer-nas.sh) : copier agent.jar, puis verifier sa somme SHA-256, qui doit etre :"
+            echo '```'
+            echo "$AGENT_SOMME  agent.jar"
+            echo '```'
+            echo "Procedure complete : nas-package/README.md, section Mettre a jour l'Agent sur un serveur deja installe."
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

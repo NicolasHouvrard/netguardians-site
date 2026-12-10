@@ -228,15 +228,81 @@ si ce conteneur est arrêté alors que l'autre tourne). Fichier absent/illisible
 refus. En plus, `mettre_a_jour_maitre` refuse (sans rien toucher) si `site-<port inactif>` est en
 marche : plus jamais de `docker rm -f` sur l'instance qui sert.
 
-### Mises à jour automatiques : le Maître n'envoie ses ordres que s'il est à jour
+### Mises à jour automatiques : chaque serveur suit la version du Maître
 
-L'image porte son numéro de version (variable `APP_VERSION`, propriété `app.version`). Quand cette valeur
-est renseignée, le Maître (`DeploiementScheduler`) ne crée aucun ordre de déploiement et ne réveille aucun
-serveur tant qu'il ne tourne pas lui-même la dernière release GitHub : il se met à jour à la main
-(`mise_a_jour.sh`), puis il réveille les autres serveurs de lui-même au cycle suivant (5 minutes au plus).
-Il relance aussi, à chaque cycle, le réveil des serveurs qui n'ont pas encore pris l'ordre, pendant 24 h.
+**Principe.** Toutes les 10 minutes, et à chaque réveil, l'Agent de chaque serveur compare la version de
+l'application en place à celle que publie le Maître (`GET /api/licence/version-cible`) et bascule (bleu/vert) si
+elles diffèrent. Les ordres de déploiement et les réveils existent toujours (ils accélèrent la convergence). La
+release GitHub ne déclenche plus rien d'indispensable : elle annonce la version. Le Maître, lui, ne converge pas
+vers lui-même : `ecrire_complement_agent` ajoute `APP_AGENT_CONVERGENCE_ACTIVE=false` à son complément systemd
+(`10-site-nas.conf`) ; il se met à jour à la main.
 
-Si une release sort et que le Maître reste sur l'ancienne version, aucun ordre ne part (une ligne INFO du
-journal le signale une fois). Pour lever la garde (release en brouillon ou supprimée, tag de test) : mettre
-`APP_VERSION=` (valeur vide) dans `app.env` du Maître et le redémarrer ; une valeur vide désactive le
-contrôle. Une image sans numéro de version (ancienne image, poste de développement) se comporte de même.
+**Nouvelle procédure de mise à jour.**
+
+1. Poser le tag, puis attendre la CI (publication de l'image et construction du paquet).
+2. Mettre à jour le Maître à la main : `sudo bash /usr/local/site-nas/scripts/mettre-a-jour-maitre.sh vX.Y`.
+3. Les autres serveurs suivent seuls en 10 à 20 minutes (cycle de 10 minutes, plus le démarrage de la nouvelle
+   instance : jusqu'à 10 minutes de fenêtre de santé).
+4. Publier la release quand on le souhaite (simple annonce).
+
+**Pause après échec.** Si une bascule échoue (instance qui ne devient pas saine, Nginx en échec), l'Agent ne
+retente pas la même version avant 30 minutes. Message du journal à rechercher :
+`sudo journalctl -u site-agent --no-pager | grep "prochain essai"` (« la version X est mise en pause apres cet
+echec, prochain essai apres … »).
+
+**Interrupteur.** On peut désactiver la convergence sans changer de jar : voir « Désactiver la convergence sans
+changer de jar » plus bas.
+
+**Garde `APP_VERSION`.** L'image porte son numéro de version (variable `APP_VERSION`, propriété `app.version`).
+Avec `APP_VERSION=` (valeur vide) dans `app.env` du Maître, il publie une version `null` : les serveurs ne
+convergent plus et reviennent aux seuls ordres de déploiement. Une image sans numéro de version (ancienne image,
+poste de développement) se comporte de même.
+
+#### Mettre à jour l'Agent sur un serveur déjà installé
+
+**Procédure NAS (paquet DSM, y compris le Maître)**
+
+```text
+1. Récupérer l'artefact « site-nas-armv8 » de l'exécution « Construire le paquet NAS » du tag (onglet Actions),
+   le copier sur le NAS avec installer-nas.sh.
+2. En SSH, lancer la commande affichée dans le résumé de cette exécution (elle vérifie les sommes SHA-256).
+   Sur une installation existante, l'installateur suit le chemin « mise à jour » : il remplace
+   /usr/local/site-nas/agent/agent.jar et les scripts, réécrit la configuration de l'Agent, puis redémarre
+   le service site-agent. Il ne touche ni à Postgres ni aux conteneurs de l'application.
+3. Si la sortie contient « la configuration de l'Agent n'a pas pu être rafraîchie » : sudo systemctl restart site-agent
+4. Vérifier : sudo journalctl -u site-agent -n 50 --no-pager | grep "version du Maitre"
+   → la ligne « suivi de la version du Maitre actif » (« desactive » sur le Maître, c'est voulu).
+Retour arrière : relancer installer-nas.sh avec le .spk de la version précédente (même chemin « mise à jour »).
+```
+
+**Procédure VPS (Ubuntu)** — **ne jamais relancer `installer-nas.sh` sur le VPS** (il recréerait l'application) :
+
+```bash
+# 1. Copier agent.jar (artefact « site-nas-armv8 » de l'exécution du tag) sur le VPS, puis contrôler sa somme
+#    avec celle affichée dans le résumé de l'exécution GitHub :
+sha256sum agent.jar
+# 2. Sauvegarde de l'Agent actuel, puis remplacement par renommage (le processus en cours garde l'ancien fichier) :
+sudo cp -p /usr/local/site-nas/agent/agent.jar /usr/local/site-nas/agent/agent.jar.precedent
+sudo install -o root -g root -m 0644 agent.jar /usr/local/site-nas/agent/agent.jar.nouveau
+sudo mv /usr/local/site-nas/agent/agent.jar.nouveau /usr/local/site-nas/agent/agent.jar
+# 3. Redémarrage (hors bascule en cours : vérifier d'abord que le journal ne montre pas une bascule commencée)
+sudo journalctl -u site-agent -n 20 --no-pager
+sudo systemctl restart site-agent
+# 4. Vérification
+sudo journalctl -u site-agent -n 50 --no-pager | grep "version du Maitre"
+# Retour arrière :
+sudo mv /usr/local/site-nas/agent/agent.jar.precedent /usr/local/site-nas/agent/agent.jar && sudo systemctl restart site-agent
+```
+
+#### Désactiver la convergence sans changer de jar
+
+NAS ou VPS :
+
+```bash
+printf '[Service]\nEnvironment=APP_AGENT_CONVERGENCE_ACTIVE=false\n' | sudo tee /etc/systemd/system/site-agent.service.d/20-convergence.conf
+sudo systemctl daemon-reload && sudo systemctl restart site-agent
+# Réactiver : sudo rm /etc/systemd/system/site-agent.service.d/20-convergence.conf, puis les deux mêmes commandes.
+```
+
+(`postupgrade` ne réécrit que `10-site-nas.conf` : `20-convergence.conf` survit aux mises à jour du paquet et prime
+sur le premier, l'ordre alphabétique faisant foi.)
