@@ -4,6 +4,7 @@ import java.util.Optional;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -36,8 +37,17 @@ public class DeploiementController {
     private final OrdreDeploiementRepository ordreDeploiementRepository;
     private final LicenceServeurRepository licenceServeurRepository;
 
+    /** Version que CE Maitre execute ({@code app.version}, vide = inconnue). Non finale : les tests la
+     * modifient par reflexion. */
+    private String versionMaitre;
+
+    /** Dernier couple (ordre, version du Maitre) deja signale en INFO : un seul log par couple. */
+    private String refusDejaSignale;
+
     public DeploiementController(OrdreDeploiementRepository ordreDeploiementRepository,
-                                 LicenceServeurRepository licenceServeurRepository) {
+                                 LicenceServeurRepository licenceServeurRepository,
+                                 @Value("${app.version:}") String versionMaitre) {
+        this.versionMaitre = versionMaitre == null ? "" : versionMaitre.trim();
         this.ordreDeploiementRepository = ordreDeploiementRepository;
         this.licenceServeurRepository = licenceServeurRepository;
     }
@@ -78,6 +88,14 @@ public class DeploiementController {
         }
 
         OrdreDeploiement ordre = dernier.get();
+        String maVersion = versionMaitre == null ? "" : versionMaitre;
+        if (!maVersion.isEmpty() && !maVersion.equals(ordre.getVersion())) {
+            // Maitre en retard (typiquement l'ancien conteneur pendant une mise a jour) : l'ordre doit
+            // etre servi par le Maitre de la bonne version, sinon la reponse serait perdue a la bascule.
+            // Ni consomme ni servi : le prochain reveil/relance le trouvera intact.
+            signalerRefus(ordre, maVersion);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new OrdreDeploiementReponse(null));
+        }
         serveur.setDernierOrdreDeploiementConsommeId(ordre.getId());
         licenceServeurRepository.save(serveur);
         log.info("Ordre de deploiement {} (version {}) servi au serveur licence {}",
@@ -85,5 +103,16 @@ public class DeploiementController {
 
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(new OrdreDeploiementReponse(ordre.getVersion()));
+    }
+
+    private synchronized void signalerRefus(OrdreDeploiement ordre, String maVersion) {
+        String cle = ordre.getId() + "@" + maVersion;
+        if (cle.equals(refusDejaSignale)) {
+            return;
+        }
+        refusDejaSignale = cle;
+        log.info("Ordre de deploiement {} (version {}) non servi : ce Maitre tourne la version {}, "
+                + "l'ordre sera servi par un Maitre de la version correspondante",
+                ordre.getId(), ordre.getVersion(), maVersion);
     }
 }

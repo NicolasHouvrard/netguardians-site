@@ -6,10 +6,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.UUID;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.RequestBuilder;
@@ -40,8 +42,22 @@ class DeploiementControllerTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private LicenceServeurRepository licenceServeurRepository;
     @Autowired private OrdreDeploiementRepository ordreDeploiementRepository;
+    @Autowired private DeploiementController controller;
 
     private final ObjectMapper json = new ObjectMapper();
+
+    /** Version du Maitre d'origine (singleton partage entre tests) : restauree apres chaque test. */
+    private String versionInitiale;
+
+    @org.junit.jupiter.api.BeforeEach
+    void memoriserVersionMaitre() {
+        versionInitiale = (String) ReflectionTestUtils.getField(controller, "versionMaitre");
+    }
+
+    @AfterEach
+    void restaurerVersionMaitre() {
+        ReflectionTestUtils.setField(controller, "versionMaitre", versionInitiale);
+    }
 
     @Test
     void ordreDeploiement_noOrderAtAll_returnsNullVersion() throws Exception {
@@ -111,6 +127,67 @@ class DeploiementControllerTest {
                 .isEqualTo("v3.0.0");
         assertThat(json.readTree(resultB.getResponse().getContentAsString()).path("version").asText())
                 .isEqualTo("v3.0.0");
+    }
+
+    @Test
+    void ordreDeploiement_maitreEnRetard_neServePasEtNeConsommePas() throws Exception {
+        ReflectionTestUtils.setField(controller, "versionMaitre", "v1.33");
+        String cleApi = LicenceCles.generate();
+        LicenceServeur serveur = enrolerServeur(cleApi);
+        nouvelOrdre("v1.34");
+
+        MvcResult result = mockMvc.perform(ordreDeploiement(cleApi)).andExpect(status().isOk()).andReturn();
+
+        assertThat(json.readTree(result.getResponse().getContentAsString()).get("version").isNull()).isTrue();
+        assertThat(result.getResponse().getHeader("Cache-Control")).contains("no-store");
+        LicenceServeur apres = licenceServeurRepository.findById(serveur.getId()).orElseThrow();
+        assertThat(apres.getDernierOrdreDeploiementConsommeId()).isNull();
+    }
+
+    @Test
+    void ordreDeploiement_maitreALaVersionDeLOrdre_serviEtConsomme() throws Exception {
+        ReflectionTestUtils.setField(controller, "versionMaitre", "v1.34");
+        String cleApi = LicenceCles.generate();
+        LicenceServeur serveur = enrolerServeur(cleApi);
+        OrdreDeploiement ordre = nouvelOrdre("v1.34");
+
+        MvcResult result = mockMvc.perform(ordreDeploiement(cleApi)).andExpect(status().isOk()).andReturn();
+
+        assertThat(json.readTree(result.getResponse().getContentAsString()).path("version").asText())
+                .isEqualTo("v1.34");
+        LicenceServeur apres = licenceServeurRepository.findById(serveur.getId()).orElseThrow();
+        assertThat(apres.getDernierOrdreDeploiementConsommeId()).isEqualTo(ordre.getId());
+    }
+
+    @Test
+    void ordreDeploiement_versionDuMaitreVide_serviComme_avant() throws Exception {
+        ReflectionTestUtils.setField(controller, "versionMaitre", "");
+        String cleApi = LicenceCles.generate();
+        LicenceServeur serveur = enrolerServeur(cleApi);
+        OrdreDeploiement ordre = nouvelOrdre("v1.34");
+
+        MvcResult result = mockMvc.perform(ordreDeploiement(cleApi)).andExpect(status().isOk()).andReturn();
+
+        assertThat(json.readTree(result.getResponse().getContentAsString()).path("version").asText())
+                .isEqualTo("v1.34");
+        LicenceServeur apres = licenceServeurRepository.findById(serveur.getId()).orElseThrow();
+        assertThat(apres.getDernierOrdreDeploiementConsommeId()).isEqualTo(ordre.getId());
+    }
+
+    @Test
+    void ordreDeploiement_apresUnRefusDeMaitreEnRetard_leMaitreAJourServeLOrdre() throws Exception {
+        String cleApi = LicenceCles.generate();
+        enrolerServeur(cleApi);
+        nouvelOrdre("v1.34");
+
+        ReflectionTestUtils.setField(controller, "versionMaitre", "v1.33");
+        MvcResult refus = mockMvc.perform(ordreDeploiement(cleApi)).andExpect(status().isOk()).andReturn();
+        assertThat(json.readTree(refus.getResponse().getContentAsString()).get("version").isNull()).isTrue();
+
+        ReflectionTestUtils.setField(controller, "versionMaitre", "v1.34");
+        MvcResult servi = mockMvc.perform(ordreDeploiement(cleApi)).andExpect(status().isOk()).andReturn();
+        assertThat(json.readTree(servi.getResponse().getContentAsString()).path("version").asText())
+                .isEqualTo("v1.34");
     }
 
     @Test
