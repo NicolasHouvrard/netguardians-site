@@ -5,7 +5,7 @@
  */
 @ApplicationModule(allowedDependencies = {
         "auth", "commun", "customers", "intervention", "invoice", "mail",
-        "order", "role", "subscription", "team", "ticketing", "user"
+        "order", "role", "subscription", "team", "user"
 })
 package com.logicielpourtous.site.features.request;
 

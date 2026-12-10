@@ -7,7 +7,6 @@ import com.logicielpourtous.site.features.mail.MailAccountRepository;
 import com.logicielpourtous.site.features.mail.MicrosoftMailService;
 import com.logicielpourtous.site.features.customers.ContactRepository;
 import com.logicielpourtous.site.features.customers.Customer;
-import com.logicielpourtous.site.features.ticketing.TicketRoutingService;
 import jakarta.mail.*;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
@@ -45,7 +44,6 @@ public class MailService {
     private final TicketAttachmentRepository attachmentRepository;
     private final GoogleMailService          googleMailService;
     private final MicrosoftMailService       microsoftMailService;
-    private final TicketRoutingService       routingService;
 
     @Value("${app.upload-dir}")
     private String uploadDir;
@@ -57,8 +55,7 @@ public class MailService {
                        ContactRepository contactRepository,
                        TicketAttachmentRepository attachmentRepository,
                        GoogleMailService googleMailService,
-                       MicrosoftMailService microsoftMailService,
-                       TicketRoutingService routingService) {
+                       MicrosoftMailService microsoftMailService) {
         this.accountRepository    = accountRepository;
         this.mailMessageRepository = mailMessageRepository;
         this.requestRepository    = requestRepository;
@@ -67,7 +64,6 @@ public class MailService {
         this.attachmentRepository = attachmentRepository;
         this.googleMailService    = googleMailService;
         this.microsoftMailService = microsoftMailService;
-        this.routingService       = routingService;
     }
 
     // ── Polling ───────────────────────────────────────────────────────────────
@@ -260,7 +256,6 @@ public class MailService {
             request.registerChange();
             requestRepository.save(request);
             log.info("Nouveau ticket #{} créé depuis email de {}", request.getId(), fromAddress);
-            routingService.applyRules(request, fromAddress);
         }
         return request;
     }
