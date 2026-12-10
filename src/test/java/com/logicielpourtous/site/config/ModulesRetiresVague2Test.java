@@ -61,4 +61,20 @@ class ModulesRetiresVague2Test {
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("/intra/tickets/routing"))));
     }
+
+    @Test
+    void crm_retire() throws Exception {
+        for (String chemin : new String[] {"/intra/prospects", "/intra/pipeline", "/intra/quotes"}) {
+            mockMvc.perform(get(chemin).with(user(compte("ADMIN"))))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    void fiches_clients_et_equipes_intactes() throws Exception {
+        mockMvc.perform(get("/intra/customers").with(user(compte("ADMIN"))))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/intra/teams").with(user(compte("ADMIN"))))
+                .andExpect(status().isOk());
+    }
 }
