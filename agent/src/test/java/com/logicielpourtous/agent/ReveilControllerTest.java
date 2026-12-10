@@ -232,4 +232,71 @@ class ReveilControllerTest {
         // execution reelle, pas absorbe a tort par un enCours resterait bloque a true.
         verify(orchestrateur, times(1)).traiterReveil();
     }
+
+    // --- Point d'entree unique d'un cycle (reveil HTTP et verification periodique) ---
+
+    @Test
+    void demanderCycle_soumetLeCycleALExecutor() {
+        OrchestrateurDeploiement orchestrateur = mock(OrchestrateurDeploiement.class);
+        AtomicInteger soumissions = new AtomicInteger(0);
+        Executor executorQuiCompte = runnable -> {
+            soumissions.incrementAndGet();
+            runnable.run();
+        };
+        ReveilController controller = new ReveilController(orchestrateur, executorQuiCompte);
+
+        controller.demanderCycle();
+
+        assertThat(soumissions.get()).isEqualTo(1);
+        verify(orchestrateur).traiterReveil();
+    }
+
+    // Meme patron deterministe a CountDownLatch que reveil_secondCallWhileFirstStillRunning_... :
+    // un cycle periodique demande pendant un cycle lance par POST /reveil ne tourne jamais en
+    // parallele (meme verrou enCours) et se coalesce en exactement une execution supplementaire.
+    @Test
+    void demanderCycle_pendantUnReveilEnCours_neLancePasDeCycleConcurrent_etCoalesce()
+            throws InterruptedException {
+        OrchestrateurDeploiement orchestrateur = mock(OrchestrateurDeploiement.class);
+        CountDownLatch premierAppelEntreDansTraiterReveil = new CountDownLatch(1);
+        CountDownLatch libererPremierAppel = new CountDownLatch(1);
+        AtomicInteger nombreAppels = new AtomicInteger(0);
+        AtomicInteger appelsSimultanes = new AtomicInteger(0);
+        AtomicInteger maxSimultanes = new AtomicInteger(0);
+        doAnswer(invocation -> {
+            maxSimultanes.accumulateAndGet(appelsSimultanes.incrementAndGet(), Math::max);
+            try {
+                if (nombreAppels.incrementAndGet() == 1) {
+                    premierAppelEntreDansTraiterReveil.countDown();
+                    assertThat(libererPremierAppel.await(5, TimeUnit.SECONDS)).isTrue();
+                }
+            } finally {
+                appelsSimultanes.decrementAndGet();
+            }
+            return null;
+        }).when(orchestrateur).traiterReveil();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            ReveilController controller = new ReveilController(orchestrateur, executor);
+
+            ResponseEntity<Void> reponse = controller.reveil();
+            assertThat(premierAppelEntreDansTraiterReveil.await(5, TimeUnit.SECONDS)).isTrue();
+
+            // Deux verifications periodiques pendant le cycle du reveil : aucune execution
+            // concurrente, une seule relance au total.
+            controller.demanderCycle();
+            controller.demanderCycle();
+            assertThat(nombreAppels.get()).isEqualTo(1);
+
+            libererPremierAppel.countDown();
+            executor.shutdown();
+            assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+
+            assertThat(reponse.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+            verify(orchestrateur, times(2)).traiterReveil();
+            assertThat(maxSimultanes.get()).isEqualTo(1);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
 }

@@ -1,15 +1,20 @@
 package com.logicielpourtous.agent;
 
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
-import java.util.regex.Pattern;
+import java.util.function.Supplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 /**
  * Orchestrateur du deploiement bleu-vert cote Agent (Task 9) : relie {@link MaitreClient} (Task
@@ -101,7 +106,7 @@ import org.springframework.stereotype.Component;
  * passee a {@link DockerControl#demarrerVersion}. Meme si cet appel passe par la liste d'arguments
  * d'un {@link ProcessBuilder} (pas une chaine shell — aucune injection shell possible), une version
  * inattendue (caracteres exotiques, longueur excessive) pourrait tout de meme produire une
- * reference d'image surprenante. {@link #VERSION_AUTORISEE} (ancre, charset restreint, longueur
+ * reference d'image surprenante. {@link ReferenceImage#VERSION_AUTORISEE} (ancre, charset restreint, longueur
  * bornee) est verifiee AVANT tout appel a {@link DockerControl#demarrerVersion} ; une version qui
  * ne correspond pas est loguee et le cycle annule, meme philosophie "jamais planter, sauter ce
  * cycle" que le reste de cette classe. Hors perimetre (volontairement) : validation HTTPS de l'URL
@@ -114,6 +119,28 @@ import org.springframework.stereotype.Component;
  * CommandeExecuteur} (bean existant, Task 6), meme discipline que le double constructeur public
  * {@code @Autowired}/package-visible de {@link MaitreClient} (un pour Spring, un pour les tests qui
  * injecte directement un {@link BasculeNginx} mocke).
+ *
+ * <p><b>Convergence vers la version du Maitre</b> (plan {@code 2026-12-10-agent-convergence}) :
+ * un cycle part d'un reveil HTTP ou de la verification periodique ({@link VerificationPeriodique}),
+ * toujours sous le verrou unique de {@link ReveilController#demanderCycle()}. Deroule :
+ * <ol>
+ *   <li>port actif lu dans l'upstream Nginx (inchange ; illisible : fin, aucun appel au Maitre) ;</li>
+ *   <li>lecture de l'ordre (inchange ; un echec reseau donne un WARN court et le cycle continue) ;</li>
+ *   <li>si la convergence est active : lecture de la version cible (meme traitement des echecs ;
+ *       une cible qui ne respecte pas {@link ReferenceImage#VERSION_AUTORISEE} est ignoree) ;</li>
+ *   <li>une SEULE version voulue par cycle : la cible si elle existe (un ordre different est
+ *       ignore), sinon l'ordre (ancien comportement, sans lecture de la version en place ni pause),
+ *       sinon rien ;</li>
+ *   <li>chemin "cible" : la version en place est le tag de l'image du conteneur actif, s'il est en
+ *       marche et d'image {@code ghcr.io/<owner>/site:<tag>}. Illisible : rien n'est deploye a
+ *       l'aveugle (sauf un ordre lu dans ce cycle, applique comme avant). Egale a la cible : rien.
+ *       Differente : bascule, sauf si la cible est en pause apres un echec ;</li>
+ *   <li>bascule : sequence historique ci-dessus. Ses trois echecs (demarrage, sante, Nginx) mettent
+ *       la version en pause ({@link GardeApresEchec}), y compris sur le chemin "ordre" ; un succes
+ *       efface la pause.</li>
+ * </ol>
+ * Les seuls etats retenus entre deux cycles servent a la journalisation (n'ecrire un INFO/WARN
+ * qu'au changement) et a la pause apres echec : le port actif reste relu a chaque cycle.
  */
 @Component
 public class OrchestrateurDeploiement {
@@ -135,11 +162,9 @@ public class OrchestrateurDeploiement {
 
     private static final String IMAGE_DOCKER_TEMPLATE = "ghcr.io/%s/site:%s";
 
-    /** Securite scan, fix round 1, finding 2 : charset restreint (alphanumerique, {@code . _ -}),
-     * doit commencer par un caractere alphanumerique, longueur bornee (128) — rejette toute
-     * version contenant un {@code /}, des espaces, des caracteres de controle, etc. avant qu'elle
-     * ne serve a construire une reference d'image Docker. Voir la javadoc de classe. */
-    private static final Pattern VERSION_AUTORISEE = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$");
+    // Securite scan, fix round 1, finding 2 : l'expression de validation des versions
+    // (VERSION_AUTORISEE) a ete deplacee telle quelle dans ReferenceImage, partagee avec la lecture
+    // de la version en place. Voir la javadoc de classe.
 
     private final MaitreClient maitreClient;
     private final DockerControl dockerControl;
@@ -149,6 +174,16 @@ public class OrchestrateurDeploiement {
     private final int portBleu;
     private final int portVert;
     private final Duration fenetreSante;
+    private final GardeApresEchec garde;
+    private final boolean convergenceActive;
+
+    /** Dernier message "par couple" ecrit (version en place/cible, ou version en place illisible
+     * pour un port et une cible) : l'INFO ou le WARN correspondant n'est repete qu'au changement.
+     * Les cycles se suivent sous le verrou de {@link ReveilController}, mais sur des threads
+     * differents : {@code volatile}. */
+    private volatile String dernierCoupleSignale;
+    /** Derniere cible invalide signalee : un WARN par valeur, pas a chaque cycle. */
+    private volatile String derniereCibleInvalideSignalee;
 
     /**
      * Constructeur Spring : construit lui-meme le {@link BasculeNginx} (pas encore un bean, voir
@@ -177,10 +212,13 @@ public class OrchestrateurDeploiement {
                                      @Value("${app.nginx.fichier-config-upstream:}") String cheminFichierConfigNginx,
                                      @Value("${app.deploiement.port-bleu:8080}") int portBleu,
                                      @Value("${app.deploiement.port-vert:8081}") int portVert,
-                                     @Value("${app.deploiement.fenetre-sante-secondes:30}") long fenetreSanteSecondes) {
+                                     @Value("${app.deploiement.fenetre-sante-secondes:30}") long fenetreSanteSecondes,
+                                     GardeApresEchec garde,
+                                     @Value("${app.agent.convergence.active:true}") boolean convergenceActive) {
         this(maitreClient, dockerControl, controleSante,
                 new BasculeNginx(Path.of(blankToEmpty(cheminFichierConfigNginx)), executeur),
-                dockerImageOwner, portBleu, portVert, Duration.ofSeconds(fenetreSanteSecondes));
+                dockerImageOwner, portBleu, portVert, Duration.ofSeconds(fenetreSanteSecondes),
+                garde, convergenceActive);
     }
 
     /** Visible pour les tests UNIQUEMENT (meme package) : surcharge historique a 5 arguments,
@@ -204,10 +242,21 @@ public class OrchestrateurDeploiement {
         this(maitreClient, dockerControl, controleSante, basculeNginx, dockerImageOwner, portBleu, portVert, FENETRE);
     }
 
-    /** Visible pour les tests UNIQUEMENT : fenetre de sante explicite (doit etre strictement positive). */
+    /** Visible pour les tests UNIQUEMENT : fenetre de sante explicite (doit etre strictement
+     * positive) ; convergence active, pause de 30 min sur une horloge reelle. */
     OrchestrateurDeploiement(MaitreClient maitreClient, DockerControl dockerControl,
                              ControleSante controleSante, BasculeNginx basculeNginx,
                              String dockerImageOwner, int portBleu, int portVert, Duration fenetreSante) {
+        this(maitreClient, dockerControl, controleSante, basculeNginx, dockerImageOwner, portBleu, portVert,
+                fenetreSante, new GardeApresEchec(Clock.systemUTC(), 30), true);
+    }
+
+    /** Constructeur complet (package-visible) : pause apres echec et interrupteur de convergence
+     * explicites. */
+    OrchestrateurDeploiement(MaitreClient maitreClient, DockerControl dockerControl,
+                             ControleSante controleSante, BasculeNginx basculeNginx,
+                             String dockerImageOwner, int portBleu, int portVert, Duration fenetreSante,
+                             GardeApresEchec garde, boolean convergenceActive) {
         if (fenetreSante == null || fenetreSante.isZero() || fenetreSante.isNegative()) {
             throw new IllegalArgumentException("app.deploiement.fenetre-sante-secondes doit etre > 0");
         }
@@ -219,6 +268,8 @@ public class OrchestrateurDeploiement {
         this.dockerImageOwner = dockerImageOwner;
         this.portBleu = portBleu;
         this.portVert = portVert;
+        this.garde = garde;
+        this.convergenceActive = convergenceActive;
     }
 
     private static String blankToEmpty(String s) {
@@ -226,9 +277,10 @@ public class OrchestrateurDeploiement {
     }
 
     /**
-     * Appelee par {@link ReveilController} a chaque {@code POST /reveil} (voir sa propre javadoc
-     * sur la soumission asynchrone, le dedoublonnage, et la relance coalescee d'un reveil arrive
-     * pendant un cycle deja en cours). Voir le deroule complet dans la javadoc de classe.
+     * Appelee par {@link ReveilController} pour chaque cycle, qu'il vienne de {@code POST /reveil}
+     * ou de la verification periodique (voir sa propre javadoc sur la soumission asynchrone, le
+     * dedoublonnage, et la relance coalescee d'une demande arrivee pendant un cycle deja en cours).
+     * Voir le deroule complet (etapes 1 a 6) dans la javadoc de classe.
      */
     void traiterReveil() {
         // Securite scan, fix round 3, finding B : lu AVANT d'appeler recupererOrdre() — ce dernier
@@ -246,20 +298,162 @@ public class OrchestrateurDeploiement {
             return;
         }
 
-        Optional<String> version = maitreClient.recupererOrdre();
-        if (version.isEmpty()) {
-            log.debug("Agent : aucun ordre de deploiement en attente, rien a faire");
+        // Etapes 2 et 3 : l'ordre (inchange, consomme cote Maitre) puis, si la convergence est
+        // active, la version cible. Un echec de l'une n'empeche jamais de lire l'autre.
+        Optional<String> ordre = lireAuMaitre("l'ordre de deploiement", maitreClient::recupererOrdre);
+        Optional<String> cible = convergenceActive
+                ? lireAuMaitre("la version cible", maitreClient::recupererVersionCible).filter(this::cibleValide)
+                : Optional.empty();
+
+        // Etape 4 : une seule version voulue par cycle, donc au plus une bascule.
+        if (cible.isPresent()) {
+            convergerVers(cible.get(), ordre, portActifActuel);
+        } else if (ordre.isPresent()) {
+            // Ancien comportement : ni lecture de la version en place, ni pause consultee.
+            basculer(ordre.get(), portActifActuel);
+        } else {
+            log.debug("Agent : aucun ordre de deploiement ni version cible, rien a faire");
+        }
+    }
+
+    /**
+     * Etape 5, chemin "cible" : la version en place n'est lue qu'ici, c'est-a-dire seulement quand
+     * une cible valide existe.
+     */
+    private void convergerVers(String cible, Optional<String> ordre, int portActifActuel) {
+        String conteneurActif = DockerControl.nomConteneur(portActifActuel);
+        Optional<String> enPlace = dockerControl.imageEnMarche(conteneurActif)
+                .flatMap(image -> ReferenceImage.tagDuSite(image, dockerImageOwner));
+
+        if (enPlace.isEmpty()) {
+            // Jamais de deploiement a l'aveugle : sans version en place lisible, on ne sait pas si la
+            // cible tourne deja. Seul un ordre explicite lu dans ce cycle est applique, comme avant.
+            if (signalerAuChangement("illisible " + portActifActuel + " " + cible)) {
+                log.warn("Agent : version en place illisible (conteneur {} absent ou arrete, ou image "
+                        + "autre que ghcr.io/{}/site:<tag>) : la version cible {} n'est pas deployee a "
+                        + "l'aveugle", conteneurActif, dockerImageOwner, cible);
+            }
+            if (ordre.isPresent()) {
+                log.info("Agent : ordre de deploiement {} applique comme avant (version en place illisible)",
+                        pourJournal(ordre.get()));
+                basculer(ordre.get(), portActifActuel);
+            }
             return;
         }
 
-        String versionRecue = version.get();
-        if (!VERSION_AUTORISEE.matcher(versionRecue).matches()) {
+        String versionEnPlace = enPlace.get();
+        if (ordre.isPresent() && !ordre.get().equals(cible)) {
+            log.info("Agent : ordre de deploiement {} ignore, la version cible du Maitre est {}",
+                    pourJournal(ordre.get()), cible);
+        }
+        String couple = versionEnPlace + " -> " + cible;
+        if (versionEnPlace.equals(cible)) {
+            if (signalerAuChangement(couple)) {
+                log.info("Agent : version en place {} identique a la version cible", versionEnPlace);
+            } else {
+                log.debug("Agent : version en place {} identique a la version cible, rien a faire",
+                        versionEnPlace);
+            }
+            return;
+        }
+        if (garde.enPause(cible)) {
+            if (signalerAuChangement(couple)) {
+                log.info("Agent : version en place {}, version cible {}", versionEnPlace, cible);
+            }
+            log.debug("Agent : version {} en pause apres un echec, prochain essai apres {}", cible,
+                    garde.reprise(cible));
+            return;
+        }
+        dernierCoupleSignale = couple;
+        log.info("Agent : version en place {}, version cible {}", versionEnPlace, cible);
+        basculer(cible, portActifActuel);
+    }
+
+    /** Vrai (et memorise) si ce message n'est pas celui ecrit en dernier. */
+    private boolean signalerAuChangement(String couple) {
+        if (couple.equals(dernierCoupleSignale)) {
+            return false;
+        }
+        dernierCoupleSignale = couple;
+        return true;
+    }
+
+    /** Une cible hors {@link ReferenceImage#VERSION_AUTORISEE} est traitee comme absente (WARN une
+     * fois par valeur). */
+    private boolean cibleValide(String cible) {
+        if (ReferenceImage.versionAutorisee(cible)) {
+            return true;
+        }
+        if (!cible.equals(derniereCibleInvalideSignalee)) {
+            derniereCibleInvalideSignalee = cible;
+            log.warn("Agent : version cible recue du Maitre invalide ({}), ignoree — jamais utilisee dans "
+                    + "une commande Docker", pourJournal(cible));
+        }
+        return false;
+    }
+
+    /**
+     * Appel au Maitre sans jamais interrompre le cycle : un echec donne un WARN court (nom simple de
+     * l'exception et message de la cause racine, ou code HTTP ; jamais de trace, d'en-tete ni de
+     * corps de reponse), puis le cycle continue sans cette information.
+     */
+    private Optional<String> lireAuMaitre(String quoi, Supplier<Optional<String>> appel) {
+        try {
+            Optional<String> valeur = appel.get();
+            return valeur == null ? Optional.empty() : valeur;
+        } catch (RestClientResponseException e) {
+            // Le message par defaut de Spring contient le corps de la reponse : seul le code est ecrit.
+            log.warn("Agent : Maitre injoignable pour {} ({}: code {}), nouvel essai au prochain cycle",
+                    quoi, e.getClass().getSimpleName(), e.getStatusCode().value());
+        } catch (RestClientException e) {
+            log.warn("Agent : Maitre injoignable pour {} ({}: {}), nouvel essai au prochain cycle",
+                    quoi, e.getClass().getSimpleName(), causeRacine(e).getMessage());
+        } catch (RuntimeException e) {
+            // Reponse illisible (IllegalStateException de MaitreClient) : son message est le notre,
+            // la cause (qui peut citer le corps) n'est pas ecrite.
+            log.warn("Agent : reponse du Maitre inexploitable pour {} ({}: {}), nouvel essai au prochain cycle",
+                    quoi, e.getClass().getSimpleName(), e.getMessage());
+        }
+        return Optional.empty();
+    }
+
+    private static Throwable causeRacine(Throwable e) {
+        Throwable racine = e;
+        while (racine.getCause() != null && racine.getCause() != racine) {
+            racine = racine.getCause();
+        }
+        return racine;
+    }
+
+    /** Valeur venue de l'exterieur, rendue sure pour une ligne de journal (pas de saut de ligne,
+     * longueur bornee). */
+    private static String pourJournal(String valeur) {
+        String propre = valeur.replaceAll("[^\\x20-\\x7E]", "?");
+        return propre.length() > 64 ? propre.substring(0, 64) + "..." : propre;
+    }
+
+    /** Pause apres echec de cette version, avec l'heure du prochain essai. */
+    private void noterEchec(String version) {
+        garde.noterEchec(version);
+        Instant reprise = garde.reprise(version);
+        log.warn("Agent : la version {} est mise en pause apres cet echec, prochain essai apres {}",
+                version, reprise == null ? "le prochain cycle" : reprise.truncatedTo(ChronoUnit.SECONDS));
+    }
+
+    /**
+     * Etape 6 : sequence historique de bascule bleu-vert (voir la javadoc de classe).
+     *
+     * @return {@code false} si la version est invalide ou sur l'un des trois echecs (demarrage,
+     *         sante, Nginx ; la version est alors mise en pause), {@code true} si la bascule a reussi
+     */
+    private boolean basculer(String versionRecue, int portActifActuel) {
+        if (!ReferenceImage.versionAutorisee(versionRecue)) {
             // Securite scan, fix round 1, finding 2 : jamais utilisee pour construire une
             // reference d'image Docker si elle ne respecte pas le charset/longueur attendus, voir
             // la javadoc de classe. demarrerVersion n'est jamais appelee dans ce cas.
             log.warn("Agent : version recue du Maitre invalide ({}), annulation — jamais utilisee "
-                    + "dans une commande Docker", versionRecue);
-            return;
+                    + "dans une commande Docker", pourJournal(versionRecue));
+            return false;
         }
 
         int portInactif = (portActifActuel == portBleu) ? portVert : portBleu;
@@ -273,16 +467,24 @@ public class OrchestrateurDeploiement {
             // (voir la javadoc de classe). L'ancienne version n'est jamais touchee.
             log.warn("Agent : demarrage de la nouvelle version ({}) sur le port {} impossible, "
                     + "annulation : {}", image, portInactif, e.toString());
-            return;
+            noterEchec(versionRecue);
+            return false;
         }
 
         boolean sain = controleSante.attendreSante(portInactif, fenetreSante);
         if (!sain) {
-            dockerControl.arreterConteneur(idNouvelleVersion);
             log.warn("Agent : controle de sante en echec pour la version {} (port {}, fenetre {}), "
                     + "annulation — Nginx n'est jamais touche, l'ancienne version continue de repondre",
                     versionRecue, portInactif, fenetreSante);
-            return;
+            noterEchec(versionRecue);
+            try {
+                dockerControl.arreterConteneur(idNouvelleVersion);
+            } catch (RuntimeException e) {
+                log.warn("Agent : arret du conteneur {} (controle de sante en echec) lui-meme en echec, "
+                        + "il sera supprime au prochain demarrage sur ce port : {}", idNouvelleVersion,
+                        e.toString());
+            }
+            return false;
         }
 
         try {
@@ -301,9 +503,11 @@ public class OrchestrateurDeploiement {
                 log.warn("Agent : arret du conteneur orphelin {} (bascule Nginx en echec) lui-meme "
                         + "en echec, nettoyage manuel necessaire : {}", idNouvelleVersion, e2.toString());
             }
-            return;
+            noterEchec(versionRecue);
+            return false;
         }
 
+        garde.noterSucces();
         log.info("Agent : bascule reussie vers la version {} (port {})", versionRecue, portInactif);
 
         // Securite scan, fix round 2 : arret de l'ANCIENNE instance par son nom DETERMINISTE (le
@@ -318,5 +522,6 @@ public class OrchestrateurDeploiement {
                     + "nettoyage manuel peut-etre necessaire — la bascule elle-meme a reussi : {}",
                     portActifActuel, DockerControl.nomConteneur(portActifActuel), e.toString());
         }
+        return true;
     }
 }

@@ -11,6 +11,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.regex.Pattern;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -58,6 +60,7 @@ public class MaitreClient {
     private static final Logger log = LoggerFactory.getLogger(MaitreClient.class);
 
     private static final String ORDRE_DEPLOIEMENT_PATH = "/api/licence/ordre-deploiement";
+    private static final String VERSION_CIBLE_PATH = "/api/licence/version-cible";
     private static final String HEADER_CLE_API = "X-Licence-Api-Key";
     /** Une cle API reelle fait quelques dizaines de caracteres : au-dela, le fichier est suspect. */
     private static final long TAILLE_MAX_CLE_API = 4096;
@@ -93,6 +96,11 @@ public class MaitreClient {
     private final Path cheminCleApiLocale;
     private final RestClient restClient;
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    /** INFO "Maitre sans la route version-cible" deja ecrit depuis le demarrage. */
+    private final AtomicBoolean routeAbsenteSignalee = new AtomicBoolean(false);
+    /** INFO "le Maitre n'annonce aucune version" deja ecrit depuis le demarrage. */
+    private final AtomicBoolean versionAbsenteSignalee = new AtomicBoolean(false);
 
     /**
      * Constructeur Spring : {@code @Autowired} EXPLICITE (meme patron que {@code
@@ -156,8 +164,55 @@ public class MaitreClient {
                 .header(HEADER_CLE_API, cleApiLicence)
                 .retrieve()
                 .body(String.class);
-        OrdreDeploiementReponse ordre = read(reponse);
+        OrdreDeploiementReponse ordre = lire(reponse, OrdreDeploiementReponse.class);
         return ordre == null ? Optional.empty() : Optional.ofNullable(ordre.version());
+    }
+
+    /** Reponse du Maitre ({@code DeploiementController.VersionCibleReponse}, meme forme). */
+    private record VersionCibleReponse(String version) {}
+
+    /**
+     * {@code GET /api/licence/version-cible} avec la cle locale : version que le Maitre execute.
+     * Ne lit ni ne consomme aucun ordre cote Maitre.
+     *
+     * <p>Vide si : pas de cle locale (aucun appel), {@code {"version":null}}, version vide, ou
+     * {@code 403}/{@code 404} (Maitre sans la route : un INFO une seule fois par demarrage, puis les
+     * ordres seuls font foi).
+     *
+     * @throws org.springframework.web.client.RestClientException echec reseau, {@code 401} ou
+     *         {@code 5xx} (le cycle suivant reessaie)
+     * @throws IllegalStateException si le JSON recu est illisible
+     */
+    public Optional<String> recupererVersionCible() {
+        String cleApiLicence = lireCleApiLocale();
+        if (cleApiLicence == null) {
+            return Optional.empty();
+        }
+
+        String reponse;
+        try {
+            reponse = restClient.get()
+                    .uri(VERSION_CIBLE_PATH)
+                    .header(HEADER_CLE_API, cleApiLicence)
+                    .retrieve()
+                    .body(String.class);
+        } catch (HttpClientErrorException.Forbidden | HttpClientErrorException.NotFound e) {
+            if (routeAbsenteSignalee.compareAndSet(false, true)) {
+                log.info("Agent : le Maitre ne publie pas sa version (code {} sur {}) : suivi de version "
+                        + "inactif, seuls les ordres de deploiement font foi", e.getStatusCode().value(),
+                        VERSION_CIBLE_PATH);
+            }
+            return Optional.empty();
+        }
+        VersionCibleReponse cible = lire(reponse, VersionCibleReponse.class);
+        if (cible == null || cible.version() == null || cible.version().isBlank()) {
+            if (versionAbsenteSignalee.compareAndSet(false, true)) {
+                log.info("Agent : le Maitre n'annonce aucune version (version cible vide) : suivi de "
+                        + "version inactif tant qu'elle reste vide, seuls les ordres de deploiement font foi");
+            }
+            return Optional.empty();
+        }
+        return Optional.of(cible.version());
     }
 
     /**
@@ -210,9 +265,9 @@ public class MaitreClient {
         }
     }
 
-    private OrdreDeploiementReponse read(String json) {
+    private <T> T lire(String json, Class<T> type) {
         try {
-            return objectMapper.readValue(json == null ? "null" : json, OrdreDeploiementReponse.class);
+            return objectMapper.readValue(json == null ? "null" : json, type);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Reponse JSON du maitre illisible", e);
         }

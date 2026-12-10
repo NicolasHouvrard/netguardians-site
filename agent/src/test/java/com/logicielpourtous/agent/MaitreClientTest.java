@@ -1,6 +1,7 @@
 package com.logicielpourtous.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.client.RestClientException;
 
 import com.sun.net.httpserver.HttpServer;
 
@@ -166,6 +168,126 @@ class MaitreClientTest {
         assertThat(httpClient).isNotNull();
         assertThat(httpClient.connectTimeout()).contains(Duration.ofSeconds(3));
         assertThat(readTimeout).isEqualTo(Duration.ofSeconds(10));
+    }
+
+    // --- Version cible (convergence vers la version du Maitre) ---
+
+    @Test
+    void recupererVersionCible_renvoieLaVersion_etEnvoieLaCleLocale() throws IOException {
+        Path cheminCle = tmpDir.resolve("cle-api-licence");
+        Files.writeString(cheminCle, "abc\n");
+        List<String> appelsOrdre = new CopyOnWriteArrayList<>();
+        List<String> appelsCible = new CopyOnWriteArrayList<>();
+        demarrerMaitre("{\"version\":\"v1.2.3\"}", appelsOrdre, 200, "{\"version\":\"v1.36\"}", appelsCible);
+
+        MaitreClient client = new MaitreClient(cheminCle, "http://localhost:" + maitre.getAddress().getPort());
+
+        assertThat(client.recupererVersionCible()).contains("v1.36");
+        assertThat(appelsCible).containsExactly("abc");
+        // Lire la cible ne touche jamais a l'ordre (qui est consomme a la lecture cote Maitre).
+        assertThat(appelsOrdre).isEmpty();
+    }
+
+    @Test
+    void recupererVersionCible_versionNulle_vide() throws IOException {
+        Path cheminCle = tmpDir.resolve("cle-api-licence");
+        Files.writeString(cheminCle, "abc");
+        List<String> appelsCible = new CopyOnWriteArrayList<>();
+        demarrerMaitre("{\"version\":null}", new CopyOnWriteArrayList<>(), 200, "{\"version\":null}", appelsCible);
+
+        MaitreClient client = new MaitreClient(cheminCle, "http://localhost:" + maitre.getAddress().getPort());
+
+        assertThat(client.recupererVersionCible()).isEmpty();
+        assertThat(appelsCible).hasSize(1);
+        // Version vide ou faite de blancs : meme traitement.
+        maitre.stop(0);
+        demarrerMaitre("{\"version\":null}", new CopyOnWriteArrayList<>(), 200, "{\"version\":\"  \"}", appelsCible);
+        client = new MaitreClient(cheminCle, "http://localhost:" + maitre.getAddress().getPort());
+        assertThat(client.recupererVersionCible()).isEmpty();
+    }
+
+    @Test
+    void recupererVersionCible_fichierCleAbsent_aucunAppel() throws IOException {
+        Path cheminCle = tmpDir.resolve("cle-api-licence-inexistante");
+        List<String> appelsCible = new CopyOnWriteArrayList<>();
+        demarrerMaitre("{\"version\":null}", new CopyOnWriteArrayList<>(), 200, "{\"version\":\"v1.36\"}", appelsCible);
+
+        MaitreClient client = new MaitreClient(cheminCle, "http://localhost:" + maitre.getAddress().getPort());
+
+        assertThat(client.recupererVersionCible()).isEmpty();
+        assertThat(appelsCible).isEmpty();
+    }
+
+    @Test
+    void recupererVersionCible_routeAbsente403_vide() throws IOException {
+        Path cheminCle = tmpDir.resolve("cle-api-licence");
+        Files.writeString(cheminCle, "abc");
+        List<String> appelsCible = new CopyOnWriteArrayList<>();
+        // Ancien Maitre : la route n'est pas listee, denyAll repond 403.
+        demarrerMaitre("{\"version\":null}", new CopyOnWriteArrayList<>(), 403, null, appelsCible);
+
+        MaitreClient client = new MaitreClient(cheminCle, "http://localhost:" + maitre.getAddress().getPort());
+
+        assertThat(client.recupererVersionCible()).isEmpty();
+        // Appels suivants : toujours vide, sans exception (l'INFO n'est ecrit qu'une fois).
+        assertThat(client.recupererVersionCible()).isEmpty();
+        assertThat(appelsCible).hasSize(2);
+    }
+
+    @Test
+    void recupererVersionCible_routeAbsente404_vide() throws IOException {
+        Path cheminCle = tmpDir.resolve("cle-api-licence");
+        Files.writeString(cheminCle, "abc");
+        demarrerMaitre("{\"version\":null}", new CopyOnWriteArrayList<>(), 404, null, new CopyOnWriteArrayList<>());
+
+        MaitreClient client = new MaitreClient(cheminCle, "http://localhost:" + maitre.getAddress().getPort());
+
+        assertThat(client.recupererVersionCible()).isEmpty();
+    }
+
+    @Test
+    void recupererVersionCible_401_leve() throws IOException {
+        Path cheminCle = tmpDir.resolve("cle-api-licence");
+        Files.writeString(cheminCle, "abc");
+        demarrerMaitre("{\"version\":null}", new CopyOnWriteArrayList<>(), 401, null, new CopyOnWriteArrayList<>());
+
+        MaitreClient client = new MaitreClient(cheminCle, "http://localhost:" + maitre.getAddress().getPort());
+
+        assertThatThrownBy(client::recupererVersionCible).isInstanceOf(RestClientException.class);
+    }
+
+    @Test
+    void recupererVersionCible_jsonIllisible_leve() throws IOException {
+        Path cheminCle = tmpDir.resolve("cle-api-licence");
+        Files.writeString(cheminCle, "abc");
+        demarrerMaitre("{\"version\":null}", new CopyOnWriteArrayList<>(), 200, "<html>pas du json",
+                new CopyOnWriteArrayList<>());
+
+        MaitreClient client = new MaitreClient(cheminCle, "http://localhost:" + maitre.getAddress().getPort());
+
+        assertThatThrownBy(client::recupererVersionCible).isInstanceOf(IllegalStateException.class);
+    }
+
+    /**
+     * Surcharge de {@link #demarrerMaitre(String, List)} : ajoute la route
+     * {@code /api/licence/version-cible}, qui enregistre la cle recue dans {@code appelsCible} et
+     * repond {@code codeCible} avec {@code corpsCible} (aucun corps si {@code null}).
+     */
+    private void demarrerMaitre(String corpsOrdre, List<String> appelsOrdre,
+                                int codeCible, String corpsCible, List<String> appelsCible) throws IOException {
+        demarrerMaitre(corpsOrdre, appelsOrdre);
+        maitre.createContext("/api/licence/version-cible", exchange -> {
+            appelsCible.add(exchange.getRequestHeaders().getFirst("X-Licence-Api-Key"));
+            if (corpsCible == null) {
+                exchange.sendResponseHeaders(codeCible, -1);
+            } else {
+                byte[] corps = corpsCible.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(codeCible, corps.length);
+                exchange.getResponseBody().write(corps);
+            }
+            exchange.close();
+        });
     }
 
     /**

@@ -102,6 +102,20 @@ public class ReveilController {
 
     @PostMapping("/reveil")
     public ResponseEntity<Void> reveil() {
+        demanderCycle();
+        // Contrat inchange dans tous les cas (succes, relance demandee, ou echec de soumission) :
+        // le signal de reveil repond TOUJOURS 202, voir la javadoc de classe.
+        return ResponseEntity.status(HttpStatus.ACCEPTED).build();
+    }
+
+    /**
+     * Point d'entree UNIQUE d'un cycle, pour le reveil HTTP ({@link #reveil()}) comme pour la
+     * verification periodique ({@link VerificationPeriodique}) : meme verrou {@link #enCours}, meme
+     * relance coalescee {@link #relanceDemandee}. Il n'y a donc jamais deux cycles (ni deux
+     * bascules) en parallele, quelle que soit la source. Ne bloque jamais l'appelant : le cycle
+     * tourne sur l'{@link Executor}.
+     */
+    public void demanderCycle() {
         if (enCours.compareAndSet(false, true)) {
             try {
                 executor.execute(this::traiterReveilPuisLibererLeFlag);
@@ -114,21 +128,18 @@ public class ReveilController {
                 // `true` pour toujours (tout /reveil suivant serait silencieusement absorbe, sans
                 // aucun chemin de recuperation hors redemarrage) — on le libere nous-memes ici.
                 enCours.set(false);
-                log.warn("Agent : soumission du traitement du reveil a l'executor refusee, nouvel "
-                        + "essai possible au prochain reveil : {}", e.toString());
+                log.warn("Agent : soumission du cycle a l'executor refusee, nouvel essai possible au "
+                        + "prochain reveil ou a la prochaine verification : {}", e.toString());
             }
         } else {
             // Securite scan, fix round 2, finding 2 : plus un simple log — positionne le flag de
             // relance, voir la javadoc de classe. Peut ecraser un `true` deja present (plusieurs
-            // reveils arrives pendant la meme execution) : c'est volontaire, un seul booleen suffit
+            // demandes arrivees pendant la meme execution) : c'est volontaire, un seul booleen suffit
             // puisqu'une seule relance supplementaire est garantie, jamais plus.
             relanceDemandee.set(true);
-            log.debug("Agent : reveil recu pendant un traitement en cours, relance demandee pour "
+            log.debug("Agent : cycle demande pendant un traitement en cours, relance demandee pour "
                     + "apres (pas perdu)");
         }
-        // Contrat inchange dans tous les cas (succes, relance demandee, ou echec de soumission) :
-        // le signal de reveil repond TOUJOURS 202, voir la javadoc de classe.
-        return ResponseEntity.status(HttpStatus.ACCEPTED).build();
     }
 
     /**

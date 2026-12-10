@@ -146,4 +146,66 @@ class DockerControlTest {
                         "--restart", "unless-stopped", "-d", "-p", "127.0.0.1:8080:8080",
                         "ghcr.io/owner/site:v1.2.3"));
     }
+
+    // --- Lecture de l'image en place (convergence vers la version du Maitre) ---
+
+    private static final List<String> INSPECT_18081 = List.of("docker", "inspect", "--format",
+            "{{.State.Running}} {{.Config.Image}}", "site-18081");
+
+    @Test
+    void imageEnMarche_conteneurEnMarche_renvoieLImage() {
+        var executeur = mock(CommandeExecuteur.class);
+        when(executeur.executer(INSPECT_18081))
+                .thenReturn(new ResultatCommande(0, "true ghcr.io/owner/site:v1.35\n", ""));
+
+        assertThat(new DockerControl(executeur).imageEnMarche("site-18081"))
+                .contains("ghcr.io/owner/site:v1.35");
+    }
+
+    @Test
+    void imageEnMarche_conteneurArrete_vide() {
+        var executeur = mock(CommandeExecuteur.class);
+        when(executeur.executer(INSPECT_18081))
+                .thenReturn(new ResultatCommande(0, "false ghcr.io/owner/site:v1.35\n", ""));
+
+        assertThat(new DockerControl(executeur).imageEnMarche("site-18081")).isEmpty();
+    }
+
+    @Test
+    void imageEnMarche_conteneurInexistant_vide() {
+        var executeur = mock(CommandeExecuteur.class);
+        when(executeur.executer(INSPECT_18081))
+                .thenReturn(new ResultatCommande(1, "", "Error: No such object: site-18081"));
+
+        assertThat(new DockerControl(executeur).imageEnMarche("site-18081")).isEmpty();
+    }
+
+    @Test
+    void imageEnMarche_executeurEnErreur_vide() {
+        var executeur = mock(CommandeExecuteur.class);
+        when(executeur.executer(any())).thenThrow(new IllegalStateException("Delai depasse"));
+
+        assertThat(new DockerControl(executeur).imageEnMarche("site-18081")).isEmpty();
+
+        // Sortie inattendue (vide, un seul mot, plusieurs images) : vide aussi, jamais d'exception.
+        var executeurBavard = mock(CommandeExecuteur.class);
+        when(executeurBavard.executer(any())).thenReturn(new ResultatCommande(0, "", ""));
+        assertThat(new DockerControl(executeurBavard).imageEnMarche("site-18081")).isEmpty();
+        when(executeurBavard.executer(any())).thenReturn(new ResultatCommande(0, "true\n", ""));
+        assertThat(new DockerControl(executeurBavard).imageEnMarche("site-18081")).isEmpty();
+        when(executeurBavard.executer(any())).thenReturn(new ResultatCommande(0, "true a b\n", ""));
+        assertThat(new DockerControl(executeurBavard).imageEnMarche("site-18081")).isEmpty();
+    }
+
+    @Test
+    void imageEnMarche_commandeExacte() {
+        var executeur = mock(CommandeExecuteur.class);
+        when(executeur.executer(any())).thenReturn(new ResultatCommande(0, "true ghcr.io/owner/site:v1.35", ""));
+
+        new DockerControl(executeur).imageEnMarche("site-18081");
+
+        // Liste d'arguments (jamais une chaine shell) ; lecture seule, aucune autre commande.
+        verify(executeur, times(1)).executer(any());
+        verify(executeur).executer(INSPECT_18081);
+    }
 }

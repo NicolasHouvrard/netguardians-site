@@ -2,6 +2,7 @@ package com.logicielpourtous.agent;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -89,6 +90,29 @@ public class DockerControl {
     public void arreterConteneur(String idConteneur) {
         ResultatCommande resultat = executeur.executer(List.of(DOCKER, "stop", idConteneur));
         verifier(resultat, "docker stop " + idConteneur);
+    }
+
+    /**
+     * Image du conteneur s'il est EN MARCHE ({@code docker inspect --format
+     * "{{.State.Running}} {{.Config.Image}}" <nom>}). Lecture seule, jamais d'exception vers
+     * l'appelant : vide si le conteneur est absent ou arrete, si le code de sortie est non nul, si
+     * la sortie est inattendue ou si l'executeur leve.
+     */
+    public Optional<String> imageEnMarche(String nomConteneur) {
+        try {
+            ResultatCommande resultat = executeur.executer(List.of(DOCKER, "inspect", "--format",
+                    "{{.State.Running}} {{.Config.Image}}", nomConteneur));
+            if (resultat == null || resultat.codeSortie() != 0 || resultat.sortieStandard() == null) {
+                return Optional.empty();
+            }
+            String[] champs = resultat.sortieStandard().trim().split("\\s+");
+            if (champs.length != 2 || !"true".equals(champs[0]) || champs[1].isEmpty()) {
+                return Optional.empty();
+            }
+            return Optional.of(champs[1]);
+        } catch (RuntimeException e) {
+            return Optional.empty();
+        }
     }
 
     static String nomConteneur(int port) {

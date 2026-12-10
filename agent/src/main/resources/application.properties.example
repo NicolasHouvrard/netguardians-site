@@ -40,3 +40,23 @@ app.deploiement.docker-image-owner=${DEPLOIEMENT_DOCKER_IMAGE_OWNER:}
 # OBLIGATOIRE, AUCUNE valeur par defaut devinee : DOIT pointer vers le fichier reellement inclus
 # par la config Nginx de cet hote (voir nginx-upstream.conf.template).
 app.nginx.fichier-config-upstream=${NGINX_FICHIER_CONFIG_UPSTREAM:}
+
+# Convergence vers la version du Maitre (VerificationPeriodique, OrchestrateurDeploiement) : a
+# chaque cycle, l'Agent compare la version en place a celle du Maitre (GET
+# /api/licence/version-cible) et lance la bascule bleu-vert si elles different. Les valeurs
+# ci-dessous sont les valeurs par defaut du code : aucune n'est obligatoire.
+#
+# Interrupteur : false = aucune verification periodique, aucun appel a version-cible, seuls les
+# ordres de deploiement font foi (comme avant). A false sur le Maitre lui-meme.
+app.agent.convergence.active=${APP_AGENT_CONVERGENCE_ACTIVE:true}
+
+# Intervalle entre deux verifications periodiques, en millisecondes (10 min). Une verification
+# arrivee pendant un cycle en cours ne lance jamais un cycle parallele (verrou du reveil).
+app.agent.convergence.intervalle-ms=${APP_AGENT_CONVERGENCE_INTERVALLEMS:600000}
+
+# Delai avant la premiere verification apres le demarrage de l'Agent, en millisecondes (2 min).
+app.agent.convergence.delai-initial-ms=${APP_AGENT_CONVERGENCE_DELAIINITIALMS:120000}
+
+# Apres l'echec d'une bascule (demarrage, controle de sante ou Nginx), la MEME version n'est pas
+# retentee avant ce nombre de minutes (pause en memoire, effacee par un redemarrage de l'Agent).
+app.agent.convergence.pause-apres-echec-minutes=${APP_AGENT_CONVERGENCE_PAUSEAPRESECHECMINUTES:30}
