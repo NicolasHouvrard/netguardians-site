@@ -1,7 +1,6 @@
 package com.logicielpourtous.site.features.customers;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -162,7 +161,7 @@ public class Customer {
     @Column(name = "supplier_last_sync_at")
     private LocalDateTime supplierLastSyncAt;
 
-    // ── Champs prospect (remplis uniquement si isProspect = true) ────────────
+    // ── Champs prospect (lus par le formulaire public de demande, partent avec request en vague 3) ──
 
     @Column(name = "is_prospect")
     @Getter(AccessLevel.NONE)
@@ -175,28 +174,6 @@ public class Customer {
     @Enumerated(EnumType.STRING)
     @Column(name = "prospect_status")
     private ProspectStatus prospectStatus = ProspectStatus.NOUVEAU;
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "prospect_source")
-    private ProspectSource prospectSource;
-
-    @Column(name = "assigned_commercial_id")
-    private Long assignedCommercialId;
-
-    @Column(name = "assigned_team_id")
-    private Long assignedTeamId;
-
-    @Column(name = "estimated_value", precision = 12, scale = 2)
-    private BigDecimal estimatedValue;
-
-    @Column(name = "expected_close_date")
-    private LocalDate expectedCloseDate;
-
-    @Column(name = "prospect_notes", columnDefinition = "TEXT")
-    private String prospectNotes;
-
-    @Column(name = "lost_reason")
-    private String lostReason;
 
     // ── Champs ESN partenaire (remplis si isEsn = true) ──────────────────────
 

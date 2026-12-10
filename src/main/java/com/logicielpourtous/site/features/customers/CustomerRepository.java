@@ -25,12 +25,6 @@ public interface CustomerRepository extends JpaRepository<Customer, Long>, JpaSp
     @Query("SELECT c FROM Customer c WHERE c.isCustomer = true ORDER BY c.companyName ASC")
     List<Customer> findCustomers();
 
-    @Query("SELECT c FROM Customer c WHERE c.isProspect = true ORDER BY c.companyName ASC")
-    List<Customer> findProspects();
-
-    @Query("SELECT c FROM Customer c WHERE c.isProspect = true AND c.assignedCommercialId = :uid ORDER BY c.companyName ASC")
-    List<Customer> findProspectsByCommercial(@Param("uid") Long userId);
-
     @Query("SELECT c FROM Customer c WHERE (c.isCustomer = true OR c.isCustomer IS NULL OR c.isProspect = true OR c.isEsn = true) ORDER BY c.companyName ASC")
     List<Customer> findAllContacts();
 
