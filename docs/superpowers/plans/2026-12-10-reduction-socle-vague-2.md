@@ -370,8 +370,9 @@ sélectionner aucune colonne de secret de `mail_accounts` (`encrypted_password`,
    automatiquement des tickets, pour les prévenir :
    `SELECT id, name, match_field, match_type, assign_team_id, assign_user_id, set_status, set_priority, stop_on_match FROM ticket_routing_rules WHERE active ORDER BY sort_order;`
 3. **Volume de tickets issus de courriels** (ordre de grandeur de ce qu'il faudra affecter à la main) et tickets déjà
-   en attente d'affectation :
-   `SELECT count(*) FROM requests WHERE senderemail IS NOT NULL AND createdat > now() - interval '30 days';`
+   en attente d'affectation. La première requête part des messages entrants (le premier message entrant crée le
+   ticket) ; `requests.senderemail` ne convient pas, car le formulaire public le remplit aussi :
+   `SELECT count(DISTINCT m.request_id) FROM mail_messages m JOIN requests r ON r.id = m.request_id WHERE m.direction = 'INBOUND' AND r.createdat > now() - interval '30 days';`
    `SELECT status, count(*) FROM requests WHERE assigned_team_id IS NULL AND assigned_to_user_id IS NULL AND status IN ('NEW', 'IN_PROGRESS') GROUP BY status;`
 4. **Opportunités CRM** (elles ne seront plus consultables ; les données restent jusqu'à la V24) :
    `SELECT coalesce(status, '(vide)') AS status, count(*) FROM crm_opportunities GROUP BY 1 ORDER BY 1;`
@@ -392,9 +393,46 @@ sélectionner aucune colonne de secret de `mail_accounts` (`encrypted_password`,
 9. Un favori ou un lien enregistré vers `/intra/prospects`, `/intra/pipeline` ou `/intra/quotes` affichera désormais
    « page introuvable » (404). Un lien vers `/intra/tickets/routing` affichera une erreur 400. À garder en tête si
    quelqu'un le signale.
+10. **Prospects qui ne pourront plus devenir clients par l'écran** (fiches `is_prospect` non clientes ; voir
+    « Conséquences à consigner ») :
+    `SELECT count(*) FROM customers WHERE is_prospect AND is_customer = false;`
+11. **Suppressions bloquées** par des lignes du crm que plus aucun écran ne gère (clés étrangères vers `customers`,
+    `users` et `teams`, sans `ON DELETE`) :
+    ```sql
+    SELECT 'fiches' AS cible, count(DISTINCT customer_id) FROM (
+        SELECT customer_id FROM quotes UNION ALL SELECT customer_id FROM crm_opportunities
+        UNION ALL SELECT customer_id FROM prospect_activities) x WHERE customer_id IS NOT NULL
+    UNION ALL
+    SELECT 'utilisateurs', count(DISTINCT u) FROM (
+        SELECT created_by_id AS u FROM quotes UNION ALL SELECT assigned_to_id FROM quotes
+        UNION ALL SELECT commercial_id FROM prospect_activities UNION ALL SELECT commercial_id FROM commercial_objectives) y
+        WHERE u IS NOT NULL
+    UNION ALL
+    SELECT 'equipes', count(DISTINCT team_id) FROM commercial_objectives WHERE team_id IS NOT NULL;
+    ```
+12. (Facultatif) Sur un serveur ancien, une table des requêtes 4 à 6 peut ne jamais avoir existé : la requête
+    échouera alors, sans aucun risque. Pour le vérifier d'abord :
+    `SELECT t, to_regclass('public.' || t) FROM unnest(ARRAY['crm_opportunities','quotes','quote_lines','prospect_activities','commercial_objectives','ticket_routing_rules']) t;`
 
 Toute ligne renvoyée par les requêtes 1, 2 ou 5 est à signaler au propriétaire **avant** le déploiement. Celles des
 requêtes 8 sont des liens à retirer dans l'éditeur.
+
+## Conséquences à consigner
+
+Décisions et pertes de fonction acceptées avec la vague 2 (relecture finale) :
+
+- **La conversion prospect → client disparaît** avec `ProspectController`. Plus aucun écran ne modifie `is_customer`
+  ni le statut prospect. Les fiches créées par le formulaire public restent des prospects non clientes : visibles dans
+  `/intra/customers`, mais absentes de la liste qui sert à rattacher un serveur à un client sur
+  `/intra/licence/serveurs` (cette liste ne lit que `is_customer = true`). Mesure : requête 10 ci-dessus.
+- **Sort de `isProspect` et `prospectStatus` : à décider en vague 3**, avec le module des demandes (`request`). Décision
+  à reprendre : accepter la perte, ou migrer ces fiches (les passer en clientes, ou lire aussi `is_prospect`).
+  Sans décision, leur retrait ferait disparaître les fiches non clientes de `/intra/customers`.
+- **Clés étrangères bloquantes jusqu'à la vague 4** : les tables du crm gardent des clés vers `customers`, `users` et
+  `teams`. Tant qu'elles existent, supprimer une fiche, un utilisateur ou une équipe concernés échoue (violation de
+  clé étrangère), et plus aucun écran ne peut retirer ces lignes. Mesure : requête 11.
+- **Le modèle de courriel « Devis envoyé » (`QUOTE_SENT`) reste visible et modifiable** dans `/intra/mail/templates`
+  sans rien qui l'envoie, jusqu'à la vague 4.
 
 ## Corrections et précisions apportées à la carte
 
