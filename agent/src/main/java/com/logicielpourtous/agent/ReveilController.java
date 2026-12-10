@@ -149,9 +149,13 @@ public class ReveilController {
      * finding 2 — voir la javadoc de classe sur la relance coalescee). Liberation de {@link
      * #enCours} puis reverification de {@link #relanceDemandee} faites ENSEMBLE a chaque tour
      * (securite scan, fix round 3, finding A — voir la javadoc de classe sur la fenetre TOCTOU
-     * fermee par ce fix), jamais l'une dans un {@code finally} separe de l'autre : pas besoin de
-     * {@code try/finally} ici, {@link #traiterReveil()} n'echoue jamais vers l'exterieur (voir son
-     * propre {@code try/catch}).
+     * fermee par ce fix) : la liberation est immediatement suivie de la reverification.
+     *
+     * <p>{@link #traiterReveil()} absorbe toute {@link RuntimeException}, mais une {@link Error}
+     * (ex. {@code OutOfMemoryError}) peut encore en sortir : la liberation de {@link #enCours} est
+     * donc dans un {@code finally}, sinon l'Agent resterait sourd (reveils ET verifications
+     * periodiques absorbes) jusqu'a son redemarrage. L'{@link Error} est journalisee puis relancee
+     * (pas de relance de cycle dans ce cas : la prochaine demande en lancera un).
      */
     private void traiterReveilPuisLibererLeFlag() {
         boolean continuer;
@@ -159,14 +163,21 @@ public class ReveilController {
             // Efface la demande AVANT d'executer : si un nouveau reveil arrive PENDANT ce
             // traiterReveil(), il repositionnera le flag.
             relanceDemandee.set(false);
-            traiterReveil();
-            // Libere IMMEDIATEMENT, puis reverifie la demande ET retente de reacquerir en UNE
-            // SEULE etape — aucune fenetre entre les deux (voir la javadoc de classe, fix round 3,
-            // finding A). Si cette reacquisition echoue (un autre reveil() a reacquis enCours en
-            // premier), cet autre appel demarrera sa propre execution independante, qui satisfait
-            // de toute facon la demande en attente (elle interroge le Maitre pour son etat
-            // courant) — rien n'est perdu dans ce cas non plus.
-            enCours.set(false);
+            try {
+                traiterReveil();
+            } catch (Error e) {
+                log.error("Agent : erreur grave pendant un cycle ({}), verrou libere, nouvel essai a la "
+                        + "prochaine demande", e.toString());
+                throw e;
+            } finally {
+                // Libere IMMEDIATEMENT, puis (hors Error) reverifie la demande ET retente de
+                // reacquerir en UNE SEULE etape — aucune fenetre entre les deux (voir la javadoc de
+                // classe, fix round 3, finding A). Si cette reacquisition echoue (un autre reveil() a
+                // reacquis enCours en premier), cet autre appel demarrera sa propre execution
+                // independante, qui satisfait de toute facon la demande en attente (elle interroge
+                // le Maitre pour son etat courant) — rien n'est perdu dans ce cas non plus.
+                enCours.set(false);
+            }
             continuer = relanceDemandee.get() && enCours.compareAndSet(false, true);
         } while (continuer);
     }

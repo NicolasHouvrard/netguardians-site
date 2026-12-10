@@ -198,9 +198,14 @@ public class MaitreClient {
                     .body(String.class);
         } catch (HttpClientErrorException.Forbidden | HttpClientErrorException.NotFound e) {
             if (routeAbsenteSignalee.compareAndSet(false, true)) {
-                log.info("Agent : le Maitre ne publie pas sa version (code {} sur {}) : suivi de version "
-                        + "inactif, seuls les ordres de deploiement font foi", e.getStatusCode().value(),
-                        VERSION_CIBLE_PATH);
+                // Un 403 ne permet pas de trancher : un Maitre plus ancien refuse toute route non
+                // listee (denyAll), un Maitre recent refuse un serveur qui n'est pas ACTIF.
+                String causes = e.getStatusCode().value() == 403
+                        ? "route absente (Maitre plus ancien) ou serveur non actif cote Maitre"
+                        : "route absente (Maitre plus ancien)";
+                log.info("Agent : le Maitre refuse ou ignore {} (code {} : {}) : suivi de version inactif, "
+                        + "seuls les ordres de deploiement font foi", VERSION_CIBLE_PATH,
+                        e.getStatusCode().value(), causes);
             }
             return Optional.empty();
         }

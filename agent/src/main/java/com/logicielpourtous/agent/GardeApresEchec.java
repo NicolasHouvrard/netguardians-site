@@ -4,6 +4,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -19,6 +21,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class GardeApresEchec {
 
+    private static final Logger log = LoggerFactory.getLogger(GardeApresEchec.class);
+    static final long PAUSE_PAR_DEFAUT_MINUTES = 30;
+
     private final Clock horloge;
     private final Duration pause;
 
@@ -28,6 +33,12 @@ public class GardeApresEchec {
     public GardeApresEchec(Clock horloge,
                            @Value("${app.agent.convergence.pause-apres-echec-minutes:30}") long minutes) {
         this.horloge = horloge;
+        if (minutes <= 0) {
+            // Une pause nulle ou negative ferait retenter une bascule vouee a l'echec a chaque cycle.
+            log.warn("Agent : app.agent.convergence.pause-apres-echec-minutes={} invalide (doit etre > 0), "
+                    + "valeur par defaut utilisee : {} min", minutes, PAUSE_PAR_DEFAUT_MINUTES);
+            minutes = PAUSE_PAR_DEFAUT_MINUTES;
+        }
         this.pause = Duration.ofMinutes(minutes);
     }
 

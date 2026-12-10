@@ -233,6 +233,30 @@ class ReveilControllerTest {
         verify(orchestrateur, times(1)).traiterReveil();
     }
 
+    // Une Error (ex. OutOfMemoryError) qui sort du cycle ne doit jamais laisser le verrou pris :
+    // sinon reveils et verifications periodiques seraient absorbes jusqu'au redemarrage.
+    @Test
+    void demanderCycle_uneErrorDuCycleLibereQuandMemeLeVerrou() {
+        OrchestrateurDeploiement orchestrateur = mock(OrchestrateurDeploiement.class);
+        doThrow(new OutOfMemoryError("simulee")).doNothing().when(orchestrateur).traiterReveil();
+        AtomicInteger errorsRemontees = new AtomicInteger(0);
+        // Comme un vrai thread d'executor : l'Error sort du Runnable et termine la tache.
+        Executor executorQuiAvaleLesErrors = runnable -> {
+            try {
+                runnable.run();
+            } catch (Error e) {
+                errorsRemontees.incrementAndGet();
+            }
+        };
+        ReveilController controller = new ReveilController(orchestrateur, executorQuiAvaleLesErrors);
+
+        controller.demanderCycle();
+        controller.demanderCycle();
+
+        assertThat(errorsRemontees.get()).isEqualTo(1);
+        verify(orchestrateur, times(2)).traiterReveil();
+    }
+
     // --- Point d'entree unique d'un cycle (reveil HTTP et verification periodique) ---
 
     @Test

@@ -16,10 +16,17 @@ import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.springframework.web.client.ResourceAccessException;
 
 /**
@@ -292,6 +299,58 @@ class ConvergenceVersionCibleTest {
         verify(basculeNginx).basculerVers(8081);
         assertThat(garde.enPause("v1.36")).isFalse();
         assertThat(garde.reprise("v1.36")).isNull();
+    }
+
+    @Test
+    void echecSurLaVersionDUnOrdre_metLaCibleEnPauseAuCycleSuivant() {
+        // Cycle 1 : pas de cible (Maitre en transition), ordre v1.36, controle de sante en echec.
+        cible(null);
+        ordre("v1.36");
+        when(dockerControl.demarrerVersion(image("v1.36"), 8081)).thenReturn("nouveau");
+        when(controleSante.attendreSante(8081, FENETRE)).thenReturn(false);
+        orchestrateur.traiterReveil();
+        verify(dockerControl, times(1)).demarrerVersion(image("v1.36"), 8081);
+
+        // Cycle 2, a +10 min : la cible v1.36 apparait, l'ordre a ete consomme. Pas de nouvel essai.
+        horloge.avancer(Duration.ofMinutes(10));
+        ordre(null);
+        enPlace("v1.35");
+        cible("v1.36");
+        orchestrateur.traiterReveil();
+
+        verify(dockerControl, times(1)).demarrerVersion(image("v1.36"), 8081);
+        assertThat(garde.enPause("v1.36")).isTrue();
+    }
+
+    @Test
+    void ordreEgalAUneCibleEnPause_unInfoClairUneFoisParCouple() {
+        enPlace("v1.35");
+        cible("v1.36");
+        when(dockerControl.demarrerVersion(image("v1.36"), 8081)).thenReturn("nouveau");
+        when(controleSante.attendreSante(8081, FENETRE)).thenReturn(false);
+        orchestrateur.traiterReveil();
+
+        Logger journal = (Logger) LoggerFactory.getLogger(OrchestrateurDeploiement.class);
+        ListAppender<ILoggingEvent> capture = new ListAppender<>();
+        capture.start();
+        journal.addAppender(capture);
+        try {
+            horloge.avancer(Duration.ofMinutes(5));
+            ordre("v1.36");
+            orchestrateur.traiterReveil();
+            orchestrateur.traiterReveil();
+        } finally {
+            journal.detachAppender(capture);
+        }
+
+        List<String> infosOrdreEnPause = capture.list.stream()
+                .filter(evenement -> evenement.getLevel() == Level.INFO)
+                .map(ILoggingEvent::getFormattedMessage)
+                .filter(message -> message.contains("ordre de deploiement v1.36") && message.contains("en pause"))
+                .toList();
+        assertThat(infosOrdreEnPause).hasSize(1);
+        assertThat(infosOrdreEnPause.get(0)).contains("2026-12-10T08:30:00Z");
+        verify(dockerControl, times(1)).demarrerVersion(image("v1.36"), 8081);
     }
 
     @Test

@@ -93,14 +93,15 @@ public class DockerControl {
     }
 
     /**
-     * Image du conteneur s'il est EN MARCHE ({@code docker inspect --format
+     * Image du conteneur s'il est EN MARCHE ({@code docker inspect --type container --format
      * "{{.State.Running}} {{.Config.Image}}" <nom>}). Lecture seule, jamais d'exception vers
      * l'appelant : vide si le conteneur est absent ou arrete, si le code de sortie est non nul, si
      * la sortie est inattendue ou si l'executeur leve.
      */
     public Optional<String> imageEnMarche(String nomConteneur) {
         try {
-            ResultatCommande resultat = executeur.executer(List.of(DOCKER, "inspect", "--format",
+            // --type container : jamais une image, un reseau ou un volume du meme nom.
+            ResultatCommande resultat = executeur.executer(List.of(DOCKER, "inspect", "--type", "container", "--format",
                     "{{.State.Running}} {{.Config.Image}}", nomConteneur));
             if (resultat == null || resultat.codeSortie() != 0 || resultat.sortieStandard() == null) {
                 return Optional.empty();

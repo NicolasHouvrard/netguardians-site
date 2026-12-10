@@ -357,11 +357,20 @@ public class OrchestrateurDeploiement {
             return;
         }
         if (garde.enPause(cible)) {
-            if (signalerAuChangement(couple)) {
+            Instant reprise = garde.reprise(cible);
+            if (ordre.isPresent() && ordre.get().equals(cible)) {
+                // Ordre explicite (consomme cote Maitre) sur une version en pause : l'operateur doit le
+                // voir, sinon il croirait l'ordre perdu.
+                if (signalerAuChangement("ordre " + couple)) {
+                    log.info("Agent : version en place {}, version cible {} ; ordre de deploiement {} recu mais "
+                            + "cette version est en pause apres un echec, prochain essai apres {}",
+                            versionEnPlace, cible, cible, horodatage(reprise));
+                }
+            } else if (signalerAuChangement(couple)) {
                 log.info("Agent : version en place {}, version cible {}", versionEnPlace, cible);
             }
             log.debug("Agent : version {} en pause apres un echec, prochain essai apres {}", cible,
-                    garde.reprise(cible));
+                    horodatage(reprise));
             return;
         }
         dernierCoupleSignale = couple;
@@ -435,9 +444,13 @@ public class OrchestrateurDeploiement {
     /** Pause apres echec de cette version, avec l'heure du prochain essai. */
     private void noterEchec(String version) {
         garde.noterEchec(version);
-        Instant reprise = garde.reprise(version);
         log.warn("Agent : la version {} est mise en pause apres cet echec, prochain essai apres {}",
-                version, reprise == null ? "le prochain cycle" : reprise.truncatedTo(ChronoUnit.SECONDS));
+                version, horodatage(garde.reprise(version)));
+    }
+
+    /** Heure de reprise lisible (UTC, a la seconde). */
+    private static String horodatage(Instant reprise) {
+        return reprise == null ? "le prochain cycle" : reprise.truncatedTo(ChronoUnit.SECONDS).toString();
     }
 
     /**

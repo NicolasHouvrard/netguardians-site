@@ -86,6 +86,20 @@ class GardeApresEchecTest {
         assertThat(gardeCourte.enPause("v1.36")).isFalse();
     }
 
+    @Test
+    void pauseInvalide_retombeSur30Minutes() {
+        for (long invalide : new long[] {0, -5}) {
+            GardeApresEchec gardeMalConfiguree = new GardeApresEchec(horloge, invalide);
+            gardeMalConfiguree.noterEchec("v1.36");
+
+            assertThat(gardeMalConfiguree.reprise("v1.36")).isEqualTo(horloge.instant().plus(Duration.ofMinutes(30)));
+            horloge.avancer(Duration.ofMinutes(29));
+            assertThat(gardeMalConfiguree.enPause("v1.36")).isTrue();
+            horloge.avancer(Duration.ofMinutes(1));
+            assertThat(gardeMalConfiguree.enPause("v1.36")).isFalse();
+        }
+    }
+
     /** Horloge de test : l'instant courant ne change que sur demande. Reutilisee par d'autres tests. */
     static final class HorlogeMutable extends Clock {
 

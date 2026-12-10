@@ -149,7 +149,7 @@ class DockerControlTest {
 
     // --- Lecture de l'image en place (convergence vers la version du Maitre) ---
 
-    private static final List<String> INSPECT_18081 = List.of("docker", "inspect", "--format",
+    private static final List<String> INSPECT_18081 = List.of("docker", "inspect", "--type", "container", "--format",
             "{{.State.Running}} {{.Config.Image}}", "site-18081");
 
     @Test
