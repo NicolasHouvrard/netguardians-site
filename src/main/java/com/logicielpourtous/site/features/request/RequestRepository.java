@@ -25,8 +25,6 @@ public interface RequestRepository extends JpaRepository<Request, Long>, JpaSpec
 
     long countByStatusInAndPriorityIn(List<RequestStatus> statuses, List<RequestPriority> priorities);
 
-    List<Request> findByStatusInOrderByCreatedAtDesc(List<RequestStatus> statuses);
-
     /**
      * {@code syncId} tel que PERSISTE en base (requete scalaire : ne renvoie pas l'eventuelle
      * instance geree du contexte de persistance, dont le {@code syncId} en memoire peut avoir ete

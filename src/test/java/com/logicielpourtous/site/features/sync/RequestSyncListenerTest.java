@@ -50,8 +50,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * {@link RequestSyncListener} alimente l'outbox depuis les VRAIS chemins des controleurs.
  *
  * <p>{@code @SpringBootTest} (et non {@code @DataJpaTest}) : il faut le listener ({@code @Component})
- * et MockMvc. Les tests {@code @Transactional} sont annules en fin de test (meme mecanisme que
- * {@code TicketRoutingRuleControllerTest}) ; le seul test non transactionnel nettoie ses lignes.
+ * et MockMvc. Les tests {@code @Transactional} sont annules en fin de test (MockMvc s'execute dans le fil
+ * du test : la transaction du controleur rejoint celle du test, annulee a la fin) ; le seul test non transactionnel nettoie ses lignes.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -405,7 +405,7 @@ class RequestSyncListenerTest {
     /**
      * Utilisateur persiste (les controleurs font {@code userRepository.findByEmail(principal.getName())})
      * + principal construit sur une instance distincte portant le role ADMIN non persiste
-     * (voir {@code TicketRoutingRuleControllerTest} pour le pourquoi du CustomUserDetails / Tenant).
+     * (voir {@code CompteLicenceAdminControllerTest} pour le pourquoi du CustomUserDetails / Tenant).
      */
     private CustomUserDetails persistedPrincipal() {
         Tenant tenant = new Tenant();

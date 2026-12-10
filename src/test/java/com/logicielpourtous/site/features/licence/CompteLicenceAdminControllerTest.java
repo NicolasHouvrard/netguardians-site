@@ -33,7 +33,7 @@ import com.logicielpourtous.site.features.user.User;
  * {@code PasswordEncoder} partage), liste, desactivation, et garde "disponible seulement
  * si {@code app.role=MASTER}" ({@link com.logicielpourtous.site.features.commun.ServerRoleProperties}).
  *
- * <p>Meme patron que {@code TicketRoutingRuleControllerTest} : le header Thymeleaf partage
+ * <p>Patron commun des tests MockMvc du socle (voir aussi {@code SocleDroitsIntraTest}) : le header Thymeleaf partage
  * ({@code templates/header/connected.html}) appelle {@code principal.hasEsnRole()} via
  * {@code sec:authorize}, une methode definie sur {@code CustomUserDetails} — pas sur le
  * principal generique que produit {@code @WithMockUser}. On construit donc un vrai
