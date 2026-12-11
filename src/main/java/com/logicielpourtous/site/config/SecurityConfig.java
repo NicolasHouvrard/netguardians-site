@@ -330,8 +330,6 @@ public class SecurityConfig {
                 chemins.matcher("/intra/settings/company/**"),
                 chemins.matcher("/intra/demandes-societe-connue/**"),
                 chemins.matcher("/intra/societes/reprise/**"),
-                // Approbation d'une ESN : ecrit au registre une ligne PARTENAIRE definitive.
-                chemins.matcher("/intra/registrations/**"),
                 chemins.matcher(SelectionSocieteFilter.SELECTEUR),
                 // Choix du serveur apres connexion unique (formulaire ecrit avec th:action : jeton ajoute).
                 chemins.matcher("/connexion/aiguillage"),
@@ -396,7 +394,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/css/**", "/js/**", "/images/**", "/webjars/**", "/uploads/**").permitAll()
                 .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
-                .requestMatchers("/", "/register", "/register/confirm", "/register/email-sent", "/register/societe-connue","/register/verify", "/register/resend", "/login", "/login/secours", "/deconnecte", "/public/**", "/error", "/access-denied").permitAll()
+                .requestMatchers("/", "/register", "/register/email-sent", "/register/societe-connue","/register/verify", "/register/resend", "/login", "/login/secours", "/deconnecte", "/public/**", "/error", "/access-denied").permitAll()
                 // Aiguillage apres connexion unique (compte absent ici) : l'utilisateur n'est pas connecte.
                 .requestMatchers("/connexion/aiguillage").permitAll()
                 .requestMatchers("/auth/session-token").permitAll()

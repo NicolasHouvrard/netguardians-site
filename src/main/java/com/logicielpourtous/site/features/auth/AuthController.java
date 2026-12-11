@@ -10,9 +10,6 @@ import com.logicielpourtous.site.features.mail.MicrosoftMailService;
 import com.logicielpourtous.site.features.auth.InscriptionSocieteService.DemandeClient;
 import com.logicielpourtous.site.features.auth.InscriptionSocieteService.ResultatInscription;
 import com.logicielpourtous.site.features.identite.IdentiteInvalideException;
-import com.logicielpourtous.site.features.identite.IdentiteSociete;
-import com.logicielpourtous.site.features.registration.SubscriptionRequest;
-import com.logicielpourtous.site.features.registration.SubscriptionRequestRepository;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
 import jakarta.mail.Message;
@@ -52,7 +49,6 @@ public class AuthController {
     private final CaptchaService captchaService;
     private final UserRepository userRepository;
     private final InscriptionSocieteService      inscriptionSocieteService;
-    private final SubscriptionRequestRepository  subscriptionRequestRepository;
     private final MailTemplateService            templateService;
     private final MailAccountRepository          mailAccountRepository;
     private final GoogleMailService              googleMailService;
@@ -63,7 +59,6 @@ public class AuthController {
     public AuthController(CaptchaService captchaService,
                           UserRepository userRepository,
                           InscriptionSocieteService inscriptionSocieteService,
-                          SubscriptionRequestRepository subscriptionRequestRepository,
                           MailTemplateService templateService,
                           MailAccountRepository mailAccountRepository,
                           GoogleMailService googleMailService,
@@ -74,7 +69,6 @@ public class AuthController {
         this.captchaService                = captchaService;
         this.userRepository                = userRepository;
         this.inscriptionSocieteService     = inscriptionSocieteService;
-        this.subscriptionRequestRepository = subscriptionRequestRepository;
         this.templateService               = templateService;
         this.mailAccountRepository         = mailAccountRepository;
         this.googleMailService             = googleMailService;
@@ -89,32 +83,16 @@ public class AuthController {
         return "feature/auth/register";
     }
 
-    @GetMapping("/register/confirm")
-    public String registerConfirm() {
-        return "feature/auth/register-confirm";
-    }
-
     @PostMapping("/register")
-    public String register(@RequestParam(defaultValue = "CLIENT") String accountType,
-                           // ── Champs communs ──
-                           @RequestParam(required = false) String companyName,
+    public String register(@RequestParam(required = false) String companyName,
                            @RequestParam(required = false) String fullName,
                            @RequestParam(required = false) String email,
-                           // ── Client uniquement ──
                            @RequestParam(required = false) String password,
                            @RequestParam(required = false) String siren,
                            @RequestParam(required = false) String siret,
                            @RequestParam(required = false) String tva,
-                           // ── ESN uniquement ──
-                           @RequestParam(required = false) String phone,
-                           @RequestParam(required = false) String plan,
                            Model model) {
-
-        if ("ESN".equals(accountType)) {
-            return registerEsn(companyName, fullName, email, phone, plan, siren, siret, tva, model);
-        } else {
-            return registerClient(companyName, fullName, email, password, siren, siret, tva, model);
-        }
+        return registerClient(companyName, fullName, email, password, siren, siret, tva, model);
     }
 
     // ── Inscription CLIENT ─────────────────────────────────────────────────────
@@ -186,71 +164,6 @@ public class AuthController {
     @GetMapping("/register/societe-connue")
     public String societeConnue() {
         return "feature/auth/register-societe-connue";
-    }
-
-    // ── Inscription ESN ────────────────────────────────────────────────────────
-
-    private String registerEsn(String companyName, String contactName,
-                                String email, String phone, String planStr,
-                                String siren, String siret, String tva, Model model) {
-        if (email == null || email.isBlank() || companyName == null || companyName.isBlank()
-                || contactName == null || contactName.isBlank()) {
-            model.addAttribute("error", "Tous les champs sont obligatoires.");
-            model.addAttribute("activeType", "ESN");
-            return formulaire(model);
-        }
-        // Longueur maximale des champs libres (colonnes en 255) : refus clair au lieu d'une erreur 500
-        String champTropLong = champTropLong(companyName, contactName, email);
-        if (champTropLong != null) {
-            model.addAttribute("error", "Ce champ est trop long (255 caractères au maximum).");
-            model.addAttribute("champErreur", champTropLong);
-            model.addAttribute("activeType", "ESN");
-            return formulaire(model);
-        }
-
-        // Identite obligatoire : numeros controles et normalises ; seule une societe francaise peut s'inscrire
-        IdentiteSociete identite;
-        try {
-            identite = inscriptionSocieteService.controlerIdentitePartenaire(siren, siret, tva);
-        } catch (IdentiteInvalideException e) {
-            model.addAttribute("error", e.getMessage());
-            model.addAttribute("champErreur", e.champ());
-            model.addAttribute("activeType", "ESN");
-            return formulaire(model);
-        }
-
-        if (subscriptionRequestRepository.existsByEmail(email)) {
-            model.addAttribute("error", "Une demande existe déjà pour cet email.");
-            model.addAttribute("activeType", "ESN");
-            return formulaire(model);
-        }
-        if (userRepository.findByEmail(email).isPresent()) {
-            model.addAttribute("error", "Cet email est déjà associé à un compte.");
-            model.addAttribute("activeType", "ESN");
-            return formulaire(model);
-        }
-
-        // Societe deja au registre : meme issue neutre que pour un client, aucune demande creee.
-        // Le registre n'est PAS ecrit ici : une demande refusee ne doit pas reserver la societe.
-        if (inscriptionSocieteService.refuserSiSocieteConnue(identite, email, contactName)) {
-            return "redirect:/register/societe-connue";
-        }
-
-        SubscriptionRequest req = new SubscriptionRequest();
-        req.setCompanyName(companyName);
-        req.setContactName(contactName);
-        req.setEmail(email);
-        req.setPhone(phone);
-        req.setSiren(identite.siren());
-        req.setVatNumber(identite.tva());
-
-        if (planStr != null && !planStr.isBlank()) {
-            try { req.setPlan(SubscriptionRequest.SubscriptionPlan.valueOf(planStr)); }
-            catch (IllegalArgumentException ignored) {}
-        }
-        subscriptionRequestRepository.save(req);
-
-        return "redirect:/register/confirm";
     }
 
     @GetMapping("/register/email-sent")

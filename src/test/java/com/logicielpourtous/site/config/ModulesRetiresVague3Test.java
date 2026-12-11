@@ -3,6 +3,9 @@ package com.logicielpourtous.site.config;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.Set;
@@ -82,5 +85,25 @@ class ModulesRetiresVague3Test {
     void routes_voisines_du_socle_intactes() throws Exception {
         mockMvc.perform(get("/intra/customers").with(user(compte("ADMIN"))))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void inscription_esn_retiree() throws Exception {
+        mockMvc.perform(get("/intra/registrations").with(user(compte("ADMIN"))))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/register/confirm"))
+                // plus publique : l'anonyme est renvoye vers la connexion
+                .andExpect(status().is3xxRedirection());
+        mockMvc.perform(get("/register"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("Je suis une ESN"))))
+                .andExpect(content().string(not(containsString("name=\"plan\""))));
+    }
+
+    @Test
+    void inscription_client_intacte() throws Exception {
+        mockMvc.perform(get("/register"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("name=\"password\"")));
     }
 }

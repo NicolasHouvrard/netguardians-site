@@ -261,21 +261,6 @@ public class InscriptionSocieteService {
     }
 
     /**
-     * Demande d'inscription d'un partenaire : controle l'identite saisie, sans rien ecrire au registre
-     * (une demande en attente ne reserve pas la societe ; le registre est ecrit a l'approbation).
-     *
-     * @throws IdentiteInvalideException si un numero est invalide, incoherent, ou si la TVA est etrangere
-     */
-    public IdentiteSociete controlerIdentitePartenaire(String siren, String siret, String tva) {
-        IdentiteSociete identite = IdentiteSociete.depuis(siren, siret, tva);
-        if (identite.etrangere()) {
-            throw new IdentiteInvalideException("tva",
-                    "Seule une société française peut s'inscrire : saisissez un numéro de TVA français.");
-        }
-        return identite;
-    }
-
-    /**
      * Si la societe est deja au registre, enregistre (sans doublon) la demande destinee a son responsable et
      * renvoie {@code true} ; l'appelant donne alors la MEME issue neutre que pour un client. Sinon {@code false}.
      */
