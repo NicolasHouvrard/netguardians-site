@@ -85,9 +85,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  *       target/site-*.jar --spring.profiles.active=local,licence-client} (port 8093) ; bootstrap-er
  *       de meme un utilisateur {@code ROLE_ADMIN} dans {@code site_db_licence_client} ; lancer
  *       {@code clientSAutoEnroleEtTermineSonInscriptionSync} ;</li>
- *   <li>Redemarrer le CLIENT (2e lancement) avec les {@code app.sync.master-url}/{@code
- *       app.sync.api-key} donnes par la sortie console du test precedent, puis lancer {@code
- *       uneRequestCreeeCoteClientApparaitCotePartenaireAvecLeBonCustomerId} ;</li>
  *   <li>Lancer {@code revocationEstPropageeAuPartenaire}.</li>
  * </ol>
  */
@@ -218,28 +215,6 @@ class EndToEndLicenceTest {
                 + "--spring.profiles.active=local,licence-client --app.sync.master-url=" + PARTENAIRE_URL
                 + " --app.sync.api-key=" + cleApiSync);
         System.out.println("Licence E2E : puis lancer uneRequestCreeeCoteClientApparaitCotePartenaireAvecLeBonCustomerId");
-    }
-
-    // ── Scenario (Step 3 du brief, fin — a lancer APRES le redemarrage manuel ci-dessus, reutilise
-    // EXACTEMENT le scenario deja prouve par EndToEndTwoInstancesTest, desormais sans AUCUNE etape
-    // manuelle de code : seul le redemarrage reste manuel) ──────────────────────
-
-    @Test
-    void uneRequestCreeeCoteClientApparaitCotePartenaireAvecLeBonCustomerId() throws Exception {
-        Long customerId = Long.parseLong(System.getProperty("e2e.customer-id"));
-        String jetonAuth = login(CLIENT_URL);
-        String titre = "Licence E2E auto " + UUID.randomUUID();
-        JsonNode creee = callJson(CLIENT_URL, "POST", "/api/intra/tickets", jetonAuth,
-                Map.of("title", titre, "description", "EndToEndLicenceTest", "priority", "HIGH", "type", "SUPPORT"));
-        long idClient = creee.get("id").asLong();
-        UUID syncId = UUID.fromString(scalar(CLIENT_JDBC, "select sync_id from requests where id = ?", idClient));
-
-        attendre(() -> scalarOrNull(PARTENAIRE_JDBC, "select id from requests where sync_id = ?", syncId));
-        assertThat(scalar(PARTENAIRE_JDBC, "select title from requests where sync_id = ?", syncId)).isEqualTo(titre);
-        assertThat(scalar(PARTENAIRE_JDBC, "select customer_id from requests where sync_id = ?", syncId))
-                .as("rattachee automatiquement au bon Customer, via le SecondaryServer materialise par "
-                        + "la decouverte licence — plus AUCUNE etape manuelle de code dans tout ce flux")
-                .isEqualTo(String.valueOf(customerId));
     }
 
     // ── Scenario (Step 4 du brief) ──────────────────────────────────────────────

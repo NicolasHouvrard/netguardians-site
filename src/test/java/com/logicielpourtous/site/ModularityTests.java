@@ -10,7 +10,7 @@ import org.springframework.modulith.core.ApplicationModule;
 import org.springframework.modulith.core.ApplicationModules;
 
 /**
- * Verifie les frontieres Spring Modulith des modules {@code commun}, {@code request}, {@code sync},
+ * Verifie les frontieres Spring Modulith des modules {@code commun}, {@code request},
  * {@code licence} et {@code plateforme}.
  *
  * <p>La racine de scan est le package {@code features} (et non {@code SiteApplication}),
@@ -40,7 +40,7 @@ import org.springframework.modulith.core.ApplicationModules;
 class ModularityTests {
 
     private static final String FEATURES_PACKAGE = "com.logicielpourtous.site.features";
-    private static final List<String> MODULES_VERIFIES = List.of("commun", "request", "sync", "licence", "plateforme", "team", "mail", "customers", "pages", "intra", "espace");
+    private static final List<String> MODULES_VERIFIES = List.of("commun", "request", "licence", "plateforme", "team", "mail", "customers", "pages", "intra", "espace");
 
     @Test
     void verifiesModuleStructure() {

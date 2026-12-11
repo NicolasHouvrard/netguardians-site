@@ -91,7 +91,7 @@ public class SecurityConfig {
         this.authFailureHandler          = authFailureHandler;
     }
 
-    // ── Sync API chain (stateless, cle API) — /api/sync/** ───────────────────
+    // ── Sync API chain (stateless, cle API) — /api/sync/** : enrolement seul ──
     // Authentification entierement portee par X-Sync-Api-Key (SyncApiKeyAuthFilter), ni JWT
     // ni session ni formulaire. Appels serveur-a-serveur : pas de CORS. Echec -> 401 (pas de
     // redirection /login).
@@ -106,7 +106,6 @@ public class SecurityConfig {
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.POST, "/api/sync/enroll").permitAll()
-                .requestMatchers("/api/sync/events").hasRole(SyncApiKeyAuthFilter.ROLE)
                 .anyRequest().denyAll()
             )
             .exceptionHandling(ex -> ex
