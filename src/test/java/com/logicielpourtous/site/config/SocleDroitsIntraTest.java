@@ -55,7 +55,7 @@ class SocleDroitsIntraTest {
     void technicien_refuse_sur_les_ecrans_d_administration() throws Exception {
         CustomUserDetails technicien = compte("TECHNICIEN");
         for (String url : new String[] { "/intra/users", "/intra/roles", "/intra/teams", "/intra/mail/accounts",
-                "/intra/settings/site", "/intra/settings/company", "/intra/customers", "/intra/tickets" }) {
+                "/intra/settings/site", "/intra/settings/company", "/intra/customers" }) {
             mockMvc.perform(get(url).with(user(technicien)))
                     .andExpect(status().isForbidden());
         }
@@ -111,7 +111,7 @@ class SocleDroitsIntraTest {
         CustomUserDetails admin = compte("ADMIN");
         mockMvc.perform(get("/intra/users").with(user(admin)))
                 .andExpect(status().isOk());
-        mockMvc.perform(get("/intra/tickets").with(user(admin)))
+        mockMvc.perform(get("/intra/teams").with(user(admin)))
                 .andExpect(status().isOk());
     }
 

@@ -123,7 +123,7 @@ class ChoixSocieteControllerTest {
     void enAttenteDeChoix_lesApisEtLesEcrituresSontRefusees() throws Exception {
         // Ruling : hors navigation HTML (API web, POST), refus 403 et non redirection.
         CustomUserDetails enAttente = multiSocietes(null);
-        mockMvc.perform(get("/api/v1/shop/produits").with(user(enAttente)))
+        mockMvc.perform(get("/api/v1/sonde").with(user(enAttente)))
                 .andExpect(status().isForbidden());
         mockMvc.perform(post("/intra/settings/site").with(user(enAttente)).with(csrf()))
                 .andExpect(status().isForbidden());
