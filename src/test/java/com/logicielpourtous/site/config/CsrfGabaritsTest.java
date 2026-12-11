@@ -33,16 +33,10 @@ class CsrfGabaritsTest {
             "intra/menu/", "intra/images/", "intra/settings/", "espace/", "feature/customers/", "feature/contacts/",
             "feature/role/", "mon-compte.html", "change-password.html");
 
-    /** Gabarits de modules appeles a quitter le socle, situes dans un dossier couvert. */
-    private static final List<String> ECRANS_EXCLUS = List.of(
-            "espace/devices.html", "feature/customers/subscriptions/");
-
     /** Prefixes de chemins couverts par csrfCible() pour les ecrans de gestion. */
     private static final Pattern CHEMIN_COUVERT = Pattern.compile(
             "^/(intra/(users|roles|teams|customers|mail|pages|menu|images|settings/site)|admin/settings/roles|espace|mon-compte"
             + "|change-password)(/|$|\\?)");
-    private static final Pattern CHEMIN_EXCLU = Pattern.compile(
-            "^/(intra/customers/[^/]+/(requests|subscriptions)|espace/devices)");
 
     /** Layouts qui posent le jeton et chargent socle.js. */
     private static final List<String> LAYOUTS_AVEC_JETON = List.of(
@@ -94,7 +88,7 @@ class CsrfGabaritsTest {
                     continue;
                 }
                 String cible = cible(balise);
-                boolean vise = cible != null && CHEMIN_COUVERT.matcher(cible).find() && !CHEMIN_EXCLU.matcher(cible).find();
+                boolean vise = cible != null && CHEMIN_COUVERT.matcher(cible).find();
                 if (!ecranCouvert && !vise) {
                     continue;
                 }
@@ -123,7 +117,7 @@ class CsrfGabaritsTest {
             Matcher hx = HTMX_MODIFIANT.matcher(src);
             while (hx.find()) {
                 String cible = nettoyer(hx.group(2));
-                boolean vise = CHEMIN_COUVERT.matcher(cible).find() && !CHEMIN_EXCLU.matcher(cible).find();
+                boolean vise = CHEMIN_COUVERT.matcher(cible).find();
                 if ((ecranCouvert || vise) && !jetonDisponible) {
                     fautes.add(rel + ":" + ligne(src, hx.start()) + " " + hx.group());
                 }
@@ -142,7 +136,7 @@ class CsrfGabaritsTest {
             Matcher ajax = HTMX_AJAX_MODIFIANT.matcher(src);
             while (ajax.find()) {
                 String cible = nettoyer(ajax.group(2));
-                boolean vise = CHEMIN_COUVERT.matcher(cible).find() && !CHEMIN_EXCLU.matcher(cible).find();
+                boolean vise = CHEMIN_COUVERT.matcher(cible).find();
                 if ((ecranCouvert || vise) && !jetonDisponible) {
                     fautes.add(rel + ":" + ligne(src, ajax.start()) + " " + ajax.group());
                 }
@@ -276,7 +270,7 @@ class CsrfGabaritsTest {
     }
 
     private static boolean couvert(String rel) {
-        return ECRANS_COUVERTS.stream().anyMatch(rel::startsWith) && ECRANS_EXCLUS.stream().noneMatch(rel::startsWith);
+        return ECRANS_COUVERTS.stream().anyMatch(rel::startsWith);
     }
 
     private static List<Path> gabarits() throws IOException {

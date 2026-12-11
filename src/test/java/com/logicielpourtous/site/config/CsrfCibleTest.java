@@ -26,8 +26,8 @@ import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.user.User;
 
 /**
- * Protection CSRF CIBLEE de la chaine web (session par cookie) : ecrans sensibles de licence, de gestion
- * des ESN/tenants et de reglage de la societe (ici), ecrans de gestion, espace client et compte
+ * Protection CSRF CIBLEE de la chaine web (session par cookie) : ecrans sensibles de licence et de
+ * reglage de la societe (ici), ecrans de gestion, espace client et compte
  * ({@link CsrfEcransGestionTest}, {@link CsrfCibleCheminsTest}) ; le reste de l'interface web est
  * volontairement inchange (extension par lots prevue). Les chaines d'API
  * (cle API / jeton, sans session) n'ont pas de CSRF : hors sujet ici.
@@ -55,14 +55,6 @@ class CsrfCibleTest {
     }
 
     @Test
-    void postGestionDesEsnSansJeton_estRefuse() throws Exception {
-        mockMvc.perform(post("/intra/esns").with(user(admin())).param("companyName", "X"))
-                .andExpect(status().isForbidden());
-        mockMvc.perform(post("/intra/esns/1/toggle").with(user(admin())))
-                .andExpect(status().isForbidden());
-    }
-
-    @Test
     void postReglageSocieteSansJeton_estRefuse() throws Exception {
         mockMvc.perform(post("/intra/settings/company").with(user(admin())))
                 .andExpect(status().isForbidden());
@@ -82,7 +74,7 @@ class CsrfCibleTest {
 
     @Test
     void pagesCibleesDonnentUnJetonAChaqueFormulairePost() throws Exception {
-        for (String page : new String[] {"/intra/licence/federation", "/intra/licence/comptes", "/intra/esns",
+        for (String page : new String[] {"/intra/licence/federation", "/intra/licence/comptes",
                 "/intra/societes/reprise"}) {
             String html = mockMvc.perform(get(page).with(user(admin())))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();

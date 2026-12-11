@@ -10,8 +10,9 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 
 /**
  * Perimetre de {@link SecurityConfig#csrfCible()} sur les ecrans de gestion : chaque chemin modifiant des
- * controleurs concernes (inventaire tire du code) exige le jeton ; les lectures, l'administration et les modules
- * appeles a quitter le socle ne l'exigent pas.
+ * controleurs concernes (inventaire tire du code) exige le jeton ; les lectures et l'administration ne l'exigent
+ * pas. Les chemins des anciens modules retires (demandes, abonnements, materiel) tombent sous les prefixes du
+ * socle et exigent donc le jeton : aucune exclusion ne subsiste.
  */
 class CsrfCibleCheminsTest {
 
@@ -68,19 +69,20 @@ class CsrfCibleCheminsTest {
             // AccountController, PasswordChangeController
             "POST /mon-compte/profile", "POST /mon-compte/password", "POST /change-password",
             // Autres verbes modifiants sur les memes prefixes
-            "PUT /intra/users/1", "PATCH /espace/profile", "DELETE /intra/pages/1");
+            "PUT /intra/users/1", "PATCH /espace/profile", "DELETE /intra/pages/1",
+            // Anciens modules retires (vague 3) : plus aucune exclusion, les prefixes du socle s'appliquent
+            "POST /intra/customers/1/requests/save", "POST /intra/customers/1/requests2/add-comment",
+            "POST /intra/customers/1/requests2/add-time-entry", "POST /intra/customers/1/subscriptions/save",
+            "DELETE /intra/customers/1/subscriptions/delete/2",
+            "POST /espace/devices");
 
-    /** Lectures (dont retours OAuth de la messagerie), administration et modules hors socle. */
+    /** Lectures (dont retours OAuth de la messagerie) et administration. */
     private static final List<String> NON_EXIGES = List.of(
             "GET /intra/users", "GET /intra/customers/1", "GET /espace/profile", "GET /mon-compte",
             "GET /change-password", "GET /intra/mail/oauth/google/callback", "GET /intra/mail/oauth/microsoft/callback",
             "GET /intra/mail/accounts/1/auth/google", "GET /intra/mail/personal/auth/google",
             "HEAD /intra/pages", "OPTIONS /espace/team",
-            "POST /admin/users", "POST /admin/menu",
-            "POST /intra/customers/1/requests/save", "POST /intra/customers/1/requests2/add-comment",
-            "POST /intra/customers/1/requests2/add-time-entry", "POST /intra/customers/1/subscriptions/save",
-            "DELETE /intra/customers/1/subscriptions/delete/2",
-            "POST /espace/devices");
+            "POST /admin/users", "POST /admin/menu");
 
     @Test
     void cheminsModifiantsDesEcransDeGestionExigentLeJeton() {
@@ -90,7 +92,7 @@ class CsrfCibleCheminsTest {
     }
 
     @Test
-    void lecturesAdministrationEtModulesHorsSocleNExigentPasLeJeton() {
+    void lecturesEtAdministrationNExigentPasLeJeton() {
         for (String requete : NON_EXIGES) {
             assertThat(cible.matches(requete(requete))).as(requete).isFalse();
         }

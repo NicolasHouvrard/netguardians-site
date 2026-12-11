@@ -51,10 +51,4 @@ class DemarrageTablesMetierAbsentesTest {
 
         assertThatCode(() -> initDatabase.run()).doesNotThrowAnyException();
     }
-
-    @Test
-    void taux_de_tva_toujours_semes() {
-        Integer n = jdbc.queryForObject("SELECT count(*) FROM vat_rates WHERE name = 'Taux normal'", Integer.class);
-        assertThat(n).isEqualTo(1);
-    }
 }

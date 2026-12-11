@@ -20,7 +20,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
-import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
@@ -316,7 +315,7 @@ public class SecurityConfig {
 
     /**
      * Requetes de la chaine web qui DOIVENT porter un jeton CSRF : methode modifiante (POST, PUT, PATCH,
-     * DELETE) sur la licence et la federation des serveurs, la gestion des ESN/tenants, le reglage de la
+     * DELETE) sur la licence et la federation des serveurs, le reglage de la
      * societe, le selecteur de societe (choix de la societe active), les ecrans de gestion de l'intranet,
      * l'espace client et le compte personnel. Chaque formulaire de ces ecrans doit etre ecrit avec {@code th:action} (Thymeleaf ajoute
      * alors le jeton) ou porter un champ {@code _csrf} ; tout appel JavaScript y enverrait le jeton en
@@ -326,7 +325,6 @@ public class SecurityConfig {
         PathPatternRequestMatcher.Builder chemins = PathPatternRequestMatcher.withDefaults();
         RequestMatcher ecransSensibles = new OrRequestMatcher(
                 chemins.matcher("/intra/licence/**"),
-                chemins.matcher("/intra/esns/**"),
                 chemins.matcher("/intra/settings/company/**"),
                 chemins.matcher("/intra/demandes-societe-connue/**"),
                 chemins.matcher("/intra/societes/reprise/**"),
@@ -365,19 +363,7 @@ public class SecurityConfig {
                 chemins.matcher("/mon-compte/**"),
                 chemins.matcher("/change-password/**"));
         RequestMatcher methodeModifiante = request -> !METHODES_SANS_EFFET.contains(request.getMethod());
-        return new AndRequestMatcher(methodeModifiante, ecransSensibles, new NegatedRequestMatcher(modulesHorsSocle(chemins)));
-    }
-
-    /**
-     * Chemins des modules appeles a quitter le socle (demandes, abonnements, NinjaOne) situes sous
-     * un prefixe de {@link #csrfCible()} : leurs ecrans gardent le comportement actuel jusqu'a leur retrait.
-     */
-    private static RequestMatcher modulesHorsSocle(PathPatternRequestMatcher.Builder chemins) {
-        return new OrRequestMatcher(
-                // « requests* » : RequestController a aussi des chemins de la forme /requests{id}/...
-                chemins.matcher("/intra/customers/*/requests*/**"),
-                chemins.matcher("/intra/customers/*/subscriptions/**"),
-                chemins.matcher("/espace/devices/**"));
+        return new AndRequestMatcher(methodeModifiante, ecransSensibles);
     }
 
     @Bean
@@ -405,7 +391,7 @@ public class SecurityConfig {
                 // Controle de sante (agent de deploiement bleu-vert) : seul /actuator/health est expose.
                 .requestMatchers("/actuator/health").permitAll()
                 .requestMatchers("/reset-password", "/reset-password/**").permitAll()
-                .requestMatchers("/boutique", "/boutique/**", "/sitemap.xml", "/robots.txt").permitAll()
+                .requestMatchers("/sitemap.xml", "/robots.txt").permitAll()
                 .requestMatchers("/blog", "/blog/**").permitAll()
                 // Intranet : droits fixes du code (plus aucune table de modules). /intra seul
                 // renvoie a l'accueil ; avant la regle /{slug} (permitAll), qui l'ouvrirait aux anonymes.
@@ -415,8 +401,6 @@ public class SecurityConfig {
                 // Boite mail personnelle (raccordement OAuth depuis « Mon compte ») : tout role ESN.
                 .requestMatchers("/intra/mail/personal/**", "/intra/mail/oauth/**").hasAnyRole("ADMIN", "USER", "COMMERCIAL", "TECHNICIEN", "MARKETING", "COMPTABLE")
                 .requestMatchers("/{slug:[a-z0-9][a-z0-9\\-]*}").permitAll()
-                .requestMatchers("/api/v1/shop/**").permitAll()
-                .requestMatchers("/api/stripe/webhook/**").permitAll()
                 .requestMatchers("/admin/**").hasRole("ADMIN")
                 // Pages et fragments des plugins (RoutagePlugins) : session authentifiee obligatoire ; les droits
                 // metier sont verifies par le plugin. Sans plateforme active, aucun gestionnaire : 404.

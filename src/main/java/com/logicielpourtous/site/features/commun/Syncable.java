@@ -47,7 +47,8 @@ public class Syncable extends AbstractAggregateRoot<Syncable> {
      *
      * <p>Les lignes existantes avant l'ajout de cette colonne (version {@code NULL} en base) cassent
      * TOUTES les ecritures (NPE au flush, ou {@code PropertyValueException} au merge) : elles sont
-     * backfillees a {@code 0} par {@code sync-id-backfill-migration.sql} (spring.sql.init).
+     * backfillees a {@code 0} par un ancien script de demarrage (spring.sql.init), retire en vague 3 avec
+     * le module des demandes.
      *
      * <p>Tout formulaire lie directement a une entite {@code Syncable} ({@code @ModelAttribute}) DOIT
      * round-tripper ce champ ({@code <input type="hidden" th:field="*{version}">}) : d'ou le setter

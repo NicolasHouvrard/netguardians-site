@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.Set;
@@ -23,6 +24,8 @@ import com.logicielpourtous.site.features.auth.CustomUserDetails;
 import com.logicielpourtous.site.features.commun.ServerRole;
 import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
+import com.logicielpourtous.site.features.customers.Customer;
+import com.logicielpourtous.site.features.customers.CustomerRepository;
 import com.logicielpourtous.site.features.licence.SecondaryServer;
 import com.logicielpourtous.site.features.licence.SecondaryServerRepository;
 import com.logicielpourtous.site.features.licence.SyncApiKeys;
@@ -40,6 +43,7 @@ class ModulesRetiresVague3Test {
     @Autowired private MockMvc mockMvc;
     @Autowired private TenantRepository tenantRepository;
     @Autowired private SecondaryServerRepository secondaryServerRepository;
+    @Autowired private CustomerRepository customerRepository;
 
     private CustomUserDetails compte(String role) {
         Tenant tenant = new Tenant();
@@ -105,5 +109,70 @@ class ModulesRetiresVague3Test {
         mockMvc.perform(get("/register"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("name=\"password\"")));
+    }
+
+    @Test
+    void ecrans_intra_du_bloc_retires() throws Exception {
+        for (String chemin : new String[] {
+                "/intra/tickets", "/intra/subscriptions", "/intra/accounting/plan", "/intra/invoices",
+                "/intra/orders", "/intra/shop/orders", "/intra/products", "/intra/suppliers",
+                "/intra/supplier-invoices", "/intra/sync", "/intra/interventions", "/intra/marketplace",
+                "/intra/appointments", "/intra/devices", "/intra/esns", "/intra/payment", "/intra/vat-rates",
+                "/admin/ninja", "/admin/subscription-plans", "/admin/subscription-categories",
+                "/admin/request-manager"}) {
+            mockMvc.perform(get(chemin).with(user(compte("ADMIN"))))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    void onglets_de_la_fiche_client_retires() throws Exception {
+        Customer fiche = new Customer();
+        fiche.setCompanyName("Fiche vague 3 " + UUID.randomUUID());
+        fiche = customerRepository.saveAndFlush(fiche);
+        // Les chemins nus n'avaient deja pas de route GET ; les sous-ecrans /requests/add et
+        // /subscriptions/list existaient (200) et prouvent le retrait.
+        for (String onglet : new String[] {"requests", "subscriptions", "requests/add", "subscriptions/list"}) {
+            mockMvc.perform(get("/intra/customers/" + fiche.getId() + "/" + onglet).with(user(compte("ADMIN"))))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    void espace_materiel_retire() throws Exception {
+        mockMvc.perform(get("/espace/devices").with(user(compte("GESTIONNAIRE"))))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void routes_publiques_du_bloc_fermees() throws Exception {
+        // /boutique tombe dans /{slug} : aucune page publique de ce slug, donc 404
+        mockMvc.perform(get("/boutique"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/boutique/panier"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string("Location", containsString("/login")));
+        mockMvc.perform(get("/api/v1/shop/products"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string("Location", containsString("/login")));
+        mockMvc.perform(post("/api/stripe/webhook/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string("Location", containsString("/login")));
+        mockMvc.perform(get("/public/demande"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void socle_intact() throws Exception {
+        for (String chemin : new String[] {"/intra/customers", "/intra/teams", "/intra/mail/templates", "/intra/users"}) {
+            mockMvc.perform(get(chemin).with(user(compte("ADMIN"))))
+                    .andExpect(status().isOk());
+        }
+        for (String chemin : new String[] {"/", "/sitemap.xml", "/register"}) {
+            mockMvc.perform(get(chemin))
+                    .andExpect(status().isOk());
+        }
     }
 }
