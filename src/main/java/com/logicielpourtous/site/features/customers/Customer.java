@@ -1,7 +1,5 @@
 package com.logicielpourtous.site.features.customers;
 
-import java.math.BigDecimal;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -53,22 +51,14 @@ public class Customer {
 
     private boolean active = true;
 
-    /** Dualité client / fournisseur — Boolean wrapper pour tolérer les NULL DB */
+    /** Fiche cliente — Boolean wrapper pour tolérer les NULL DB */
     @Column(name = "is_customer")
     @Getter(AccessLevel.NONE)
     @Setter(AccessLevel.NONE)
     private Boolean isCustomer = true;
 
-    @Column(name = "is_supplier")
-    @Getter(AccessLevel.NONE)
-    @Setter(AccessLevel.NONE)
-    private Boolean isSupplier = false;
-
     public boolean isCustomer() { return isCustomer == null || isCustomer; }
     public void setCustomer(boolean v) { this.isCustomer = v; }
-
-    public boolean isSupplier() { return Boolean.TRUE.equals(isSupplier); }
-    public void setSupplier(boolean v) { this.isSupplier = v; }
 
     // ── Informations fiscales & légales ──────────────────────────────────────
 
@@ -110,83 +100,6 @@ public class Customer {
     public FiscalZone getFiscalZone() {
         return fiscalZone != null ? fiscalZone : FiscalZone.FRANCE;
     }
-
-    /** true si la TVA est à 0% par défaut pour ce client */
-    public boolean isVatExempt() {
-        FiscalZone zone = getFiscalZone();
-        if (zone == FiscalZone.OUTSIDE_EU) return true;
-        if (zone == FiscalZone.EU && vatNumber != null && !vatNumber.isBlank()) return true;
-        return false;
-    }
-
-    /** Mention légale à imprimer sur la facture selon la zone fiscale */
-    public String getDefaultVatMention() {
-        FiscalZone zone = getFiscalZone();
-        if (zone == FiscalZone.EU && vatNumber != null && !vatNumber.isBlank()) {
-            return "Autoliquidation – TVA non applicable, art. 283-2 du CGI. N° TVA client : " + vatNumber;
-        }
-        if (zone == FiscalZone.OUTSIDE_EU) {
-            return "Exonération de TVA – Exportation, art. 262 I du CGI";
-        }
-        return null;
-    }
-
-    /** ID de l'organisation NinjaOne liée (null = non lié) */
-    @Column(name = "ninja_organization_id")
-    private Integer ninjaOrganizationId;
-
-    // ── Champs fournisseur (remplis uniquement si isSupplier = true) ──────────
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "supplier_api_type")
-    private ApiType supplierApiType = ApiType.NONE;
-
-    @Column(name = "supplier_api_key", columnDefinition = "TEXT")
-    private String supplierApiKey;
-
-    @Column(name = "supplier_api_url")
-    private String supplierApiUrl;
-
-    @Column(name = "supplier_api_client_id")
-    private String supplierApiClientId;
-
-    /** Ingram Micro : numéro de compte client (IM-CustomerNumber) */
-    @Column(name = "supplier_customer_number")
-    private String supplierCustomerNumber;
-
-    /** Ingram Micro : code pays ISO (FR, BE, CH…) */
-    @Column(name = "supplier_country_code")
-    private String supplierCountryCode = "FR";
-
-    @Column(name = "supplier_last_sync_at")
-    private LocalDateTime supplierLastSyncAt;
-
-    // ── Champs prospect (lus par le formulaire public de demande, partent avec request en vague 3) ──
-
-    @Column(name = "is_prospect")
-    @Getter(AccessLevel.NONE)
-    @Setter(AccessLevel.NONE)
-    private Boolean isProspect = false;
-
-    public boolean isProspect() { return Boolean.TRUE.equals(isProspect); }
-    public void setProspect(boolean v) { this.isProspect = v; }
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "prospect_status")
-    private ProspectStatus prospectStatus = ProspectStatus.NOUVEAU;
-
-    // ── Champs ESN partenaire (remplis si isEsn = true) ──────────────────────
-
-    @Column(name = "is_esn")
-    @Getter(AccessLevel.NONE)
-    @Setter(AccessLevel.NONE)
-    private Boolean isEsn = false;
-
-    public boolean isEsn() { return Boolean.TRUE.equals(isEsn); }
-    public void setEsn(boolean v) { this.isEsn = v; }
-
-    @Column(name = "default_hourly_rate", precision = 10, scale = 2)
-    private BigDecimal defaultHourlyRate;
 
     @OneToMany(mappedBy = "customer", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("name ASC")

@@ -42,10 +42,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
     /** Utilisateurs ESN internes (pas liés à un customer) */
     List<User> findByCustomerIdIsNull();
 
-    /** Utilisateurs ayant l'un des rôles indiqués */
-    @Query("SELECT DISTINCT u FROM User u JOIN u.roles r WHERE r.name IN :roleNames")
-    List<User> findByRoleNameIn(@Param("roleNames") java.util.List<String> roleNames);
-
     /** Utilisateurs portail (liés à un customer) */
     List<User> findByCustomerIdIsNotNull();
 

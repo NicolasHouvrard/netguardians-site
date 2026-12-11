@@ -15,23 +15,15 @@ import com.logicielpourtous.site.features.customers.Customer;
 public interface CustomerRepository extends JpaRepository<Customer, Long>, JpaSpecificationExecutor<Customer> {
     Optional<Customer> findByEmail(String email);
 
-    List<Customer> findByCompanyNameContainingIgnoreCase(String name);
-
-    List<Customer> findByNinjaOrganizationIdIsNotNull();
-
-    @Query("SELECT c FROM Customer c WHERE c.isSupplier = true ORDER BY c.companyName ASC")
-    List<Customer> findSuppliers();
-
     @Query("SELECT c FROM Customer c WHERE c.isCustomer = true ORDER BY c.companyName ASC")
     List<Customer> findCustomers();
 
-    @Query("SELECT c FROM Customer c WHERE (c.isCustomer = true OR c.isCustomer IS NULL OR c.isProspect = true OR c.isEsn = true) ORDER BY c.companyName ASC")
+    @Query("SELECT c FROM Customer c ORDER BY c.companyName ASC")
     List<Customer> findAllContacts();
 
     @Query("""
             SELECT c FROM Customer c
-            WHERE (c.isCustomer = true OR c.isCustomer IS NULL OR c.isProspect = true OR c.isEsn = true)
-            AND (LOWER(c.companyName) LIKE LOWER(CONCAT('%', :q, '%'))
+            WHERE (LOWER(c.companyName) LIKE LOWER(CONCAT('%', :q, '%'))
               OR LOWER(c.contactName) LIKE LOWER(CONCAT('%', :q, '%'))
               OR LOWER(c.email)       LIKE LOWER(CONCAT('%', :q, '%')))
             ORDER BY c.companyName ASC

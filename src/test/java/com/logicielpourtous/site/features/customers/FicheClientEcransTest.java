@@ -8,6 +8,7 @@ import com.logicielpourtous.site.features.user.User;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +41,9 @@ class FicheClientEcransTest {
 
     @Autowired
     private CustomerRepository customerRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private CustomUserDetails admin() {
         Tenant tenant = new Tenant();
@@ -103,12 +107,22 @@ class FicheClientEcransTest {
                 .findFirst().orElseThrow();
         assertThat(redirection).isEqualTo("/intra/customers/" + cree.getId());
         assertThat(cree.isCustomer()).isTrue();
-        assertThat(cree.isProspect()).isFalse();
     }
 
     @Test
     void liste_s_affiche() throws Exception {
         Customer c = fiche();
+
+        String corps = mockMvc.perform(get("/intra/customers").with(user(admin())))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(corps).contains(c.getCompanyName());
+    }
+
+    @Test
+    void liste_montre_aussi_une_fiche_non_cliente() throws Exception {
+        Customer c = fiche();
+        jdbcTemplate.update("UPDATE customers SET is_customer = false, is_supplier = true WHERE id = ?", c.getId());
 
         String corps = mockMvc.perform(get("/intra/customers").with(user(admin())))
                 .andExpect(status().isOk())

@@ -19,8 +19,7 @@ import lombok.Setter;
 /**
  * Serveur secondaire (role {@code CLIENT} ou {@code PARTNER}) enrole auprès de ce maitre.
  *
- * <p>Entite purement locale : contrairement a {@code Request}, elle n'etend PAS
- * {@code Syncable} et ne traverse jamais le reseau de synchronisation elle-meme.
+ * <p>Entite purement locale : elle ne traverse jamais le reseau de synchronisation elle-meme.
  */
 @Entity
 @Table(name = "secondary_servers")
