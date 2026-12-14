@@ -62,10 +62,9 @@ public class SecondaryServer {
      * GestionServeursController}, ou materialise par une version anterieure a ce fix) — {@code
      * LicenceDecouverteScheduler} traite ce cas comme "a re-identifier", voir sa javadoc.
      *
-     * <p><b>Jamais lu ni ecrit</b> par le protocole de synchronisation existant ({@code
-     * RequestSyncApplier}, {@code SyncOutboxScheduler}, {@code EnrollmentController}, detection de
-     * conflit...) — purement informatif pour le module {@code licence}, meme categorie que {@code
-     * SyncConflict.resolu}.
+     * <p><b>Jamais lu ni ecrit</b> par l'enrolement ({@code EnrollmentController}) ni par
+     * l'ancien moteur de synchronisation des tickets (retire en v1.37) — purement informatif pour le
+     * module {@code licence}.
      */
     private String identifiantInstallationStable;
 

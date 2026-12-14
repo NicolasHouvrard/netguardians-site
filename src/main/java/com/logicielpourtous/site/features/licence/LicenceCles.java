@@ -10,7 +10,7 @@ import java.util.HexFormat;
 /**
  * Generation et empreinte des cles API du module {@code licence}.
  *
- * <p>Duplique volontairement (et non reutilise) le mecanisme equivalent de {@code features.sync} :
+ * <p>Duplique volontairement (et non reutilise) le mecanisme equivalent de l'ancien moteur de synchronisation des tickets (retire en v1.37) :
  * une cle API de ce module ne doit structurellement JAMAIS pouvoir authentifier une requete sur
  * {@code /api/sync/**} (qui expose de vraies donnees metier), et reciproquement une cle de
  * synchronisation ne doit jamais authentifier {@code /api/licence/**}. Des classes de cles, des

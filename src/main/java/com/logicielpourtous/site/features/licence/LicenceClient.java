@@ -30,22 +30,19 @@ import com.logicielpourtous.site.features.commun.ResultatCreation;
  * generer un jeton d'installation CLIENT ({@code POST /api/licence/jetons}, Task 4), et par {@code
  * LicenceDecouverteScheduler} (Task 6) pour sonder les nouveaux clients enroles ({@code GET
  * /api/licence/nouveaux-serveurs}) et leur pousser un code local ({@code POST
- * /api/licence/code-partenaire}). DISTINCT de
- * {@code sync/RestSyncClient} : URL (propriete) et en-tete d'authentification differents,
- * usage different (generation de jeton, pas de synchronisation de donnees metier) — volontairement
- * pas fusionne ni rendu dependant l'un de l'autre.
+ * /api/licence/code-partenaire}).
  *
  * <p>Actif uniquement si {@code app.licence.master-url} est configure (meme garde que {@link
  * LicenceBootstrap}) : une instance {@code MASTER} n'a besoin d'aucune config {@code app.licence.*}
  * et ce bean n'existe alors meme pas.
  *
  * <p>Authentifie par {@link EtatLicenceLocale#getCleApiLicence()}, LU EN BASE a chaque appel plutot
- * qu'injecte au constructeur : contrairement a {@code app.sync.api-key} (propriete statique), cette
+ * qu'injecte au constructeur : contrairement a une propriete statique, cette
  * cle n'existe qu'une fois l'auto-enrolement de {@link LicenceBootstrap} termine, et n'est donc pas
  * disponible a la construction de ce bean (cree au demarrage, avant tout enrolement).
  *
  * <p>(De)serialisation JSON explicite via l'{@link ObjectMapper} de l'application (corps en {@code
- * String}), meme discipline que {@code RestSyncClient} — pas les convertisseurs implicites de
+ * String}), pas les convertisseurs implicites de
  * {@code RestClient}, dont le format exact ne doit pas dependre de la bibliotheque Jackson choisie
  * par defaut.
  */

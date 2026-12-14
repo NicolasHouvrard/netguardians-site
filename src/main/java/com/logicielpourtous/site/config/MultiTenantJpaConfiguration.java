@@ -56,8 +56,9 @@ public class MultiTenantJpaConfiguration {
         // Note: Dans certaines versions de Hibernate 6, le réglage se fait via MultiTenancyStrategy
         properties.put("hibernate.multiTenancy", "SCHEMA");
 
-        // Désactiver ddl-auto est CRUCIAL en multi-tenant pour éviter que Hibernate 
-        // n'essaie de valider le schéma "public" par rapport à toutes les entités
+        // `update` ajoute les tables et colonnes manquantes d'une entité dans `public`, sans
+        // rien supprimer ni modifier. Le schéma vient de Flyway ; le passage à `validate`
+        // est un chantier distinct (mesure de la vague 4).
         properties.put("hibernate.hbm2ddl.auto", "update");
 
         em.setJpaPropertyMap(properties);

@@ -19,7 +19,7 @@ import com.logicielpourtous.site.features.commun.ServerRoleProperties;
 
 /**
  * Cote SECONDAIRE uniquement (bean cree seulement si {@code app.licence.master-url} est
- * configure — meme patron que {@code sync/RestSyncClient}/{@code SyncOutboxScheduler} :
+ * configure :
  * absent de config = rien ne se passe, cohérent avec "un {@code MASTER} n'a besoin d'aucune
  * config {@code app.licence.*}").
  *
@@ -34,8 +34,7 @@ import com.logicielpourtous.site.features.commun.ServerRoleProperties;
  * <p><b>Pas de redemarrage programmatique</b> (contrainte globale du plan) : une fois la cle
  * obtenue, elle n'est appliquee qu'au PROCHAIN demarrage du processus (log {@code INFO} explicite).
  *
- * <p><b>Robustesse</b> : aucune exception ne sort de {@link #lancer()} (meme patron que
- * {@code SyncOutboxScheduler#synchroniser()}) — un maitre inaccessible, un code expire ou une
+ * <p><b>Robustesse</b> : aucune exception ne sort de {@link #lancer()} — un maitre inaccessible, un code expire ou une
  * configuration invalide sont loggues en {@code ERROR} mais ne font jamais planter le demarrage de
  * ce serveur ; l'enrolement est simplement retente au prochain demarrage (ou apres correction de la
  * configuration).
@@ -44,7 +43,7 @@ import com.logicielpourtous.site.features.commun.ServerRoleProperties;
  * role), l'enrolement est termine dès que {@code /enregistrer}+{@code /cle} ont reussi UNE fois —
  * {@code enregistrementTermine=true}, comme avant cette tache. Pour un {@code CLIENT}, ce n'est PAS
  * suffisant : il lui faut EN PLUS l'adresse du {@code PARTNER} de son compte et un code local
- * d'enrolement {@code features.sync}, poussees par ce {@code PARTNER} (via {@code
+ * d'enrolement aupres du partenaire, poussees par ce {@code PARTNER} (via {@code
  * LicenceDecouverteScheduler}, potentiellement bien plus tard que l'installation du CLIENT) — tant
  * qu'elles manquent, {@link #lancer()} (desormais aussi {@code @Scheduled}, pas seulement au
  * demarrage) retente le MEME appel {@code /enregistrer} (idempotent, voir {@link LicenceServeur})
@@ -64,11 +63,9 @@ import com.logicielpourtous.site.features.commun.ServerRoleProperties;
  * de {@link #restClient} (qui pointe sur {@code app.licence.master-url}, pas sur l'adresse du
  * partenaire, connue seulement a l'execution) est construit via {@link RestClient.Builder#clone()} du
  * builder injecte — jamais en mutant {@code restClient}/le builder partage, pour rester sans risque
- * en cas d'appels concurrents. Ce module n'ecrit JAMAIS {@code app.sync.*} ni ne touche {@code
- * RestSyncClient}/{@code SyncOutboxScheduler} : la cle obtenue est seulement STOCKEE, a copier
- * manuellement dans la configuration avant de redemarrer (meme restriction "pas de redemarrage
- * programmatique" que pour la cle licence elle-meme) — log {@code INFO} explicite donnant l'adresse et
- * rappelant les 2 proprietes a renseigner.
+ * en cas d'appels concurrents. La cle obtenue est seulement STOCKEE (l'ancien moteur de synchronisation
+ * des tickets, retire en v1.37, est le seul composant qui la lisait) — log {@code INFO} explicite
+ * donnant l'adresse du partenaire.
  */
 @Component
 @ConditionalOnProperty(name = "app.licence.master-url")
@@ -206,9 +203,7 @@ public class LicenceBootstrap {
         etat.setEnregistrementTermine(true);
         etatRepository.save(etat);
         if (estClient) {
-            log.info("Licence obtenue (+ inscription sync), redemarrez ce serveur pour l'appliquer : "
-                    + "configurez app.sync.master-url={} et app.sync.api-key=<cle sync obtenue>.",
-                    etat.getAdressePartenaireResolue());
+            log.info("Licence obtenue (et inscription auprès du partenaire), redemarrez ce serveur pour l'appliquer.");
         } else {
             log.info("Licence obtenue, redemarrez ce serveur pour l'appliquer.");
         }
@@ -243,7 +238,7 @@ public class LicenceBootstrap {
     }
 
     /** Task 6 : un CLIENT n'est "pret" que lorsque le PARTENAIRE de son compte a ete decouvert
-     * (adresse connue) ET a pousse un code local d'enrolement {@code features.sync}. */
+     * (adresse connue) ET a pousse un code local d'enrolement aupres du partenaire. */
     private static boolean estPretPourUnClient(EnregistrerResponse enregistrement) {
         return !isBlank(enregistrement.adressePartenaireResolue()) && !isBlank(enregistrement.codeLocal());
     }

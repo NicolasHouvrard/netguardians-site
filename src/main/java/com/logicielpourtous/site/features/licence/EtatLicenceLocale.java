@@ -14,11 +14,10 @@ import lombok.Setter;
 /**
  * Etat de licence de CETTE installation (serveur {@code PARTNER} ou {@code CLIENT}), cote
  * secondaire — singleton logique (une seule ligne en pratique, creee au premier demarrage par
- * {@link LicenceBootstrap}), comme {@code app.sync.api-key} l'est pour le moteur de synchronisation
- * deja livre, mais persiste en base plutot qu'en proprietes (pas de copie manuelle a faire).
+ * {@link LicenceBootstrap}), persiste en base plutot qu'en proprietes (pas de copie manuelle a
+ * faire).
  *
- * <p>{@code cleApiLicence} est stockee EN CLAIR (lue ensuite par d'autres composants, comme
- * {@code RestSyncClient} lit {@code app.sync.api-key} en clair) — contrairement a
+ * <p>{@code cleApiLicence} est stockee EN CLAIR (lue ensuite par d'autres composants) — contrairement a
  * {@link LicenceServeur#getCleApiHash()} cote MAITRE, qui ne conserve qu'une empreinte : ici c'est
  * la cle elle-meme qui doit etre reutilisee par CE serveur pour s'authentifier auprès du maitre.
  */
@@ -52,12 +51,11 @@ public class EtatLicenceLocale {
      * partenaire n'a pas encore pousse de code. */
     private String codeLocalPartenaire;
 
-    /** Cle API du moteur de synchronisation {@code features.sync} EN CLAIR, obtenue automatiquement
-     * par {@link LicenceBootstrap} (Task 6, fix round 1) via {@code POST /api/sync/enroll} une fois
-     * {@code codeLocalPartenaire} disponible. Jamais ecrite dans {@code app.sync.api-key} ni lue par
-     * {@code RestSyncClient} : seulement STOCKEE ici, a copier manuellement dans la configuration
-     * avant de redemarrer (meme restriction "pas de redemarrage programmatique" que {@code
-     * cleApiLicence}). {@code null} pour un {@code PARTNER}, ou avant cette inscription. */
+    /** Cle API d'enrolement aupres du partenaire, EN CLAIR, obtenue automatiquement par {@link
+     * LicenceBootstrap} via {@code POST /api/sync/enroll} une fois {@code codeLocalPartenaire}
+     * disponible. Seulement STOCKEE ici : l'ancien moteur de synchronisation des tickets (retire en
+     * v1.37) est le seul composant qui la lisait. {@code null} pour un {@code PARTNER}, ou avant
+     * cette inscription. */
     private String cleApiSync;
 
     private boolean enregistrementTermine;
