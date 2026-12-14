@@ -61,17 +61,6 @@ app.version=${APP_VERSION:}
 # Prod : /app/login                  (JAR embarqué, même domaine)
 app.angular.login-redirect=${ANGULAR_LOGIN_REDIRECT:/app/login}
 
-# Mindee OCR — https://platform.mindee.com/
-mindee.api-key=${MINDEE_API_KEY:CHANGEME}
-
-# Google Document AI — https://cloud.google.com/document-ai
-# Créer un processeur "Invoice Parser" dans la console GCP
-google.document-ai.project-id=${GOOGLE_DOCAI_PROJECT_ID:}
-google.document-ai.location=${GOOGLE_DOCAI_LOCATION:eu}
-google.document-ai.processor-id=${GOOGLE_DOCAI_PROCESSOR_ID:}
-# Chemin vers le fichier JSON du compte de service (ou vide pour Application Default Credentials)
-google.document-ai.credentials-path=${GOOGLE_DOCAI_CREDENTIALS_PATH:}
-
 # URL simplifiée (on enlève les plugins compliqués car l'utilisateur est standard)
 
 hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect
@@ -117,14 +106,8 @@ app.oauth.redirect-base=${APP_OAUTH_REDIRECT_BASE:http://localhost:8080}
 # Indispensable pour que les redirects OAuth2 génèrent https:// en prod
 server.forward-headers-strategy=native
 
-# Boutique — valeurs par défaut (surchargées en base via /intra/shop/settings et /intra/payment/*)
-shop.name=${SHOP_NAME:Notre Boutique}
+# URL publique du site, utilisée par le plan du site
 shop.base-url=${SHOP_BASE_URL:http://localhost:8080}
-
-# Ingram Micro — URL de base (sandbox = même URL, credentials sandbox différents)
-# Production  : https://api.ingrammicro.com:443
-# Test        : utiliser des credentials sandbox fournis par le portail Ingram
-ingram.base-url=${INGRAM_BASE_URL:https://api.ingrammicro.com:443}
 
 # Désactive le cache Thymeleaf en mode dev
 spring.thymeleaf.cache=false
