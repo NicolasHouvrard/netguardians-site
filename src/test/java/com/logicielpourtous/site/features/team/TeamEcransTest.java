@@ -7,7 +7,6 @@ import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.user.User;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -44,9 +43,6 @@ class TeamEcransTest {
     private TeamRepository teamRepository;
 
     @Autowired
-    private JdbcTemplate jdbcTemplate;
-
-    @Autowired
     private EntityManager entityManager;
 
     private CustomUserDetails admin() {
@@ -78,12 +74,11 @@ class TeamEcransTest {
     }
 
     @Test
-    void suppression_d_une_equipe_ayant_encore_des_lignes_team_request_types() throws Exception {
+    void suppression_d_une_equipe() throws Exception {
         Team t = new Team();
         t.setName("Equipe a supprimer " + UUID.randomUUID());
         t = teamRepository.saveAndFlush(t);
         Long id = t.getId();
-        jdbcTemplate.update("INSERT INTO team_request_types (team_id, request_type) VALUES (?, 'SUPPORT')", id);
 
         mockMvc.perform(post("/intra/teams/" + id + "/delete").with(user(admin())).with(csrf()))
                 .andExpect(status().is3xxRedirection());

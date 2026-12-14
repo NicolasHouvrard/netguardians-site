@@ -9,7 +9,6 @@ import com.logicielpourtous.site.features.user.UserRepository;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -22,17 +21,10 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.util.Arrays;
 import java.util.List;
 
 @Component
 public class CustomTenantSuccessHandler implements AuthenticationSuccessHandler {
-
-    /**
-     * Attribut de session : la connexion d'une personne en attente de choix de societe venait d'Angular
-     * (cookie {@code oauth_origin}) ; le selecteur la renvoie a Angular une fois la societe choisie.
-     */
-    public static final String ORIGINE_ANGULAR_EN_ATTENTE = "ORIGINE_ANGULAR_EN_ATTENTE";
 
     private final UserRepository          userRepository;
     private final CustomUserDetailsService userDetailsService;
@@ -40,14 +32,6 @@ public class CustomTenantSuccessHandler implements AuthenticationSuccessHandler 
     private final AuditLogService         auditLogService;
     private final SecurityContextRepository securityContextRepository = new HttpSessionSecurityContextRepository();
     private final SecurityContextHolderStrategy holderStrategy = SecurityContextHolder.getContextHolderStrategy();
-
-    /**
-     * URL complète vers la page de login Angular.
-     * Dev  : http://localhost:4200/login  (proxy dev server)
-     * Prod : /app/login                  (même domaine, JAR embarqué)
-     */
-    @Value("${app.angular.login-redirect:http://localhost:4200/login}")
-    private String angularLoginRedirect;
 
     public CustomTenantSuccessHandler(UserRepository userRepository,
                                       CustomUserDetailsService userDetailsService,
@@ -93,10 +77,6 @@ public class CustomTenantSuccessHandler implements AuthenticationSuccessHandler 
         auditLogService.logLogin(user.getId(), user.getEmail(), ip,
                 request.getHeader("User-Agent"), true);
 
-        boolean fromAngular = hasCookie(request, "oauth_origin", "angular");
-        // Indicateur d'une connexion precedente de la meme session : ne vaut que pour celle-ci.
-        request.getSession().removeAttribute(ORIGINE_ANGULAR_EN_ATTENTE);
-
         // Compte rechargé (rôles complets, appartenances). Le principal de la session fait foi s'il connaît
         // les appartenances (connexion par formulaire) ; un principal historique qui les ignore (OAuth2/OIDC)
         // cède la place au compte rechargé dès que celui-ci est en attente de choix de société.
@@ -115,11 +95,6 @@ public class CustomTenantSuccessHandler implements AuthenticationSuccessHandler 
             }
             request.getSession().removeAttribute("CURRENT_TENANT_ID");
             TenantContext.clear();
-            if (fromAngular) {
-                clearCookie(response, "oauth_origin");
-                // Retenu pour apres le choix : le selecteur renverra alors a Angular avec un jeton de la societe.
-                request.getSession().setAttribute(ORIGINE_ANGULAR_EN_ATTENTE, Boolean.TRUE);
-            }
             if (user.isMustChangePassword()) {
                 // L'obligation demeure : elle s'appliquera une fois la société choisie.
                 request.getSession().setAttribute("MUST_CHANGE_PASSWORD", Boolean.TRUE);
@@ -133,41 +108,33 @@ public class CustomTenantSuccessHandler implements AuthenticationSuccessHandler 
         TenantContext.setCurrentTenant(schemaToSwitch);
         request.getSession().setAttribute("CURRENT_TENANT_ID", schemaToSwitch);
 
-        if (fromAngular) {
-            clearCookie(response, "oauth_origin");
-        } else if (user.isMustChangePassword()) {
+        if (user.isMustChangePassword()) {
             request.getSession().setAttribute("MUST_CHANGE_PASSWORD", Boolean.TRUE);
         }
         boolean compteUnique = Boolean.TRUE.equals(
                 request.getSession().getAttribute(CompteUniqueLogoutHandler.COMPTE_UNIQUE));
-        response.sendRedirect(destinationApresConnexion(response, userDetails, user.isMustChangePassword(), fromAngular,
+        response.sendRedirect(destinationApresConnexion(response, userDetails, user.isMustChangePassword(),
                 compteUnique));
     }
 
-    /** Comme la variante a cinq arguments, pour une session qui n'a pas ete ouverte par Authelia. */
+    /** Comme la variante a quatre arguments, pour une session qui n'a pas ete ouverte par Authelia. */
     public String destinationApresConnexion(HttpServletResponse response, CustomUserDetails userDetails,
-                                            boolean doitChangerMotDePasse, boolean depuisAngular) {
-        return destinationApresConnexion(response, userDetails, doitChangerMotDePasse, depuisAngular, false);
+                                            boolean doitChangerMotDePasse) {
+        return destinationApresConnexion(response, userDetails, doitChangerMotDePasse, false);
     }
 
     /**
-     * Destination d'un compte qui a une societe (connexion, ou choix de societe par le selecteur) : retour a
-     * Angular avec un jeton si la connexion venait d'Angular, sinon changement de mot de passe obligatoire,
-     * sinon la page d'accueil commune ; pose le cookie {@code _intra_jwt} pour un admin ou un ESN.
+     * Destination d'un compte qui a une societe (connexion, ou choix de societe par le selecteur) : la page de
+     * changement de mot de passe si elle est obligatoire, sinon la page d'accueil commune ; pose le cookie
+     * {@code _intra_jwt} pour un admin ou un ESN.
      * Les jetons portent la societe active d'une personne de plusieurs societes, et la revendication de connexion
      * unique si la session a ete ouverte par Authelia ({@code compteUnique}).
      *
      * @return l'URL vers laquelle rediriger
      */
     public String destinationApresConnexion(HttpServletResponse response, CustomUserDetails userDetails,
-                                            boolean doitChangerMotDePasse, boolean depuisAngular,
+                                            boolean doitChangerMotDePasse,
                                             boolean compteUnique) {
-        // ── Détection origine Angular ──────────────────────────────────────────
-        if (depuisAngular) {
-            return angularLoginRedirect + "?token=" + jwtTokenProvider.jetonDuCompte(userDetails, compteUnique);
-        }
-
-        // ── Redirection Thymeleaf classique ───────────────────────────────────
         if (doitChangerMotDePasse) {
             return "/change-password";
         }
@@ -178,7 +145,7 @@ public class CustomTenantSuccessHandler implements AuthenticationSuccessHandler 
                 .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
         boolean isEsnUser = !isAdmin && userDetails.hasEsnRole();
 
-        // Pose un cookie JWT court (5 min) lisible par Angular pour le SSO auto-login
+        // Pose un cookie JWT court (5 min) lisible par le navigateur (connexion unique)
         if (isAdmin || isEsnUser) {
             String token = jwtTokenProvider.jetonDuCompte(userDetails, compteUnique);
             Cookie jwtCookie = new Cookie("_intra_jwt", token);
@@ -198,19 +165,5 @@ public class CustomTenantSuccessHandler implements AuthenticationSuccessHandler 
         contexte.setAuthentication(nouvelle);
         holderStrategy.setContext(contexte);
         securityContextRepository.saveContext(contexte, request, response);
-    }
-
-    private boolean hasCookie(HttpServletRequest request, String name, String value) {
-        Cookie[] cookies = request.getCookies();
-        if (cookies == null) return false;
-        return Arrays.stream(cookies)
-                .anyMatch(c -> name.equals(c.getName()) && value.equals(c.getValue()));
-    }
-
-    private void clearCookie(HttpServletResponse response, String name) {
-        Cookie c = new Cookie(name, "");
-        c.setMaxAge(0);
-        c.setPath("/");
-        response.addCookie(c);
     }
 }

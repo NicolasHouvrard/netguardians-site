@@ -88,15 +88,6 @@
                             <i class="fas fa-exclamation-triangle me-1"></i>Non connecté — cliquez sur Connecter
                         </span>
                     </div>
-                    <div class="d-flex gap-2 mb-2 small text-muted">
-                        <span th:if="${a.lastChecked != null}">
-                            <i class="fas fa-clock me-1"></i>Dernière vérif.
-                            <span th:text="${#temporals.format(a.lastChecked,'dd/MM HH:mm')}"></span>
-                        </span>
-                        <span th:if="${a.lastChecked == null}" class="text-warning">
-                            <i class="fas fa-exclamation-triangle me-1"></i>Jamais vérifié
-                        </span>
-                    </div>
                 </div>
                 <div class="card-footer bg-white border-0 d-flex flex-wrap gap-2 justify-content-end">
                     <a th:if="${a.authType.name() == 'GOOGLE_OAUTH2'}"

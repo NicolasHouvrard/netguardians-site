@@ -122,7 +122,7 @@ class FicheClientEcransTest {
     @Test
     void liste_montre_aussi_une_fiche_non_cliente() throws Exception {
         Customer c = fiche();
-        jdbcTemplate.update("UPDATE customers SET is_customer = false, is_supplier = true WHERE id = ?", c.getId());
+        jdbcTemplate.update("UPDATE customers SET is_customer = false WHERE id = ?", c.getId());
 
         String corps = mockMvc.perform(get("/intra/customers").with(user(admin())))
                 .andExpect(status().isOk())

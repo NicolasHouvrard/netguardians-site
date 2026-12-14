@@ -91,7 +91,7 @@ public class LicenceServeur {
      * {@code PARTNER}, sans consequence (jamais lu pour ce role). */
     private boolean notifiePartenaire;
 
-    /** Code d'enrolement LOCAL (cote {@code features.sync}, PAS {@code codeEnrolement} ci-dessus qui
+    /** Code d'enrolement LOCAL (cote enrolement aupres du partenaire, PAS {@code codeEnrolement} ci-dessus qui
      * est propre au module {@code licence}) genere par le {@code PARTNER} pour le {@code
      * SecondaryServer} qu'il a materialise pour ce client, et pousse via {@code POST
      * /api/licence/code-partenaire} (Task 6) : c'est ce code que le {@code CLIENT} utilisera pour

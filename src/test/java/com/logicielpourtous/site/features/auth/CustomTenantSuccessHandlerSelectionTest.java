@@ -64,7 +64,6 @@ class CustomTenantSuccessHandlerSelectionTest {
         when(jwtTokenProvider.jetonDuCompte(any(), org.mockito.ArgumentMatchers.eq(false))).thenCallRealMethod();
         handler = new CustomTenantSuccessHandler(userRepository, userDetailsService, jwtTokenProvider,
                 mock(AuditLogService.class));
-        ReflectionTestUtils.setField(handler, "angularLoginRedirect", "http://angular/login");
 
         fiche = tenant(1, "schema_fiche");
         alpha = tenant(2, "schema_alpha");
@@ -100,25 +99,6 @@ class CustomTenantSuccessHandlerSelectionTest {
         assertThat(resp.getCookie("_intra_jwt")).isNull();
         verify(jwtTokenProvider, never()).generate(any());
         verify(jwtTokenProvider, never()).generate(any(), any());
-        assertThat(req.getSession().getAttribute(CustomTenantSuccessHandler.ORIGINE_ANGULAR_EN_ATTENTE)).isNull();
-    }
-
-    @Test
-    void enAttente_depuisAngular_aucunJetonNiRedirectionAngular() throws Exception {
-        CustomUserDetails enAttente = multi(null);
-        when(userDetailsService.loadUserByUsername("p@exemple.fr")).thenReturn(enAttente);
-        MockHttpServletRequest req = new MockHttpServletRequest();
-        req.setCookies(new Cookie("oauth_origin", "angular"));
-        MockHttpServletResponse resp = new MockHttpServletResponse();
-
-        handler.onAuthenticationSuccess(req, resp, auth(enAttente));
-
-        assertThat(resp.getRedirectedUrl()).isEqualTo("/choisir-societe");
-        verify(jwtTokenProvider, never()).generate(any());
-        verify(jwtTokenProvider, never()).generate(any(), any());
-        // Task 4 : l'origine Angular est retenue pour apres le choix (jeton emis par le selecteur).
-        assertThat(req.getSession().getAttribute(CustomTenantSuccessHandler.ORIGINE_ANGULAR_EN_ATTENTE))
-                .isEqualTo(Boolean.TRUE);
     }
 
     @Test
@@ -169,6 +149,20 @@ class CustomTenantSuccessHandlerSelectionTest {
         assertThat(resp.getCookie("_intra_jwt")).isNotNull();
         // Task 4 : une seule societe, jeton d'avant (sans revendication de societe).
         assertThat(resp.getCookie("_intra_jwt").getValue()).isEqualTo("jeton");
+    }
+
+    @Test
+    void uneConnexionMarqueeAngular_arriveSurAccueil() throws Exception {
+        CustomUserDetails seul = new CustomUserDetails(user);
+        when(userDetailsService.loadUserByUsername("p@exemple.fr")).thenReturn(seul);
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.setCookies(new Cookie("oauth_origin", "angular"));
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+
+        handler.onAuthenticationSuccess(req, resp, auth(seul));
+
+        // L'ancien cookie d'origine n'a plus aucun effet : destination commune.
+        assertThat(resp.getRedirectedUrl()).isEqualTo("/accueil");
     }
 
     @Test
@@ -235,7 +229,7 @@ class CustomTenantSuccessHandlerSelectionTest {
     void utilisateurEsn_arriveSurAccueil() {
         MockHttpServletResponse resp = new MockHttpServletResponse();
         String url = handler.destinationApresConnexion(resp, detailsAvecRole(new Role("TECH", "Tech", "ESN")),
-                false, false);
+                false);
         assertThat(url).isEqualTo("/accueil");
     }
 
@@ -243,7 +237,7 @@ class CustomTenantSuccessHandlerSelectionTest {
     void utilisateurNiAdminNiEsn_arriveSurAccueil() {
         MockHttpServletResponse resp = new MockHttpServletResponse();
         String url = handler.destinationApresConnexion(resp, detailsAvecRole(new Role("CLIENT", "Client", "CLIENT")),
-                false, false);
+                false);
         assertThat(url).isEqualTo("/accueil");
     }
 
@@ -251,26 +245,18 @@ class CustomTenantSuccessHandlerSelectionTest {
     void motDePasseAChanger_versChangePassword_memePourUnAdmin() {
         MockHttpServletResponse resp = new MockHttpServletResponse();
         String url = handler.destinationApresConnexion(resp, detailsAvecRole(new Role("ADMIN", "Admin", "ESN")),
-                true, false);
+                true);
         assertThat(url).isEqualTo("/change-password");
-    }
-
-    @Test
-    void depuisAngular_urlAngularAvecJeton() {
-        MockHttpServletResponse resp = new MockHttpServletResponse();
-        String url = handler.destinationApresConnexion(resp, detailsAvecRole(new Role("CLIENT", "Client", "CLIENT")),
-                false, true);
-        assertThat(url).startsWith("http://angular/login").contains("?token=");
     }
 
     @Test
     void admin_et_esn_recoivent_toujours_le_cookie_jwt_court() {
         MockHttpServletResponse admin = new MockHttpServletResponse();
-        handler.destinationApresConnexion(admin, detailsAvecRole(new Role("ADMIN", "Admin", "ESN")), false, false);
+        handler.destinationApresConnexion(admin, detailsAvecRole(new Role("ADMIN", "Admin", "ESN")), false);
         MockHttpServletResponse esn = new MockHttpServletResponse();
-        handler.destinationApresConnexion(esn, detailsAvecRole(new Role("TECH", "Tech", "ESN")), false, false);
+        handler.destinationApresConnexion(esn, detailsAvecRole(new Role("TECH", "Tech", "ESN")), false);
         MockHttpServletResponse autre = new MockHttpServletResponse();
-        handler.destinationApresConnexion(autre, detailsAvecRole(new Role("CLIENT", "Client", "CLIENT")), false, false);
+        handler.destinationApresConnexion(autre, detailsAvecRole(new Role("CLIENT", "Client", "CLIENT")), false);
 
         assertThat(admin.getCookie("_intra_jwt")).isNotNull();
         assertThat(admin.getCookie("_intra_jwt").getMaxAge()).isEqualTo(300);

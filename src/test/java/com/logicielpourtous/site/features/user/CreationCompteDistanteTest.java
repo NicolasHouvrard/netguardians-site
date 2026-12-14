@@ -179,9 +179,8 @@ class CreationCompteDistanteTest {
     void une_ligne_heritee_partner_esns_prend_le_nom_du_tenant_proprietaire() {
         Tenant proprietaire = autreTenant();
         long societeHeritee = societe(proprietaire.getId());
-        Long fiche = jdbc.queryForObject("INSERT INTO partner_esns (active, company_name) "
-                + "VALUES (true, 'Ancienne fiche') RETURNING id", Long.class);
-        jdbc.update("UPDATE societes_identites SET fiche_type = 'partner_esns', fiche_id = ? WHERE id = ?", fiche,
+        // La table partner_esns n'existe plus : la ligne heritee pointe vers une fiche sans ligne (etat apres la V24)
+        jdbc.update("UPDATE societes_identites SET fiche_type = 'partner_esns', fiche_id = 987654321 WHERE id = ?",
                 societeHeritee);
         maitre.reponse = Optional.of(new ResultatCreation(Statut.ACCEPTATION_DEMANDEE, rattachementId()));
 

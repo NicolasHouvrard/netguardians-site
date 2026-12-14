@@ -75,7 +75,23 @@ class InscriptionNonVerifieeTest {
     private final List<String> emails = new ArrayList<>();
     private final List<String> sirens = new ArrayList<>();
     private final List<String> tvas = new ArrayList<>();
-    private final List<Long> requetes = new ArrayList<>();
+    private final List<Long> references = new ArrayList<>();
+
+    /**
+     * Table d'essai propre au test, qui joue le role d'une table de module referencant un client ou un compte :
+     * {@code customer_id} et {@code created_by_user_id} ont une cle etrangere declaree, {@code customerid} et
+     * {@code assigned_commercial_id} sont des colonnes d'identifiant usuelles SANS contrainte. Creee avant chaque
+     * test, supprimee apres le nettoyage des lignes.
+     */
+    @BeforeEach
+    void tableDEssai() {
+        jdbc.execute("CREATE TABLE IF NOT EXISTS public.essai_references_liberation ("
+                + "id BIGSERIAL PRIMARY KEY, "
+                + "customer_id BIGINT REFERENCES public.customers (id), "
+                + "created_by_user_id BIGINT REFERENCES public.users (id), "
+                + "customerid BIGINT, "
+                + "assigned_commercial_id BIGINT)");
+    }
 
     @BeforeEach
     void tenantDisponible() {
@@ -160,10 +176,11 @@ class InscriptionNonVerifieeTest {
         return jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
     }
 
-    private Long requete(Long customerId, Long createurId) {
-        Long id = jdbc.queryForObject("INSERT INTO requests (title, status, customer_id, created_by_user_id) "
-                + "VALUES ('Demande test liberation', 'NEW', ?, ?) RETURNING id", Long.class, customerId, createurId);
-        requetes.add(id);
+    /** Ligne de la table d'essai referencant un client et/ou un compte par cle etrangere declaree. */
+    private Long reference(Long customerId, Long createurId) {
+        Long id = jdbc.queryForObject("INSERT INTO essai_references_liberation (customer_id, created_by_user_id) "
+                + "VALUES (?, ?) RETURNING id", Long.class, customerId, createurId);
+        references.add(id);
         return id;
     }
 
@@ -290,7 +307,7 @@ class InscriptionNonVerifieeTest {
         String email = nouvelEmail();
         SocieteIdentite s = inscrire(email, nouveauSiren());
         vieillir(s, 200);
-        requete(s.getFicheId(), null);
+        reference(s.getFicheId(), null);
 
         assertThat(service.liberer(s)).isFalse();
         assertThat(empreinte(s.getId(), s.getFicheId(), email).customers()).isEqualTo(1);
@@ -302,7 +319,7 @@ class InscriptionNonVerifieeTest {
         String email = nouvelEmail();
         SocieteIdentite s = inscrire(email, nouveauSiren());
         vieillir(s, 200);
-        requete(null, userIdDe(email));
+        reference(null, userIdDe(email));
 
         assertThat(service.liberer(s)).isFalse();
         assertThat(compter("SELECT COUNT(*) FROM users WHERE email = ?", email)).isEqualTo(1);
@@ -511,14 +528,13 @@ class InscriptionNonVerifieeTest {
         String email = nouvelEmail();
         SocieteIdentite s = inscrire(email, nouveauSiren());
         vieillir(s, 200);
-        Long id = jdbc.queryForObject("INSERT INTO client_integrations (customerid, enabled, servicetype) "
-                + "VALUES (?, FALSE, 'CUSTOM') RETURNING id", Long.class, s.getFicheId());
-        try {
-            assertThat(service.liberer(s)).isFalse();
-            assertThat(empreinte(s.getId(), s.getFicheId(), email).customers()).isEqualTo(1);
-        } finally {
-            jdbc.update("DELETE FROM client_integrations WHERE id = ?", id);
-        }
+        // Colonne sans contrainte, comme l'ancienne client_integrations.customerid
+        Long id = jdbc.queryForObject("INSERT INTO essai_references_liberation (customerid) "
+                + "VALUES (?) RETURNING id", Long.class, s.getFicheId());
+        references.add(id);
+
+        assertThat(service.liberer(s)).isFalse();
+        assertThat(empreinte(s.getId(), s.getFicheId(), email).customers()).isEqualTo(1);
     }
 
     @Test
@@ -526,14 +542,13 @@ class InscriptionNonVerifieeTest {
         String email = nouvelEmail();
         SocieteIdentite s = inscrire(email, nouveauSiren());
         vieillir(s, 200);
-        Long id = jdbc.queryForObject("INSERT INTO crm_opportunities (name, assigned_commercial_id) "
-                + "VALUES ('Opportunite test liberation', ?) RETURNING id", Long.class, userIdDe(email));
-        try {
-            assertThat(service.liberer(s)).isFalse();
-            assertThat(compter("SELECT COUNT(*) FROM users WHERE email = ?", email)).isEqualTo(1);
-        } finally {
-            jdbc.update("DELETE FROM crm_opportunities WHERE id = ?", id);
-        }
+        // Colonne sans contrainte vers users, comme l'ancienne crm_opportunities.assigned_commercial_id
+        Long id = jdbc.queryForObject("INSERT INTO essai_references_liberation (assigned_commercial_id) "
+                + "VALUES (?) RETURNING id", Long.class, userIdDe(email));
+        references.add(id);
+
+        assertThat(service.liberer(s)).isFalse();
+        assertThat(compter("SELECT COUNT(*) FROM users WHERE email = ?", email)).isEqualTo(1);
     }
 
     // ── Revue 1 : liberation concurrente pendant une inscription (M2) ────
@@ -574,8 +589,8 @@ class InscriptionNonVerifieeTest {
 
     @AfterEach
     void nettoyer() {
-        for (Long id : requetes) {
-            jdbc.update("DELETE FROM requests WHERE id = ?", id);
+        for (Long id : references) {
+            jdbc.update("DELETE FROM essai_references_liberation WHERE id = ?", id);
         }
         for (String email : emails) {
             List<Long> userIds = jdbc.queryForList("SELECT id FROM users WHERE email = ?", Long.class, email);
@@ -604,5 +619,6 @@ class InscriptionNonVerifieeTest {
         if (tenantDuTest != null) {
             jdbc.update("DELETE FROM tenants WHERE id = ?", tenantDuTest);
         }
+        jdbc.execute("DROP TABLE IF EXISTS public.essai_references_liberation");
     }
 }

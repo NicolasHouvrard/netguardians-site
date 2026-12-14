@@ -42,8 +42,8 @@ public class DataInitializer {
                         + "AND NOT COALESCE(invitation_en_attente, false)");
             }
 
-            // Supprime les contraintes CHECK sur les enums étendus (ddl-auto=update ne les met pas à jour)
-            // Les tables des modules metier peuvent etre absentes : ALTER TABLE IF EXISTS.
+            // Retire la contrainte CHECK des types de blocs de page (`ddl-auto=update` ne la met pas à jour
+            // quand l'énumération s'étend). Les tables des modules metier peuvent etre absentes : ALTER TABLE IF EXISTS.
             jdbc.execute("ALTER TABLE IF EXISTS page_blocks DROP CONSTRAINT IF EXISTS page_blocks_block_type_check");
             // ── Rôles ────────────────────────────────────────────────────────
             seedRole(roleRepository, "ROLE_ADMIN",        "Administrateur",  "ESN");

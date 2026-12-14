@@ -17,17 +17,16 @@ import com.logicielpourtous.site.features.commun.ServerRoleProperties;
  * Cote PARTNER uniquement (Task 6) : sonde periodiquement le MAITRE ({@link
  * LicenceClient#listerNouveauxServeurs}) pour decouvrir ses {@link LicenceServeur} {@code CLIENT}
  * pas encore notifies, materialise localement le {@code SecondaryServer} correspondant
- * (toujours initie par le secondaire — meme principe que {@code
- * sync/SyncOutboxScheduler}, deja livre, pour la synchronisation de donnees), et pousse
- * en retour un {@code enrollmentCode} LOCAL (module {@code features.sync}, EXISTANT, {@code
+ * (toujours initie par le secondaire), et pousse
+ * en retour un {@code enrollmentCode} LOCAL (pour {@code
  * POST /api/sync/enroll}) pour que le client concerne puisse terminer SA PROPRE inscription
  * auprès de ce {@code PARTNER}. La revocation d'un {@link LicenceServeur} cote maitre est
  * propagee de la meme facon : le {@code SecondaryServer} local correspondant passe {@code
  * REVOQUE} au cycle suivant.
  *
  * <p>Bean cree seulement si {@code app.licence.master-url} est configure (meme condition que
- * {@link LicenceClient}/{@link LicenceBootstrap}) ET garde explicite {@code app.role=PARTNER} —
- * contrairement a {@code SyncOutboxScheduler} (generique CLIENT/PARTNER), cette decouverte n'a de
+ * {@link LicenceClient}/{@link LicenceBootstrap}) ET garde explicite {@code app.role=PARTNER} :
+ * cette decouverte n'a de
  * sens QUE pour un {@code PARTNER} (seul role qui a ses propres clients a materialiser) : un
  * {@code CLIENT} (ou, en theorie, un {@code MASTER} mal configure) pour lequel {@code
  * app.licence.master-url} serait pourtant presente ne doit RIEN faire, voir {@link #decouvrir}.
@@ -48,8 +47,7 @@ import com.logicielpourtous.site.features.commun.ServerRoleProperties;
  * ligne {@code REVOQUE} n'est JAMAIS reactivee par ce repli, meme seule candidate) — voir {@link
  * #trouverServeurLocal}.
  *
- * <p><b>Concurrence</b> : {@link #decouvrir} est {@code synchronized}, meme patron defensif que
- * {@code SyncOutboxScheduler#synchroniser} — un {@code fixedDelay} Spring n'autorise de toute
+ * <p><b>Concurrence</b> : {@link #decouvrir} est {@code synchronized} (patron defensif) — un {@code fixedDelay} Spring n'autorise de toute
  * facon pas une 2e execution avant la fin de la precedente, mais ce verrou protege aussi un appel
  * manuel concurrent (tests, declenchement administratif futur). A l'interieur d'un seul cycle,
  * chaque entree decouverte (identifiee par son {@code identifiantInstallationStable}, voir plus haut)

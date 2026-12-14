@@ -43,11 +43,6 @@ class RapportDoublonsServiceTest {
                 + "VALUES (true, ?, ?, ?) RETURNING id", Long.class, nom, siren, tenantProprietaire);
     }
 
-    private Long esn(String nom, String siret, String tva) {
-        return jdbc.queryForObject("INSERT INTO partner_esns (active, company_name, siret, vat_number) "
-                + "VALUES (true, ?, ?, ?) RETURNING id", Long.class, nom, siret, tva);
-    }
-
     private GroupeDoublon groupe(String nature, String cle) {
         List<GroupeDoublon> trouves = service.rapport().stream()
                 .filter(g -> g.nature().equals(nature) && g.cle().equals(cle)).toList();
@@ -93,14 +88,6 @@ class RapportDoublonsServiceTest {
         assertThat(g).isNotNull();
         assertThat(g.lignes()).extracting(GroupeDoublon.LigneSource::table).containsOnly("customers");
         assertThat(g.lignes()).extracting(GroupeDoublon.LigneSource::id).containsExactlyInAnyOrder(s, c);
-    }
-
-    @Test
-    void uneFichePartnerEsns_nEstPlusLue() {
-        esn("ESN ignoree", "99900077700012", null);
-        client("Client", "999000777", null, null);
-
-        assertThat(groupe("SIREN", "999000777")).isNull();
     }
 
     @Test

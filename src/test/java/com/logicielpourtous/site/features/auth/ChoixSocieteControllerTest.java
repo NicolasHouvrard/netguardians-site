@@ -66,9 +66,6 @@ class ChoixSocieteControllerTest {
     @Autowired private CustomUserDetailsService userDetailsService;
     @Autowired private com.logicielpourtous.site.config.JwtTokenProvider jwtTokenProvider;
 
-    @org.springframework.beans.factory.annotation.Value("${app.angular.login-redirect:http://localhost:4200/login}")
-    private String angularLoginRedirect;
-
     private Tenant alpha;
     private Tenant beta;
     private Long ficheId;
@@ -159,7 +156,7 @@ class ChoixSocieteControllerTest {
                 // Task 4 : meme destination que la connexion d'un compte d'une seule societe (desormais /accueil pour tous).
                 .andExpect(redirectedUrl("/accueil"))
                 .andReturn();
-        // Jeton court pour l'auto-connexion Angular, portant la societe choisie.
+        // Jeton court portant la societe choisie.
         jakarta.servlet.http.Cookie cookie = r.getResponse().getCookie("_intra_jwt");
         assertThat(cookie).isNotNull();
         assertThat(jwtTokenProvider.extractAppartenanceId(cookie.getValue())).isEqualTo(idAlpha);
@@ -323,23 +320,6 @@ class ChoixSocieteControllerTest {
     }
 
     // ── Task 4 : meme suite que la connexion ──────────────────────────────────
-
-    @Test
-    void choisir_apresUneConnexionDepuisAngular_renvoieAAngularAvecUnJetonDeLaSociete() throws Exception {
-        MockHttpSession session = new MockHttpSession();
-        session.setAttribute(CustomTenantSuccessHandler.ORIGINE_ANGULAR_EN_ATTENTE, Boolean.TRUE);
-        MvcResult r = mockMvc.perform(post("/choisir-societe").session(session).with(user(multiSocietes(null)))
-                        .with(csrf()).param("appartenanceId", String.valueOf(idBeta)))
-                .andExpect(status().is3xxRedirection())
-                .andReturn();
-        String cible = r.getResponse().getRedirectedUrl();
-        assertThat(cible).startsWith(angularLoginRedirect + "?token=");
-        String jeton = cible.substring((angularLoginRedirect + "?token=").length());
-        assertThat(jwtTokenProvider.extractAppartenanceId(jeton)).isEqualTo(idBeta);
-        // Indicateur a usage unique.
-        assertThat(r.getRequest().getSession(false).getAttribute(CustomTenantSuccessHandler.ORIGINE_ANGULAR_EN_ATTENTE))
-                .isNull();
-    }
 
     @Test
     void choisir_avecChangementDeMotDePasseEnAttente_renvoieAuChangementDeMotDePasse() throws Exception {
