@@ -693,7 +693,7 @@ la requête correspondante échoue alors sans risque (S-0 pour le vérifier d'ab
 - **S-8 — liens et pages publiques** (y compris brouillons et URL absolues ; une page de slug `boutique` était masquée
   par l'ancienne route et **deviendrait visible**) :
   `SELECT id, label, url FROM menu_items WHERE url ~ '/(boutique|public/demande|register/confirm)(/|$|\?)' OR url ~ '/intra/(tickets|accounting|invoices|orders|shop|products|suppliers|supplier-invoices|sync|interventions|marketplace|appointments|esns|subscriptions|devices|payment|vat-rates|registrations)(/|$|\?)' OR url ~ '/espace/devices(/|$|\?)';`
-  `SELECT p.slug, p.published, b.id FROM page_blocks b JOIN public_pages p ON p.id = b.page_id WHERE b.content ~* '(/boutique\y|/public/demande\y|/api/v1/shop\y|/intra/(tickets|accounting|invoices|orders|shop|products|esns|subscriptions|devices|registrations)\y)';`
+  `SELECT p.slug, p.published, b.id FROM page_blocks b JOIN public_pages p ON p.id = b.page_id WHERE b.content ~* '(/boutique\y|/public/demande\y|/espace/devices\y|/api/v1/shop\y|/intra/(tickets|accounting|invoices|orders|shop|products|esns|subscriptions|devices|registrations)\y)';`
   `SELECT slug, published FROM public_pages WHERE slug IN ('boutique', 'demande');`
 - **S-9 — fiches société concernées par la purge (tâche 5, décision D1)** :
   `SELECT count(*) FILTER (WHERE is_supplier) AS fournisseurs, count(*) FILTER (WHERE is_prospect) AS prospects, count(*) FILTER (WHERE is_esn) AS esn, count(*) FILTER (WHERE ninja_organization_id IS NOT NULL) AS liees_ninjaone, count(*) FILTER (WHERE is_customer = false) AS non_clientes, count(*) FILTER (WHERE is_customer = false AND NOT coalesce(is_prospect, false) AND NOT coalesce(is_esn, false)) AS masquees_aujourd_hui FROM customers;`
