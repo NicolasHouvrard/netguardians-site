@@ -170,7 +170,7 @@ Remarques :
 | `plateforme.ReferencesEntrantes` | Lit le catalogue : ne voit simplement plus les tables supprimées. | Rien. |
 | Liaison des sociétés `societes_identites.fiche_type = 'partner_esns'` | Plus relues ni reprises depuis la vague 0 (libellé = nom du tenant propriétaire). Dix clés étrangères pointent vers `societes_identites` (V5-V22). | **Lignes conservées** (D4) ; seuls les tests qui créaient une vraie ligne `partner_esns` changent. |
 | `CustomTenantSuccessHandler` / `ChoixSocieteController` | Branche morte « connexion venue d'Angular » (cookie `oauth_origin=angular`, attribut de session `ORIGINE_ANGULAR_EN_ATTENTE`, propriété `app.angular.login-redirect`, défaut `/app/login`, application supprimée en vague 0). | **Tâche 3** (décision D6). |
-| `MultiTenantJpaConfiguration:59-61` | Force `hibernate.hbm2ddl.auto=update` ; `spring.jpa.hibernate.ddl-auto=validate` de l'exemple est sans effet (EMF construit à la main). `update` ne supprime jamais une table ni une colonne : il ne gêne pas la V24 et ne recrée rien (aucune entité ne vise les tables supprimées). | Analyse et décision D5 ci-dessous ; tâche 4 = commentaires vrais ; mesure en tâche 6. |
+| `MultiTenantJpaConfiguration:59-61` | Force `hibernate.hbm2ddl.auto=update` ; `spring.jpa.hibernate.ddl-auto=validate` de l'exemple est sans effet (EMF construit à la main). `update` ne supprime jamais une table ni une colonne (mais, mesuré en tâche 6, il aligne le type/la longueur de 23 colonnes existantes sur les entités) : il ne gêne pas la V24 et ne recrée rien (aucune entité ne vise les tables supprimées). | Analyse et décision D5 ci-dessous ; tâche 4 = commentaires vrais ; mesure en tâche 6. |
 | Scripts manuels | `migration-reconciliation.sql` (comptabilité : `qonto_transactions`, `accounting_entries`…), `migration-fix-duplicates.sql` (table `pages`) : aucune référence (code, CI, image, paquet NAS). `reset-prod-data.sql` est déjà parti (vague 0). | Tâche 4 : supprimés. |
 | Propriétés | `app.angular.login-redirect` (tâche 3) ; `spring.sql.init.mode=always` (plus aucun script `spring.sql.init` depuis la vague 3 : tâche 4) ; commentaires `app.sync.*`, `application-sync-*.properties`, `RestSyncClient` dans `application-licence-client.properties:8-22,44-47`, `application-licence-partenaire.properties:8,24,41-43`, `application-licence-mp.properties:6-7` (tâche 4). `shop.base-url` **reste** (lue par `pages.SitemapController`). `ingram.*`, `mindee`, `gemini`, `stripe`, `shop.name` : déjà partis des fichiers suivis. Le fichier local `application.properties` garde quelques clés inconnues (comptées en vague 3) : ignorées, sans effet. | Tâches 3 et 4. |
 | Javadocs et journaux de `licence` | Décrivent encore le moteur de synchronisation des tickets comme présent : `EtatLicenceLocale:17-21,55-58`, `LicenceBootstrap:22,38,47,67-68,246` et **le message de journal l. 208-210** (« configurez app.sync.master-url… », consigne devenue fausse), `LicenceClient:34,43,48`, `LicenceDecouverteScheduler:21-22,30,52`, `LicenceServeur:94`, `SecondaryServer:66`, `LicenceCles:13`. | Tâche 4 (texte seulement ; noms de classes et contrat réseau inchangés). |
@@ -688,7 +688,7 @@ chmod 600 "$F"
 
 # 2. Verification (trois lignes a regarder)
 ls -lh "$F"                     # la taille doit etre superieure a 0
-tail -n 3 "$F"                  # on doit voir "-- PostgreSQL database dump complete"
+grep -c 'PostgreSQL database dump complete' "$F"   # doit afficher 1
 grep -c '^CREATE TABLE' "$F"    # environ 120 avant la mise a jour
 ```
 

@@ -56,9 +56,10 @@ public class MultiTenantJpaConfiguration {
         // Note: Dans certaines versions de Hibernate 6, le réglage se fait via MultiTenancyStrategy
         properties.put("hibernate.multiTenancy", "SCHEMA");
 
-        // `update` ajoute les tables et colonnes manquantes d'une entité dans `public`, sans
-        // rien supprimer ni modifier. Le schéma vient de Flyway ; le passage à `validate`
-        // est un chantier distinct (mesure de la vague 4).
+        // `update` ajoute les tables et colonnes manquantes d'une entité dans `public` et aligne
+        // le type et la longueur des colonnes existantes sur l'entité (23 colonnes mesurées en
+        // vague 4), sans rien supprimer. Le schéma vient de Flyway ; le passage à `validate`
+        // est un chantier distinct : il faudra d'abord trancher ces 23 colonnes.
         properties.put("hibernate.hbm2ddl.auto", "update");
 
         em.setJpaPropertyMap(properties);
