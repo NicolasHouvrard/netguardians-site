@@ -632,7 +632,12 @@ la requête correspondante échoue alors sans risque (S-0 pour le vérifier d'ab
   ```
 - **S-1 — configuration : aucune surcharge des propriétés retirées.** Sur chaque serveur, dans le fichier
   d'environnement du conteneur (`app.env` ou équivalent) et l'environnement du conteneur, n'afficher que des **noms**
-  de variables : `grep -oE '^(SPRING_SQL_INIT[A-Z_]*|APP_SYNC_[A-Z_]+|SYNC_[A-Z_]+|MINDEE_API_KEY|SHOP_[A-Z_]+|INGRAM_[A-Z_]+|GOOGLE_DOCAI_[A-Z_]+)=' app.env`.
+  de variables : `grep -oE '^(SPRING_SQL_INIT[A-Z_]*|SPRING_APPLICATION_JSON|APP_SYNC_[A-Z_]+|SYNC_[A-Z_]+|MINDEE_API_KEY|SHOP_[A-Z_]+|INGRAM_[A-Z_]+|GOOGLE_DOCAI_[A-Z_]+)=' app.env`.
+  Regarder aussi l'environnement réel du conteneur (le `-o` du `grep` n'affiche que le nom suivi de `=`, jamais la valeur) :
+  `docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' <conteneur> | grep -oE '^(SPRING_SQL_INIT[A-Z_]*|SPRING_APPLICATION_JSON)='`,
+  et, sur le NAS, la ligne `APP_AGENT_DOCKER_RUNOPTIONS` du complément systemd de l'Agent (où des `-e` ont pu être
+  ajoutés), en n'en relevant que les noms de variables. Une variable `SPRING_APPLICATION_JSON` peut contenir la
+  propriété : la signaler aussi.
   Une variable `SPRING_SQL_INIT_SCHEMA_LOCATIONS` qui citerait `sync-id-backfill-migration.sql` empêcherait le
   démarrage : à retirer **avant** de déployer. Les autres noms (anciennes clés Mindee, Stripe, synchronisation) sont
   ignorés après la vague ; à retirer quand on veut, sans urgence.
@@ -641,7 +646,12 @@ la requête correspondante échoue alors sans risque (S-0 pour le vérifier d'ab
 - **S-3 — comptes de messagerie relevés aujourd'hui** (la relève s'arrête : leurs nouveaux messages ne seront plus
   lus) et volume récent :
   `SELECT id, name, provider, auth_type, user_id, last_checked FROM mail_accounts WHERE active ORDER BY name;`
-  `SELECT count(*) FROM mail_messages WHERE direction = 'INBOUND' AND request_id IN (SELECT id FROM requests WHERE createdat > now() - interval '30 days');`
+  `SELECT count(*) FROM mail_messages WHERE direction = 'INBOUND' AND processed_at > now() - interval '30 days';`
+  Expéditeur effectif des courriels système (le premier compte actif par nom, voir `EnvoiMailSysteme`) et son type de
+  connexion (aucune colonne de secret) :
+  `SELECT name, auth_type FROM mail_accounts WHERE active ORDER BY name LIMIT 1;`
+  Si `auth_type` vaut `GOOGLE_OAUTH2` ou `MICROSOFT_OAUTH2`, voir D3 : prévoir un compte SMTP ou une reconnexion. Ne
+  désactiver aucun compte pour « arrêter la relève ».
 - **S-4 — inscriptions d'ESN en attente** (plus aucun écran pour les approuver) :
   `SELECT status, count(*), max(requested_at) FROM subscription_requests GROUP BY status;`
 - **S-5 — synchronisation des tickets encore active** (entrées d'outbox non envoyées ; sur un serveur PARTNER ou
@@ -693,7 +703,7 @@ la requête correspondante échoue alors sans risque (S-0 pour le vérifier d'ab
 - **S-8 — liens et pages publiques** (y compris brouillons et URL absolues ; une page de slug `boutique` était masquée
   par l'ancienne route et **deviendrait visible**) :
   `SELECT id, label, url FROM menu_items WHERE url ~ '/(boutique|public/demande|register/confirm)(/|$|\?)' OR url ~ '/intra/(tickets|accounting|invoices|orders|shop|products|suppliers|supplier-invoices|sync|interventions|marketplace|appointments|esns|subscriptions|devices|payment|vat-rates|registrations)(/|$|\?)' OR url ~ '/espace/devices(/|$|\?)';`
-  `SELECT p.slug, p.published, b.id FROM page_blocks b JOIN public_pages p ON p.id = b.page_id WHERE b.content ~* '(/boutique\y|/public/demande\y|/espace/devices\y|/api/v1/shop\y|/intra/(tickets|accounting|invoices|orders|shop|products|esns|subscriptions|devices|registrations)\y)';`
+  `SELECT p.slug, p.published, b.id FROM page_blocks b JOIN public_pages p ON p.id = b.page_id WHERE b.content ~* '(/(boutique|public/demande|register/confirm|api/stripe|api/v1/shop|espace/devices)\y|/intra/(tickets|accounting|invoices|orders|shop|products|suppliers|supplier-invoices|sync|interventions|marketplace|appointments|esns|subscriptions|devices|payment|vat-rates|registrations)\y)';`
   `SELECT slug, published FROM public_pages WHERE slug IN ('boutique', 'demande');`
 - **S-9 — fiches société concernées par la purge (tâche 5, décision D1)** :
   `SELECT count(*) FILTER (WHERE is_supplier) AS fournisseurs, count(*) FILTER (WHERE is_prospect) AS prospects, count(*) FILTER (WHERE is_esn) AS esn, count(*) FILTER (WHERE ninja_organization_id IS NOT NULL) AS liees_ninjaone, count(*) FILTER (WHERE is_customer = false) AS non_clientes, count(*) FILTER (WHERE is_customer = false AND NOT coalesce(is_prospect, false) AND NOT coalesce(is_esn, false)) AS masquees_aujourd_hui FROM customers;`
@@ -715,7 +725,14 @@ tiers) vers `/boutique/…`, `/public/demande` ou un écran retiré mènera à �
 - **D2 — inscription des partenaires** (tâche 3) : plus d'auto-inscription d'une ESN ; les partenaires ne se créent
   que par le cadre `clients` (plugin « partenaires », plateforme active). Les demandes en attente (S-4) sont perdues.
 - **D3 — courriels entrants** (tâche 4) : la relève s'arrête complètement ; les comptes de messagerie ne servent plus
-  qu'à l'envoi et à la connexion. Aucun remplaçant avant le plugin support.
+  qu'à l'envoi et à la connexion. Aucun remplaçant avant le plugin support. **Effet de bord à connaître :** la relève
+  supprimée (toutes les 2 minutes, sur chaque compte actif) renouvelait aussi les jetons OAuth des comptes de
+  messagerie. L'expéditeur des courriels système (premier compte actif par nom, voir `EnvoiMailSysteme`) ne les
+  renouvelle plus qu'au moment d'un envoi : sur un serveur qui n'envoie aucun courriel pendant très longtemps, le jeton
+  peut expirer (durées exactes à vérifier auprès de Microsoft et de Google, non affirmées ici) et l'envoi suivant
+  échoue sans bruit (inscription enregistrée, courriel de vérification jamais parti). Ne **pas** désactiver les comptes
+  de messagerie pour « arrêter la relève » : ils servent à l'envoi. Pour l'expéditeur système, prévoir un compte SMTP
+  ou, si c'est un compte OAuth, une reconnexion (S-3).
 - **D4 — `/api/sync/events`** (tâche 2) : la règle part (refus 401/403 par la chaîne), la chaîne, l'enrôlement et la
   clé restent (décision 4). Autre option : garder la règle (réponse 404 au lieu de 403 pour une clé valide).
 - **D5 — boutique et Stripe** (tâche 4) : la boutique publique, son paiement et l'API vendeurs disparaissent ; si
@@ -770,6 +787,17 @@ tiers) vers `/boutique/…`, `/public/demande` ou un écran retiré mènera à �
   leur compte ; `COMMERCIAL` idem ; `MARKETING` garde les pages publiques. Les rôles restent pour les plugins.
 - **Clés étrangères bloquantes jusqu'à la V24** : voir S-6 (fiches, utilisateurs, équipes, contacts, sites, tenants,
   comptes de messagerie).
+- **Courriels : jetons OAuth** : voir D3. La relève supprimée renouvelait aussi les jetons de tous les comptes actifs ;
+  l'expéditeur système ne se renouvelle plus qu'à l'envoi. Ne pas désactiver les comptes de messagerie pour « arrêter
+  la relève » ; prévoir un compte SMTP, ou une reconnexion si le compte est OAuth.
+- **Suppression de fiche en erreur 500** : avec D1, les anciennes fiches fournisseurs apparaissent dans
+  `/intra/customers` avec un bouton « Supprimer » ; pour toute fiche comptée par S-6, la suppression échoue en erreur
+  500 (violation de clé étrangère, `supplier_products`, `platform_connectors`, `shop_vendors`). Défaut déjà existant,
+  rendu plus probable par D1 ; levé par la V24.
+- **Écran des comptes de messagerie** : « Dernière vérif. / Jamais vérifié » et les champs IMAP n'ont plus d'effet
+  (tout nouveau compte affichera « Jamais vérifié »). Nettoyage en vague 4.
+- **Données personnelles conservées** : `subscription_requests` (nom, e-mail, téléphone des ESN candidates) reste en
+  base sans aucun écran jusqu'à la V24 ; à purger ou à documenter (durée de conservation) avant ou avec la V24.
 - **À reprendre en vague 4 (V24 et nettoyage)** : `DROP TABLE … IF EXISTS … CASCADE` des 48 tables de cette vague
   (liste S-0), plus `team_request_types`, `booking_config_open_days` et les tables des vagues 1-2 ; colonnes de
   `customers` retirées en tâche 5 (13) et en vague 2 (7) ; colonnes `requests.sync_id`/`version`,
