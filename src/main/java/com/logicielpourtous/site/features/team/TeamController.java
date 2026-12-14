@@ -2,7 +2,6 @@ package com.logicielpourtous.site.features.team;
 
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.ui.Model;
@@ -19,13 +18,10 @@ public class TeamController {
 
     private final TeamRepository teamRepository;
     private final UserRepository userRepository;
-    private final JdbcTemplate jdbcTemplate;
 
-    public TeamController(TeamRepository teamRepository, UserRepository userRepository,
-                          JdbcTemplate jdbcTemplate) {
+    public TeamController(TeamRepository teamRepository, UserRepository userRepository) {
         this.teamRepository = teamRepository;
         this.userRepository = userRepository;
-        this.jdbcTemplate = jdbcTemplate;
     }
 
     @GetMapping
@@ -78,13 +74,6 @@ public class TeamController {
     @PostMapping("/{id}/delete")
     @Transactional
     public String delete(@PathVariable Long id, RedirectAttributes ra) {
-        // Table heritee team_request_types : purgee avant suppression tant qu'elle existe
-        // (elle disparaitra avec une migration ulterieure, d'ou le test d'existence).
-        Boolean tableExiste = jdbcTemplate.queryForObject(
-                "SELECT to_regclass('public.team_request_types') IS NOT NULL", Boolean.class);
-        if (Boolean.TRUE.equals(tableExiste)) {
-            jdbcTemplate.update("DELETE FROM team_request_types WHERE team_id = ?", id);
-        }
         teamRepository.deleteById(id);
         ra.addFlashAttribute("successMessage", "Équipe supprimée.");
         return "redirect:/intra/teams";
