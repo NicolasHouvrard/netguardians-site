@@ -3,12 +3,13 @@
 # verifier-avant-mise-a-jour.sh
 #
 # Controle en LECTURE SEULE d'un serveur (Maitre, VPS ou NAS) avant une mise a
-# jour (vague 3 de la reduction du site). Il trouve tout seul : le conteneur de
+# jour (vague 4 de la reduction du site : migration V24). Il trouve tout seul : le conteneur de
 # l'application (site-18080 ou site-18081), la base (conteneur site-postgres),
 # le fichier de reglages app.env et les reglages de l'agent systemd.
 #
 # Il ne modifie RIEN, n'affiche AUCUN mot de passe, jeton ou cle (seuls les NOMS
-# des variables d'environnement sont affiches, jamais leur valeur).
+# des variables d'environnement sont affiches, jamais leur valeur). A la fin, il
+# AFFICHE (sans jamais l'executer) la commande de sauvegarde a lancer a la main.
 #
 # Utilisation (sur le serveur, en ligne de commande) :
 #     bash verif.sh
@@ -112,6 +113,36 @@ requete_inutilisable() {
 somme_si() {
   printf '%s\n' "$R" | awk -F'|' -v re="$1" '$1 ~ re { s += $2 } END { print s + 0 }'
 }
+
+# --- Inventaire de la V24 (une seule fois) -------------------------------------
+# Les 75 tables que la migration V24 supprime.
+TABLES_V24="'admin_modules','intra_widgets','intra_dashboards','dashboard_module_links','dashboard_widget_layouts',
+'user_dashboard_configs','pages','category','team_request_types','blog_posts','booking_configs','booking_config_open_days',
+'mail_campaigns','social_network_configs','social_posts','social_post_targets','stock_items','stock_movements',
+'chat_conversations','chat_messages','client_integrations','crm_opportunities','prospect_activities',
+'commercial_objectives','quotes','quote_lines','ticket_routing_rules','requests','comments','time_entries',
+'ticket_attachments','mail_messages','subscriptions','subscription_plans','subscription_categories','ninja_one_config',
+'interventions','intervention_applications','intervention_images','appointments','partner_esns','accounting_accounts',
+'accounting_batches','accounting_entries','accounting_entry_lines','accounting_journals','fiscal_years',
+'qonto_accounting_mappings','qonto_config','qonto_transactions','stripe_accounting_mappings','stripe_transactions',
+'invoices','invoice_lines','supplier_invoices','vat_rates','payment_configs','shop_pricing_rules','shop_configs',
+'shop_orders','shop_order_lines','shop_price_history','shop_products','shop_vendors','orders','order_lines','products',
+'product_categories','supplier_products','platform_connectors','sync_logs','subscription_requests','sync_conflicts',
+'sync_outbox_entries','sync_versions_connues'"
+
+# Les 47 tables du socle, qui restent, et la table de Flyway.
+TABLES_SOCLE="'administrateur_federe','administrateur_federe_local','administrateur_federe_serveur','appartenances',
+'appartenances_roles','audit_logs','comptes_licence','contacts','creation_compte_en_attente','customers',
+'demandes_changement_partenaire','demandes_societe_connue','etat_licence_locale','identite_compte',
+'identite_creation_en_cours','jetons_client','journal_acces_partenaire','journal_actions_maitre','licence_serveurs',
+'liens_clients','mail_accounts','mail_templates','menu_items','modele_droits_partenaire','ordres_deploiement',
+'page_blocks','parametres_federation','partenaires_etat','plafonds_client','plateforme_etat_serveur','public_pages',
+'rattachement_compte','reglages_compte_unique','reglages_manager','roles','secondary_servers','site_settings','sites',
+'societe_capacites','societes_identites','team_members','teams','tenants','theme_journal','theme_reglages','users',
+'users_roles','flyway_schema_history'"
+
+# Toutes les tables connues de V1 a V23 (75 + 47) et la table de Flyway.
+TABLES_CONNUES="$TABLES_V24,$TABLES_SOCLE"
 
 # =============================================================================
 printf 'VERIFICATION AVANT MISE A JOUR (lecture seule : rien n'"'"'est modifie)\n'
@@ -676,6 +707,150 @@ if ! requete_inutilisable "$T"; then
   printf '%s\n' "$R" | sed 's/^/        /'
 fi
 
+# --- V24 : suppression des tables des modules retires -------------------------
+titre 'V24 - Suppression des tables des modules retires'
+
+T='V-1 Volume de chaque table qui sera supprimee'
+q <<SQL
+SELECT t, (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM public.%I', t), false, true, '')))[1]::text::bigint
+FROM unnest(ARRAY[$TABLES_V24]) t WHERE to_regclass('public.' || t) IS NOT NULL ORDER BY 2 DESC, 1;
+SQL
+if ! requete_inutilisable "$T"; then
+  NB_TABLES=$(printf '%s\n' "$R" | grep -c '|')
+  N=$(printf '%s\n' "$R" | awk -F'|' '{ s += $2 } END { print s + 0 }')
+  if [ "$N" -gt 0 ]; then
+    verdict INFO "$T : $NB_TABLES table(s) presente(s), $N ligne(s) au total." \
+      "Ces lignes seront supprimees par la mise a jour ; elles restent dans la sauvegarde. Format : table | nombre de lignes."
+    printf '%s\n' "$R" | head -n 80 | sed 's/^/        /'
+  elif [ "$NB_TABLES" -gt 0 ]; then
+    verdict INFO "$T : $NB_TABLES table(s) presente(s), toutes vides." "Rien ne sera perdu."
+  else
+    verdict OK "$T : aucune de ces tables n'existe ici (migration deja appliquee ?)."
+  fi
+fi
+
+T='V-2 Objets d'"'"'une autre table qui dependent d'"'"'une table supprimee (cles etrangeres)'
+q <<SQL
+SELECT n.nspname || '.' || cl.relname AS table_source, c.conname, ref.relname AS table_supprimee FROM pg_constraint c JOIN pg_class cl ON cl.oid = c.conrelid JOIN pg_namespace n ON n.oid = cl.relnamespace JOIN pg_class ref ON ref.oid = c.confrelid WHERE c.contype = 'f' AND ref.relnamespace = 'public'::regnamespace AND ref.relname = ANY (ARRAY[$TABLES_V24]) AND NOT (n.nspname = 'public' AND cl.relname = ANY (ARRAY[$TABLES_V24]));
+SQL
+if ! requete_inutilisable "$T"; then
+  if [ -n "$R" ]; then
+    verdict TRAITER "$T : des tables conservees (ou d'un autre schema) pointent vers des tables supprimees." \
+      "Envoyez-moi ce resultat avant la mise a jour (la suppression en cascade les emporterait)."
+    details
+  else
+    verdict OK "$T : aucune."
+  fi
+fi
+
+T='V-3 Vues qui lisent une table supprimee'
+q <<SQL
+SELECT DISTINCT vn.nspname || '.' || v.relname FROM pg_depend d JOIN pg_rewrite r ON r.oid = d.objid JOIN pg_class v ON v.oid = r.ev_class JOIN pg_namespace vn ON vn.oid = v.relnamespace JOIN pg_class t ON t.oid = d.refobjid WHERE t.relnamespace = 'public'::regnamespace AND t.relname = ANY (ARRAY[$TABLES_V24]) AND v.oid <> t.oid;
+SQL
+if ! requete_inutilisable "$T"; then
+  if [ -n "$R" ]; then
+    verdict TRAITER "$T : des vues dependent des tables supprimees." \
+      "Envoyez-moi ce resultat avant la mise a jour."
+    details
+  else
+    verdict OK "$T : aucune."
+  fi
+fi
+
+T='V-4 Fiches societe dont des valeurs vont disparaitre (customers)'
+q <<'SQL'
+SELECT count(*) FROM public.customers WHERE coalesce(is_supplier, false) OR coalesce(is_prospect, false) OR coalesce(is_esn, false) OR num_nonnulls(ninja_organization_id, supplier_api_type, supplier_api_url, supplier_api_client_id, supplier_customer_number, supplier_country_code, supplier_last_sync_at, default_hourly_rate, prospect_status, prospect_source, assigned_commercial_id, assigned_team_id, estimated_value, expected_close_date, prospect_notes, lost_reason) > 0;
+SQL
+if ! requete_inutilisable "$T"; then
+  if [ "${R:-0}" -gt 0 ] 2>/dev/null; then
+    verdict INFO "$T : $R fiche(s) concernee(s)." \
+      "Les colonnes fournisseur, prospect, ESN, NinjaOne et commerciales seront supprimees ; leurs valeurs restent dans la sauvegarde."
+  else
+    verdict OK "$T : aucune fiche concernee."
+  fi
+fi
+
+T='V-5 Modeles de courriel personnalises qui vont disparaitre (mail_templates)'
+q <<'SQL'
+SELECT type, updated_at FROM public.mail_templates WHERE type NOT IN ('PASSWORD_RESET', 'REGISTRATION_CONFIRMATION', 'DEMANDE_RATTACHEMENT') ORDER BY type;
+SQL
+if ! requete_inutilisable "$T"; then
+  if [ -n "$R" ]; then
+    verdict INFO "$T : des modeles d'un type retire existent." \
+      "Ces lignes seront supprimees ; leur texte reste dans la sauvegarde."
+    details
+  else
+    verdict OK "$T : aucun modele d'un type retire."
+  fi
+fi
+
+T='V-6 Grands objets (commentaires de tickets)'
+q <<'SQL'
+SELECT (SELECT count(*) FROM pg_largeobject_metadata) AS grands_objets, (SELECT count(*) FROM public.comments) AS commentaires;
+SQL
+if ! requete_inutilisable "$T"; then
+  verdict INFO "$T : grands objets | commentaires = $R" \
+    "Les grands objets des commentaires seront liberes par la migration (lo_unlink) avant la suppression de la table."
+fi
+
+T='V-6 bis Proprietaire des grands objets des commentaires'
+q <<'SQL'
+SELECT pg_get_userbyid(m.lomowner), count(*), (m.lomowner = (SELECT oid FROM pg_roles WHERE rolname = current_user)) FROM pg_largeobject_metadata m WHERE m.oid IN (SELECT content FROM public.comments WHERE content IS NOT NULL) GROUP BY m.lomowner ORDER BY 1;
+SQL
+if ! requete_inutilisable "$T"; then
+  if [ -z "$R" ]; then
+    verdict OK "$T : aucun grand objet rattache a un commentaire."
+  else
+    AUTRES=$(printf '%s\n' "$R" | awk -F'|' '$3 != "t" { s += $2 } END { print s + 0 }')
+    if [ "$AUTRES" -gt 0 ]; then
+      verdict TRAITER "$T : $AUTRES grand objet(s) n'appartiennent pas au role de connexion de l'application." \
+        "La migration appelle lo_unlink, qui exige d'etre proprietaire du grand objet (ou super-utilisateur) : elle pourrait echouer. Envoyez-moi ce resultat avant la mise a jour. Format : proprietaire | nombre | appartient au role de connexion (t/f)."
+      details
+    else
+      verdict INFO "$T : tous appartiennent au role de connexion de l'application." \
+        "La migration pourra les liberer. Format : proprietaire | nombre | appartient au role de connexion (t/f)."
+      details
+    fi
+  fi
+fi
+
+T='V-7 Roles (aucun n'"'"'est supprime)'
+q <<'SQL'
+SELECT name, type FROM public.roles ORDER BY name;
+SQL
+if ! requete_inutilisable "$T"; then
+  HORS=$(printf '%s\n' "$R" | awk -F'|' '$1 !~ /^ROLE_(ADMIN|USER|TECHNICIEN|COMMERCIAL|MARKETING|COMPTABLE|GESTIONNAIRE|CLIENT)$/ && $1 != "" { n = n (n == "" ? "" : ", ") $1 } END { print n }')
+  if [ -n "$HORS" ]; then
+    verdict INFO "$T : role(s) hors des 8 du socle : $HORS" \
+      "Aucun role n'est supprime par la migration. A signaler pour un nettoyage ulterieur."
+  else
+    verdict OK "$T : uniquement les 8 roles du socle."
+  fi
+  details
+fi
+
+T='V-8 Registre : lignes heritees des anciennes fiches ESN (societes_identites)'
+q <<'SQL'
+SELECT count(*) FROM public.societes_identites WHERE fiche_type = 'partner_esns';
+SQL
+if ! requete_inutilisable "$T"; then
+  verdict INFO "$T : ${R:-0} ligne(s)." "Elles sont conservees par la migration."
+fi
+
+T='V-9 Tables hors inventaire'
+q <<SQL
+SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND ((n.nspname = 'public' AND c.relname <> ALL (ARRAY[$TABLES_CONNUES])) OR (n.nspname LIKE 'p\_%' AND c.relname <> 'contacts')) ORDER BY 1, 2;
+SQL
+if ! requete_inutilisable "$T"; then
+  if [ -n "$R" ]; then
+    verdict INFO "$T : des tables inconnues existent." \
+      "La migration ne les touche pas. A signaler pour un nettoyage ulterieur. Format : schema | table."
+    details
+  else
+    verdict OK "$T : aucune."
+  fi
+fi
+
 # --- (4) Resume ---------------------------------------------------------------
 printf '\n===============================================================================\n'
 printf 'RESUME\n'
@@ -692,4 +867,13 @@ else
   printf '%sNe mettez PAS ce serveur a jour tant que les points [BLOQUANT], [A TRAITER AVANT] et [A VERIFIER] ci-dessus ne sont pas regles.%s\n' "$C_ROUGE" "$C_FIN" | fold -s -w 78
 fi
 printf '\nEnvoyez-moi cette sortie en entier (elle ne contient ni mot de passe ni cle).\n'
+printf '\n-------------------------------------------------------------------------------\n'
+printf 'SAUVEGARDE A FAIRE JUSTE AVANT LA MISE A JOUR (texte seulement : ce script\n'
+printf 'ne lance rien ; a copier et lancer a la main sur le serveur)\n'
+printf -- '-------------------------------------------------------------------------------\n'
+printf '%s\n' 'F=~/sauvegarde-site-avant-v24-$(date +%Y%m%d-%H%M).sql'
+printf '%s\n' 'sudo docker exec site-postgres pg_dump -U site -d site --clean --if-exists > "$F" && chmod 600 "$F"'
+printf '%s\n' 'ls -lh "$F"; tail -n 3 "$F"; grep -c '"'"'^CREATE TABLE'"'"' "$F"'
+printf 'Attendu : taille non nulle, derniere ligne "PostgreSQL database dump complete",\n'
+printf 'environ 120 tables. Sans sudo necessaire, retirez "sudo".\n'
 exit 0
