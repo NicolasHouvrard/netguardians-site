@@ -182,7 +182,7 @@ Remarques :
   commentaire qui dit le contraire (« Désactiver ddl-auto est CRUCIAL… »). Les propriétés `spring.jpa.*` de l'exemple,
   dont `ddl-auto=validate`, ne s'appliquent pas à cet EMF.
 - **Effet aujourd'hui.** Au démarrage, Hibernate ajoute dans `public` toute table ou colonne d'une entité qui manque ;
-  il ne supprime ni ne modifie rien. Sur la CI (base neuve), il peut donc masquer une colonne qu'aucune migration ne
+  il ne supprime rien mais aligne le type et la longueur de 23 colonnes existantes (mesure de la tâche 6). Sur la CI (base neuve), il peut donc masquer une colonne qu'aucune migration ne
   crée ; sur un serveur, il « répare » sans le dire. Les schémas `p_xxx` ne sont pas concernés (les entités sont dans
   `public`, et l'outil de schéma travaille sur la connexion par défaut).
 - **Passer à `validate` maintenant** rendrait la validation réelle, mais : (1) tout écart de type entre une entité et
@@ -682,7 +682,7 @@ serveur lui-même, dans un terminal. Si `sudo` n'est pas nécessaire sur ce serv
 
 ```bash
 # 1. Sauvegarde complete de la base (fichier dans votre dossier personnel)
-F=~/sauvegarde-site-avant-v24-$(date +%Y%m%d-%H%M).sql
+umask 077; F=~/sauvegarde-site-avant-v24-$(date +%Y%m%d-%H%M).sql
 sudo docker exec site-postgres pg_dump -U site -d site --clean --if-exists > "$F"
 chmod 600 "$F"
 
