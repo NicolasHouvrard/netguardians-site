@@ -49,7 +49,6 @@ class MarqueurCompteUniqueTest {
         JwtTokenProvider jwt = mock(JwtTokenProvider.class);
         when(jwt.generate(any())).thenReturn("jeton");
         handler = new CustomTenantSuccessHandler(userRepository, userDetailsService, jwt, mock(AuditLogService.class));
-        ReflectionTestUtils.setField(handler, "angularLoginRedirect", "http://angular/login");
 
         Tenant alpha = tenant(2, "schema_alpha");
         User user = new User();

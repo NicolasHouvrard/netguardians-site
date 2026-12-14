@@ -56,11 +56,6 @@ app.deploiement.intervalle-verification-ms=${DEPLOIEMENT_INTERVALLE_VERIFICATION
 # developpement) : ce controle est alors desactive.
 app.version=${APP_VERSION:}
 
-# Angular intranet — redirect après OAuth2 SSO
-# Dev  : http://localhost:4200/login  (proxy dev server, valeur par défaut dans le code)
-# Prod : /app/login                  (JAR embarqué, même domaine)
-app.angular.login-redirect=${ANGULAR_LOGIN_REDIRECT:/app/login}
-
 # URL simplifiée (on enlève les plugins compliqués car l'utilisateur est standard)
 
 hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect
