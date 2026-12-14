@@ -124,8 +124,9 @@ public class CustomTenantSuccessHandler implements AuthenticationSuccessHandler 
     }
 
     /**
-     * Destination d'un compte qui a une societe (connexion, ou choix de societe par le selecteur) : retour a
-     * changement de mot de passe obligatoire, sinon la page d'accueil commune ; pose le cookie {@code _intra_jwt} pour un admin ou un ESN.
+     * Destination d'un compte qui a une societe (connexion, ou choix de societe par le selecteur) : la page de
+     * changement de mot de passe si elle est obligatoire, sinon la page d'accueil commune ; pose le cookie
+     * {@code _intra_jwt} pour un admin ou un ESN.
      * Les jetons portent la societe active d'une personne de plusieurs societes, et la revendication de connexion
      * unique si la session a ete ouverte par Authelia ({@code compteUnique}).
      *
@@ -134,7 +135,6 @@ public class CustomTenantSuccessHandler implements AuthenticationSuccessHandler 
     public String destinationApresConnexion(HttpServletResponse response, CustomUserDetails userDetails,
                                             boolean doitChangerMotDePasse,
                                             boolean compteUnique) {
-        // ── Redirection Thymeleaf classique ───────────────────────────────────
         if (doitChangerMotDePasse) {
             return "/change-password";
         }

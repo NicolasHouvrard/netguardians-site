@@ -123,7 +123,9 @@ class MigrationV24Test {
     void tables_du_socle_intactes() {
         assertThat(TABLES_CONSERVEES).hasSize(47).doesNotHaveDuplicates().doesNotContainAnyElementsOf(TABLES_SUPPRIMEES);
         assertThat(TABLES_CONSERVEES.stream().filter(t -> !tableExiste(t)).toList()).isEmpty();
-        for (String colonne : List.of("tenant_id", "is_customer", "fiscal_zone")) {
+        // Identite legale de la fiche societe (entite Customer, V1) : conservee par la V24.
+        for (String colonne : List.of("tenant_id", "is_customer", "fiscal_zone", "vat_number", "siren", "siret",
+                "naf_code", "legal_form", "rcs_city")) {
             assertThat(colonneExiste("customers", colonne)).as("customers.%s", colonne).isTrue();
         }
         assertThat(COLONNES_SUPPRIMEES).hasSize(20).doesNotHaveDuplicates();
