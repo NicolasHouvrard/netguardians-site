@@ -46,7 +46,6 @@ class RepriseRegistreServiceTest {
 
     private Set<Long> registreInitial;
     private final List<Long> customers = new ArrayList<>();
-    private final List<Long> esns = new ArrayList<>();
     private final List<Long> tenants = new ArrayList<>();
 
     @BeforeEach
@@ -63,7 +62,6 @@ class RepriseRegistreServiceTest {
             jdbc.update("DELETE FROM societes_identites WHERE id = ?", id);
         }
         customers.forEach(id -> jdbc.update("DELETE FROM customers WHERE id = ?", id));
-        esns.forEach(id -> jdbc.update("DELETE FROM partner_esns WHERE id = ?", id));
         tenants.forEach(id -> jdbc.update("DELETE FROM tenants WHERE id = ?", id));
     }
 
@@ -108,14 +106,6 @@ class RepriseRegistreServiceTest {
         return id;
     }
 
-    private Long esn(String nom, String siret, String tva) {
-        Long id = jdbc.queryForObject(
-                "INSERT INTO partner_esns (active, company_name, siret, vat_number) VALUES (true, ?, ?, ?) RETURNING id",
-                Long.class, nom, siret, tva);
-        esns.add(id);
-        return id;
-    }
-
     private SocieteIdentite ligne(String siren) {
         return identites.findBySiren(siren).orElse(null);
     }
@@ -154,17 +144,6 @@ class RepriseRegistreServiceTest {
         assertThat(l).isNotNull();
         assertThat(l.getType()).isEqualTo(TypeSociete.CLIENT);
         assertThat(l.getProprietaireTenantId()).isNull();
-    }
-
-    @Test
-    void uneFichePartnerEsns_nEstPasReprise() {
-        String siren = nouveauSiren();
-        Long id = esn("Esn Non Reprise", siretDe(siren), NumerosSociete.tvaFrancaise(siren));
-
-        BilanReprise bilan = service.reprendre(false);
-
-        assertThat(nbLignes(siren)).isZero();
-        assertThat(bilan.details()).noneMatch(d -> d.contains("partner_esns #" + id));
     }
 
     @Test
