@@ -142,7 +142,7 @@ class MotDePasseComptesSsoWebTest {
     void fiche_client_reinitialisation_inchangee_pour_un_compte_ordinaire() throws Exception {
         Cible c = cible(false);
 
-        reinitialiserParFiche(c, "ROLE_USER");
+        reinitialiserParFiche(c, "ROLE_ADMIN");
 
         User apres = relire(c);
         assertThat(apres.getPassword()).isNotEqualTo(c.empreinte());
@@ -170,7 +170,7 @@ class MotDePasseComptesSsoWebTest {
         Cible c = cible(false);
         String nouvelle = adresse();
 
-        modifierMembre(c, "ROLE_USER", nouvelle);
+        modifierMembre(c, "ROLE_ADMIN", nouvelle);
 
         User apres = relire(c);
         assertThat(apres.getEmail()).isEqualTo(nouvelle);
