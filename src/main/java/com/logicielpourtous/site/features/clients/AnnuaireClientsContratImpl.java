@@ -73,12 +73,14 @@ class AnnuaireClientsContratImpl implements AnnuaireClientsContrat {
 
 	private final AppartenanceRepository appartenances;
 
+	private final LecturesFicheSociete lectures;
+
 	AnnuaireClientsContratImpl(LienClientRepository liens, CapaciteSocieteRepository capacites,
 			SocieteIdentiteRepository societes, DroitsService droits, RegistreSocietes registre,
 			PartenaireReferentService referents, ManagersService managers, UserRepository users, PremierManagerService premierManager,
 			TenantRepository tenants, EmailsUtilises emailsUtilises,
 			InscriptionSocieteService inscription, IdentiteContrat identite, AccesEspaceClientService acces,
-			AppartenanceRepository appartenances) {
+			AppartenanceRepository appartenances, LecturesFicheSociete lectures) {
 		this.liens = liens;
 		this.capacites = capacites;
 		this.societes = societes;
@@ -94,6 +96,7 @@ class AnnuaireClientsContratImpl implements AnnuaireClientsContrat {
 		this.identite = identite;
 		this.acces = acces;
 		this.appartenances = appartenances;
+		this.lectures = lectures;
 	}
 
 	/**
@@ -265,6 +268,24 @@ class AnnuaireClientsContratImpl implements AnnuaireClientsContrat {
 		catch (AccesRefuseException e) {
 			throw new SecurityException("Accès refusé.");
 		}
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Optional<FicheDetaillee> ficheDetaillee(Long clientSocieteId) {
+		return lectures.ficheDetaillee(clientSocieteId);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<ContactFiche> contacts(Long clientSocieteId) {
+		return lectures.contacts(clientSocieteId);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<SiteFiche> sites(Long clientSocieteId) {
+		return lectures.sites(clientSocieteId);
 	}
 
 	private static ClientResume resume(SocieteIdentite s, LienClient lien, String nom) {

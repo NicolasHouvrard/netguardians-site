@@ -40,6 +40,51 @@ public interface AnnuaireClientsContrat {
 	 */
 	PorteeAcces entrerEspaceClient(Long userId, Long clientSocieteId);
 
+	/**
+	 * Fiche detaillee de la societe cliente (identite, fiscalite). Contrairement aux methodes ci-dessus, cette lecture
+	 * applique elle-meme la regle d'appartenance des fiches, a partir de l'identite courante (jamais d'une valeur de la
+	 * requete). Vide si la societe n'a pas de fiche lisible une fois l'acces accorde.
+	 *
+	 * <p>Par defaut (plugin qui implemente lui-meme ce contrat) : {@link UnsupportedOperationException}. Le noyau
+	 * l'implemente.</p>
+	 *
+	 * @throws SecurityException refus, quelle qu'en soit la cause (hors requete, societe inconnue, fiche d'un autre
+	 * partenaire, droit absent) : l'appelant ne doit pas distinguer les causes
+	 */
+	default Optional<FicheDetaillee> ficheDetaillee(Long clientSocieteId) {
+		throw new UnsupportedOperationException("ficheDetaillee");
+	}
+
+	/** Contacts de la fiche du client, meme regle et meme refus que {@link #ficheDetaillee}. Aucun compte de connexion. */
+	default List<ContactFiche> contacts(Long clientSocieteId) {
+		throw new UnsupportedOperationException("contacts");
+	}
+
+	/** Sites de la fiche du client, meme regle et meme refus que {@link #ficheDetaillee}. */
+	default List<SiteFiche> sites(Long clientSocieteId) {
+		throw new UnsupportedOperationException("sites");
+	}
+
+	/** Fiche detaillee d'un client : aucune donnee de connexion (mot de passe, jeton, identifiant de compte). */
+	record FicheDetaillee(Long clientSocieteId, IdentiteFiche identite, FiscaliteFiche fiscalite) {
+	}
+
+	record IdentiteFiche(String nom, String contactPrincipal, String email, String telephone, String siteWeb,
+			String adresse) {
+	}
+
+	/** {@code zoneFiscale} : FRANCE, EU ou OUTSIDE_EU. */
+	record FiscaliteFiche(String siren, String siret, String naf, String formeJuridique, String villeRcs,
+			String zoneFiscale, String tva) {
+	}
+
+	/** Contact d'une fiche ; {@code id} est celui du contact (jamais un identifiant de compte de connexion). */
+	record ContactFiche(Long id, String nom, String email, String telephone, String fonction) {
+	}
+
+	record SiteFiche(Long id, String nom, String adresse) {
+	}
+
 	/** Perimetre accorde : la societe cliente et les droits effectifs (droits du manager dans la limite du plafond). */
 	record PorteeAcces(Long societeId, Set<String> droitsEffectifs) {
 
