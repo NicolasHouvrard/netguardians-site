@@ -37,7 +37,7 @@
 
 ---
 
-### Tâche 1 : service `FicheAcces` et sa matrice de tests
+### Task 1: service `FicheAcces` et sa matrice de tests
 
 **Fichiers :**
 - Créer : `src/main/java/com/logicielpourtous/site/features/clients/FicheAcces.java` (service, `public`, exposé hors du paquet `clients` si le module Modulith l'exige : `@NamedInterface`/`package-info`, voir l'existant)
@@ -60,7 +60,7 @@
 - [ ] **Étape 5 : vérifier la modularité** — `ModularityTests` vert. Si un cycle apparaît, déplacer l'accès aux fiches dans le paquet `customers` (le service lit alors le registre par une interface déjà exposée) et le consigner dans le journal du plan.
 - [ ] **Étape 6 : commit** — `git add` des fichiers de la tâche, message « feat: regle d'appartenance des fiches clients ».
 
-### Tâche 2 : `CustomerController` appliquant la règle
+### Task 2: `CustomerController` appliquant la règle
 
 **Fichiers :**
 - Modifier : `features/customers/CustomerController.java`, `features/customers/CustomerRepository.java` (requête par liste d'identifiants), gabarits `intra/customers/*` si un champ change
@@ -75,7 +75,7 @@
 - [ ] **Étape 4 : lancer, constater le succès** — Attendu : verts, plus `CustomerController*Test` existants verts.
 - [ ] **Étape 5 : commit** — « feat: les ecrans de fiches clients appliquent la regle d'appartenance ».
 
-### Tâche 3 : `ContactController` et `SiteController`
+### Task 3: `ContactController` et `SiteController`
 
 **Fichiers :**
 - Modifier : `features/customers/ContactController.java`, `features/customers/SiteController.java`
@@ -89,7 +89,7 @@
 - [ ] **Étape 4 : constater le succès** (tests existants de ces contrôleurs inclus).
 - [ ] **Étape 5 : commit** — « feat: contacts et sites rattaches a la regle d'appartenance ».
 
-### Tâche 4 : contrat SDK — lectures de la fiche
+### Task 4: contrat SDK — lectures de la fiche
 
 **Fichiers :**
 - Modifier : `src/sdk/java/com/logicielpourtous/site/sdk/AnnuaireClientsContrat.java` (ajouts compatibles), `features/clients/AnnuaireClientsContratImpl.java`
@@ -107,7 +107,7 @@
 - [ ] **Étape 4 : constater le succès** ; vérifier aussi la compilation de l'archive SDK et `ModularityTests`.
 - [ ] **Étape 5 : commit** — « feat: lectures de la fiche societe offertes aux plugins ».
 
-### Tâche 5 : traçabilité et contrôle de fin de chantier
+### Task 5: traçabilité et contrôle de fin de chantier
 
 **Fichiers :**
 - Modifier : service de journal existant (`audit` ou `JournalAccesPartenaire`, selon l'existant) ; `FicheAcces` ou les contrôleurs pour tracer
