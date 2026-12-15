@@ -18,24 +18,24 @@ import com.logicielpourtous.site.features.user.UserRepository;
  * l'ADMIN, et les comptes concernes suivent la suppression.
  */
 @Component
-class ComptesDesContacts {
+public class ComptesDesContacts {
 
-    static final String ACTION_IMPOSSIBLE = "Action impossible pour ce compte.";
-    static final String ADRESSE_GEREE_PAR_SSO =
+    public static final String ACTION_IMPOSSIBLE = "Action impossible pour ce compte.";
+    public static final String ADRESSE_GEREE_PAR_SSO =
             "L'adresse de ce compte est gérée par la connexion unique et ne peut pas être changée ici.";
 
     private final FicheAcces ficheAcces;
     private final UserRepository userRepository;
     private final PortalUserService portalUserService;
 
-    ComptesDesContacts(FicheAcces ficheAcces, UserRepository userRepository, PortalUserService portalUserService) {
+    public ComptesDesContacts(FicheAcces ficheAcces, UserRepository userRepository, PortalUserService portalUserService) {
         this.ficheAcces = ficheAcces;
         this.userRepository = userRepository;
         this.portalUserService = portalUserService;
     }
 
     /** Refus indiscernable de celui d'une fiche hors perimetre. */
-    void exigerAdmin() {
+    public void exigerAdmin() {
         if (!ficheAcces.estAdmin()) {
             throw new AccesRefuseException();
         }
@@ -45,11 +45,14 @@ class ComptesDesContacts {
      * Garde-fous avant de modifier un contact existant : sans compte, rien a verifier ; avec compte, ADMIN, compte
      * gerable depuis les ecrans de fiche et adresse modifiable. Retourne le message d'erreur a afficher, ou vide.
      */
-    Optional<String> refusDeModification(Contact contact, Long customerId, String nouvelEmail) {
+    public Optional<String> refusDeModification(Contact contact, Long customerId, String nouvelEmail,
+            boolean adminRequis) {
         if (contact.getUserId() == null) {
             return Optional.empty();
         }
-        exigerAdmin();
+        if (adminRequis) {
+            exigerAdmin();
+        }
         Optional<User> compte = userRepository.findById(contact.getUserId());
         if (compte.filter(u -> !portalUserService.gerableDepuisLesEcransClients(u, customerId)).isPresent()) {
             return Optional.of(ACTION_IMPOSSIBLE);
@@ -61,7 +64,7 @@ class ComptesDesContacts {
     }
 
     /** Reporte le nom et l'adresse du contact sur son compte. */
-    void propagerAuCompte(Contact contact, String email) {
+    public void propagerAuCompte(Contact contact, String email) {
         if (contact.getUserId() == null) {
             return;
         }
@@ -76,15 +79,22 @@ class ComptesDesContacts {
 
     /**
      * Supprime les comptes de ces contacts avant leur suppression. Sans compte : rien a faire, aucun role exige.
-     * Avec compte : ADMIN seulement, et refus (meme 404) si l'un des comptes n'est pas gerable depuis les ecrans.
-     * Retourne faux, sans rien supprimer, si un compte n'est pas gerable.
+     * Avec compte : ADMIN exige si {@code adminRequis} (ecrans de l'intranet ; l'espace client, lui, agit sur sa propre
+     * societe). Retourne faux, sans rien supprimer, si un compte n'est pas gerable depuis les ecrans de fiche
+     * ({@link PortalUserService#gerableDepuisLesEcransClients}) ; cette verification est toujours satisfaite pour un
+     * administrateur Spring, qui peut tout gerer : elle ne protege que les autres roles.
+     *
+     * <p>A appeler dans la transaction qui supprime aussi les contacts (voir {@link SuppressionsClient}) : les comptes
+     * ne doivent pas disparaitre si la suppression suivante echoue.</p>
      */
-    boolean supprimerLesComptes(Collection<Contact> contacts, Long customerId) {
+    boolean supprimerLesComptes(Collection<Contact> contacts, Long customerId, boolean adminRequis) {
         List<Long> userIds = contacts.stream().map(Contact::getUserId).filter(java.util.Objects::nonNull).toList();
         if (userIds.isEmpty()) {
             return true;
         }
-        exigerAdmin();
+        if (adminRequis) {
+            exigerAdmin();
+        }
         List<User> comptes = userIds.stream().map(userRepository::findById).flatMap(Optional::stream).toList();
         if (comptes.stream().anyMatch(u -> !portalUserService.gerableDepuisLesEcransClients(u, customerId))) {
             return false;

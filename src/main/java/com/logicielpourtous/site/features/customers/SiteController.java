@@ -17,13 +17,11 @@ public class SiteController {
     private final CustomerRepository customerRepository;
 
     private final FicheAcces ficheAcces;
-    private final ContactRepository contactRepository;
-    private final ComptesDesContacts comptes;
+    private final SuppressionsClient suppressions;
 
     public SiteController(SiteRepository siteRepository, CustomerRepository customerRepository,
-                          FicheAcces ficheAcces, ContactRepository contactRepository, ComptesDesContacts comptes) {
-        this.contactRepository = contactRepository;
-        this.comptes = comptes;
+                          FicheAcces ficheAcces, SuppressionsClient suppressions) {
+        this.suppressions = suppressions;
         this.siteRepository = siteRepository;
         this.customerRepository = customerRepository;
         this.ficheAcces = ficheAcces;
@@ -144,14 +142,12 @@ public class SiteController {
                          Model model) {
         ficheAcces.exigerModification(customerId);
         ficheDe(customerId);
-        Site site = siteDeLaFiche(customerId, id);
-        // Supprimer un site supprime ses contacts : ceux qui ont un compte ne partent qu'avec leur compte, par l'ADMIN.
-        if (!comptes.supprimerLesComptes(contactRepository.findBySiteId(id), customerId)) {
+        siteDeLaFiche(customerId, id);
+        // Supprimer un site supprime ses contacts : ceux qui ont un compte ne partent qu'avec leur compte, par
+        // l'ADMIN, le tout dans une seule transaction.
+        if (!suppressions.supprimerSite(id, customerId, true)) {
             throw new AccesRefuseException();
         }
-        siteRepository.delete(site);
-        // Ecrit la suppression avant de recharger la fiche et sa liste de sites.
-        siteRepository.flush();
         Customer customer = ficheDe(customerId);
         model.addAttribute("customer", customer);
         return "feature/customers/sites/_fragments :: sites-list";

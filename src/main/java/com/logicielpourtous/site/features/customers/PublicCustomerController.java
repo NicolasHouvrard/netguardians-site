@@ -19,17 +19,14 @@ public class PublicCustomerController {
     private final CustomerRepository       customerRepository;
     private final SiteRepository           siteRepository;
     private final FicheAcces               ficheAcces;
-    private final ContactRepository        contactRepository;
-    private final ComptesDesContacts       comptes;
+    private final SuppressionsClient       suppressions;
 
     public PublicCustomerController(CustomerRepository customerRepository,
                                     SiteRepository siteRepository,
                                     FicheAcces ficheAcces,
-                                    ContactRepository contactRepository,
-                                    ComptesDesContacts comptes) {
+                                    SuppressionsClient suppressions) {
         this.ficheAcces           = ficheAcces;
-        this.contactRepository    = contactRepository;
-        this.comptes              = comptes;
+        this.suppressions         = suppressions;
         this.customerRepository   = customerRepository;
         this.siteRepository       = siteRepository;
     }
@@ -107,10 +104,9 @@ public class PublicCustomerController {
     public String delete(@PathVariable Long id, RedirectAttributes redirectAttributes) {
         ficheAcces.exigerModification(id);
         // Supprimer une fiche supprime ses contacts : ceux qui ont un compte ne partent qu'avec leur compte, par l'ADMIN.
-        if (!comptes.supprimerLesComptes(contactRepository.findByCustomerId(id), id)) {
+        if (!suppressions.supprimerFiche(id, true)) {
             throw new AccesRefuseException();
         }
-        customerRepository.deleteById(id);
         redirectAttributes.addFlashAttribute("message", "Client supprimé.");
         return "redirect:/intra/customers";
     }

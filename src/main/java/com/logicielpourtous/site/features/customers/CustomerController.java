@@ -34,7 +34,7 @@ public class CustomerController {
     private final ContactRepository         contactRepository;
     private final SiteRepository            siteRepository;
     private final FicheAcces                ficheAcces;
-    private final ComptesDesContacts        comptes;
+    private final SuppressionsClient        suppressions;
 
     public CustomerController(CustomerRepository customerRepository,
                               UserRepository userRepository,
@@ -43,7 +43,7 @@ public class CustomerController {
                               ContactRepository contactRepository,
                               SiteRepository siteRepository,
                               FicheAcces ficheAcces,
-                              ComptesDesContacts comptes) {
+                              SuppressionsClient suppressions) {
         this.customerRepository     = customerRepository;
         this.userRepository         = userRepository;
         this.portalUserService      = portalUserService;
@@ -51,7 +51,7 @@ public class CustomerController {
         this.contactRepository      = contactRepository;
         this.siteRepository         = siteRepository;
         this.ficheAcces             = ficheAcces;
-        this.comptes                = comptes;
+        this.suppressions           = suppressions;
     }
 
     /** Reserve a l'ADMIN : refus indiscernable de celui d'une fiche hors perimetre. */
@@ -490,15 +490,14 @@ public class CustomerController {
     @PostMapping("/{id}/sites/{sid}/delete")
     public String deleteSite(@PathVariable Long id, @PathVariable Long sid, RedirectAttributes ra) {
         ficheAcces.exigerModification(id);
-        Site site = siteRepository.findById(sid)
+        siteRepository.findById(sid)
                 .filter(s -> id.equals(s.getCustomer().getId()))
                 .orElseThrow(AccesRefuseException::new);
         // Supprimer un site supprime ses contacts : ceux qui ont un compte ne partent qu'avec leur compte, par l'ADMIN.
-        if (!comptes.supprimerLesComptes(contactRepository.findBySiteId(sid), id)) {
+        if (!suppressions.supprimerSite(sid, id, true)) {
             ra.addFlashAttribute("errorMessage", ComptesDesContacts.ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-sites";
         }
-        siteRepository.delete(site);
         ra.addFlashAttribute("successMessage", "Site supprimé.");
         return "redirect:/intra/customers/" + id + "#tab-sites";
     }

@@ -1,6 +1,10 @@
 package com.logicielpourtous.site.features.espace;
 
 import com.logicielpourtous.site.features.auth.CustomUserDetails;
+import com.logicielpourtous.site.features.clients.AccesRefuseException;
+import com.logicielpourtous.site.features.clients.FicheAcces;
+import com.logicielpourtous.site.features.customers.Customer;
+import java.util.List;
 import com.logicielpourtous.site.features.customers.CustomerRepository;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.security.core.Authentication;
@@ -18,9 +22,11 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 public class EspaceModulesAdvice {
 
     private final CustomerRepository customerRepository;
+    private final FicheAcces ficheAcces;
 
-    public EspaceModulesAdvice(CustomerRepository customerRepository) {
+    public EspaceModulesAdvice(CustomerRepository customerRepository, FicheAcces ficheAcces) {
         this.customerRepository = customerRepository;
+        this.ficheAcces = ficheAcces;
     }
 
     @ModelAttribute
@@ -31,7 +37,15 @@ public class EspaceModulesAdvice {
                 .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN")
                             || a.getAuthority().equals("ROLE_USER"));
         if (isInternal) {
-            model.addAttribute("allClients", customerRepository.findAll());
+            // Selecteur de client : les seules fiches du perimetre de l'utilisateur.
+            List<Customer> visibles;
+            try {
+                visibles = customerRepository.rechercherParmi(ficheAcces.fichesVisibles().toArray(Long[]::new), "");
+            }
+            catch (AccesRefuseException e) {
+                visibles = List.of();
+            }
+            model.addAttribute("allClients", visibles);
             model.addAttribute("portalViewClientId", session.getAttribute("portalViewClientId"));
         }
     }

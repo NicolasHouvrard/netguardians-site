@@ -23,19 +23,22 @@ public class ContactController {
     private final PortalUserService portalUserService;
     private final FicheAcces ficheAcces;
     private final ComptesDesContacts comptes;
+    private final SuppressionsClient suppressions;
 
     public ContactController(ContactRepository contactRepository,
                              CustomerRepository customerRepository,
                              SiteRepository siteRepository,
                              PortalUserService portalUserService,
                              FicheAcces ficheAcces,
-                             ComptesDesContacts comptes) {
+                             ComptesDesContacts comptes,
+                             SuppressionsClient suppressions) {
         this.contactRepository  = contactRepository;
         this.customerRepository = customerRepository;
         this.siteRepository     = siteRepository;
         this.portalUserService  = portalUserService;
         this.ficheAcces         = ficheAcces;
         this.comptes            = comptes;
+        this.suppressions       = suppressions;
     }
 
     /** Champs saisis dans les formulaires de contact ; le client, le site et le compte lié sont fixés ici. */
@@ -76,7 +79,7 @@ public class ContactController {
         if (id == null) return saisi;
         Contact existant = contactDeLaFiche(customerId, id);
         String email = saisi.getEmail() != null && !saisi.getEmail().isBlank() ? saisi.getEmail() : null;
-        Optional<String> refus = comptes.refusDeModification(existant, customerId, email);
+        Optional<String> refus = comptes.refusDeModification(existant, customerId, email, true);
         if (refus.isPresent()) {
             redirectAttributes.addFlashAttribute("errorMessage", refus.get());
             return null;
@@ -111,11 +114,10 @@ public class ContactController {
 
     /** Supprime le contact ; s'il a un compte de connexion, le compte part avec lui : ADMIN seulement. */
     private boolean supprimerContact(Contact contact, Long customerId, RedirectAttributes redirectAttributes) {
-        if (!comptes.supprimerLesComptes(List.of(contact), customerId)) {
+        if (!suppressions.supprimerContact(contact.getId(), customerId, true)) {
             redirectAttributes.addFlashAttribute("errorMessage", ComptesDesContacts.ACTION_IMPOSSIBLE);
             return false;
         }
-        contactRepository.delete(contact);
         return true;
     }
 
@@ -170,7 +172,7 @@ public class ContactController {
         Contact contact = contactDeLaFiche(customerId, contactId);
         Site site = siteFacultatifDeLaFiche(customerId, selectedSiteId);
         String cleanEmail = email != null && !email.isBlank() ? email : null;
-        Optional<String> refus = comptes.refusDeModification(contact, customerId, cleanEmail);
+        Optional<String> refus = comptes.refusDeModification(contact, customerId, cleanEmail, true);
         if (refus.isPresent()) {
             redirectAttributes.addFlashAttribute("errorMessage", refus.get());
             return "redirect:/intra/customers/" + customerId;
