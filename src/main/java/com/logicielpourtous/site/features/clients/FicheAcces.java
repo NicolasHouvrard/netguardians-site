@@ -2,8 +2,8 @@ package com.logicielpourtous.site.features.clients;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -57,64 +57,79 @@ public class FicheAcces {
         }
     }
 
+    /**
+     * Refus (meme exception que les autres) si l'identite est indisponible (hors requete, societe a choisir).
+     */
     @Transactional(readOnly = true)
     public boolean peutLire(Long customerId) {
-        if (customerId == null) {
-            return false;
-        }
-        IdentiteCourante moi = identite.courante();
-        if (!roleAutorise(moi)) {
+        IdentiteCourante moi = identiteOuRefus();
+        if (customerId == null || !roleAutorise(moi)) {
             return false;
         }
         List<SocieteIdentite> lignes = registre.findByFicheTypeAndFicheId(FICHE_TYPE, customerId);
         if (lignes.isEmpty()) {
-            return estAdmin(moi) && registre.ficheClientExiste(customerId);
+            return sansProprietaireVisible(moi, customerId);
         }
         if (lignes.size() != 1) {
             return false;
         }
-        Long societeId = moi.societeId();
         Long clientId = lignes.get(0).getId();
-        if (perimetreSupplementaire(moi).contains(clientId)) {
+        Optional<LienClient> lien = liens.findByClientSocieteId(clientId);
+        if (lien.isEmpty()) {
+            // Ligne de registre sans lien : fiche sans proprietaire, visible de l'ADMIN seul.
+            return sansProprietaireVisible(moi, customerId);
+        }
+        if (estAdmin(moi) && perimetreSupplementaire(moi).contains(clientId)) {
             return true;
         }
-        return capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.PARTENAIRE)
-                && capacites.existsBySocieteIdAndCapacite(clientId, TypeCapacite.CLIENT)
-                && liens.findByClientSocieteId(clientId)
-                        .map(l -> societeId.equals(l.getPartenaireSocieteId())).orElse(false);
+        Long societeId = moi.societeId();
+        return societeId != null && societeId.equals(lien.get().getPartenaireSocieteId())
+                && capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.PARTENAIRE)
+                && capacites.existsBySocieteIdAndCapacite(clientId, TypeCapacite.CLIENT);
     }
 
     /** Identifiants {@code customers} visibles de l'identite courante. */
     @Transactional(readOnly = true)
     public List<Long> fichesVisibles() {
-        IdentiteCourante moi = identite.courante();
+        IdentiteCourante moi = identiteOuRefus();
         if (!roleAutorise(moi)) {
             return List.of();
         }
         List<Long> visibles = new ArrayList<>();
         Long societeId = moi.societeId();
-        if (capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.PARTENAIRE)) {
-            List<Long> clients = liens.findByPartenaireSocieteId(societeId).stream()
-                    .map(LienClient::getClientSocieteId)
-                    .filter(id -> capacites.existsBySocieteIdAndCapacite(id, TypeCapacite.CLIENT))
-                    .collect(Collectors.toCollection(ArrayList::new));
-            clients.addAll(perimetreSupplementaire(moi));
-            if (!clients.isEmpty()) {
-                visibles.addAll(registre.fichesUniquesDesSocietes(clients));
-            }
+        if (societeId != null && capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.PARTENAIRE)) {
+            visibles.addAll(registre.fichesDuPartenaire(societeId));
         }
         if (estAdmin(moi)) {
-            visibles.addAll(registre.fichesClientsSansLigne());
+            Set<Long> supplementaires = perimetreSupplementaire(moi);
+            if (!supplementaires.isEmpty()) {
+                visibles.addAll(registre.fichesUniquesDesSocietes(supplementaires));
+            }
+            visibles.addAll(registre.fichesSansProprietaire());
         }
         return visibles.stream().distinct().toList();
     }
 
     public boolean estAdmin() {
-        return estAdmin(identite.courante());
+        return estAdmin(identiteOuRefus());
+    }
+
+    /** Fiche sans proprietaire : visible de l'ADMIN seul (meme sans societe active), si elle existe. */
+    private boolean sansProprietaireVisible(IdentiteCourante moi, Long customerId) {
+        return estAdmin(moi) && registre.ficheClientExiste(customerId);
+    }
+
+    private IdentiteCourante identiteOuRefus() {
+        try {
+            return identite.courante();
+        }
+        catch (IllegalStateException e) {
+            throw new AccesRefuseException();
+        }
     }
 
     /**
-     * Point d'extension : societes clientes supplementaires visibles de l'admin (clients des partenaires
+     * Point d'extension, reserve a l'ADMIN : societes clientes supplementaires visibles (clients des partenaires
      * secondaires). Vide pour l'instant.
      */
     private Set<Long> perimetreSupplementaire(IdentiteCourante moi) {
@@ -125,7 +140,8 @@ public class FicheAcces {
         return moi.roles().contains(ROLE_ADMIN);
     }
 
+    /** Role d'acces aux ecrans de gestion. La societe active n'est pas exigee ici : voir les cas par methode. */
     private static boolean roleAutorise(IdentiteCourante moi) {
-        return moi.societeId() != null && (moi.roles().contains(ROLE_ADMIN) || moi.roles().contains(ROLE_USER));
+        return moi.roles().contains(ROLE_ADMIN) || moi.roles().contains(ROLE_USER);
     }
 }

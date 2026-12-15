@@ -29,6 +29,8 @@ class FicheAccesTest {
     @Autowired private CapaciteSocieteRepository capacites;
     @Autowired private JdbcTemplate jdbc;
 
+    private static final java.util.concurrent.atomic.AtomicLong COMPTEUR = new java.util.concurrent.atomic.AtomicLong();
+
     private IdentiteContrat identite;
     private FicheAcces acces;
 
@@ -87,11 +89,15 @@ class FicheAccesTest {
 
     @Test
     void ficheAvecDeuxLignesDeRegistreRefusee() {
-        registrer(clientAutre, ficheClient);
+        // Deuxieme ligne sur un autre client VALIDE du meme partenaire : le refus ne tient qu'a l'unicite.
+        Long autreClient = societe(false, true);
+        lier(autreClient, partenaire);
+        registrer(autreClient, ficheClient);
         assertThat(acces.peutLire(ficheClient)).isFalse();
         assertThat(acces.fichesVisibles()).doesNotContain(ficheClient);
         agir(partenaire, "ROLE_ADMIN");
         assertThat(acces.peutLire(ficheClient)).isFalse();
+        assertThat(acces.fichesVisibles()).doesNotContain(ficheClient);
     }
 
     @Test
@@ -105,14 +111,30 @@ class FicheAccesTest {
     void clientSansCapaciteClientRefuse() {
         jdbc.update("DELETE FROM societe_capacites WHERE societe_id = ? AND capacite = 'CLIENT'", client);
         assertThat(acces.peutLire(ficheClient)).isFalse();
+        assertThat(acces.fichesVisibles()).doesNotContain(ficheClient);
     }
 
     @Test
-    void sansSocieteActiveRefuse() {
-        agir(null, "ROLE_ADMIN");
+    void sansSocieteActiveNonAdminRefuse() {
+        Long orpheline = fiche();
+        agir(null, "ROLE_USER");
         assertThat(acces.peutLire(ficheClient)).isFalse();
+        assertThat(acces.peutLire(orpheline)).isFalse();
         assertThat(acces.fichesVisibles()).isEmpty();
-        assertThat(catchThrowable(() -> acces.exigerLecture(ficheClient))).isInstanceOf(AccesRefuseException.class);
+        assertThat(catchThrowable(() -> acces.exigerLecture(orpheline))).isInstanceOf(AccesRefuseException.class);
+    }
+
+    @Test
+    void adminSansSocieteActiveNeVoitQueLesFichesSansProprietaire() {
+        Long orpheline = fiche();
+        Long sansLien = ficheRegistreSansLien();
+        agir(null, "ROLE_ADMIN");
+        assertThat(acces.peutLire(orpheline)).isTrue();
+        assertThat(acces.peutLire(sansLien)).isTrue();
+        acces.exigerModification(orpheline);
+        assertThat(acces.peutLire(ficheClient)).isFalse();
+        assertThat(acces.peutLire(ficheAutre)).isFalse();
+        assertThat(acces.fichesVisibles()).contains(orpheline, sansLien).doesNotContain(ficheClient, ficheAutre);
     }
 
     @Test
@@ -123,8 +145,15 @@ class FicheAccesTest {
     }
 
     @Test
-    void identiteAbsenteRefuse() {
+    void identiteNulleOuAbsenteRefuse() {
         assertThat(acces.peutLire(null)).isFalse();
+        when(identite.courante()).thenThrow(new IllegalStateException("pas d'identite"));
+        assertThat(catchThrowable(() -> acces.peutLire(ficheClient))).isInstanceOf(AccesRefuseException.class);
+        assertThat(catchThrowable(() -> acces.exigerLecture(ficheClient))).isInstanceOf(AccesRefuseException.class);
+        assertThat(catchThrowable(() -> acces.fichesVisibles())).isInstanceOf(AccesRefuseException.class);
+        assertThat(catchThrowable(() -> acces.estAdmin())).isInstanceOf(AccesRefuseException.class);
+        assertThat(catchThrowable(() -> acces.exigerLecture(ficheClient)).getMessage())
+                .isEqualTo(new AccesRefuseException().getMessage());
     }
 
     @Test
@@ -142,6 +171,25 @@ class FicheAccesTest {
         agir(partenaire, "ROLE_ADMIN");
         assertThat(acces.peutLire(ficheClient)).isTrue();
         assertThat(acces.peutLire(ficheAutre)).isFalse();
+        assertThat(acces.fichesVisibles()).contains(ficheClient).doesNotContain(ficheAutre);
+    }
+
+    @Test
+    void adminVoitFicheAvecRegistreMaisSansLien() {
+        Long sansLien = ficheRegistreSansLien();
+        assertThat(acces.peutLire(sansLien)).isFalse();
+        agir(partenaire, "ROLE_ADMIN");
+        assertThat(acces.peutLire(sansLien)).isTrue();
+        acces.exigerModification(sansLien);
+        assertThat(acces.fichesVisibles()).contains(sansLien);
+    }
+
+    @Test
+    void ficheDUnPartenaireInvisibleALAdminDUnAutrePartenaire() {
+        // Un lien existe : pas une fiche sans proprietaire, l admin d un autre partenaire ne la voit pas.
+        agir(autrePartenaire, "ROLE_ADMIN");
+        assertThat(acces.peutLire(ficheClient)).isFalse();
+        assertThat(acces.fichesVisibles()).doesNotContain(ficheClient);
     }
 
     @Test
@@ -171,13 +219,20 @@ class FicheAccesTest {
         assertThat(inconnue.getMessage()).isEqualTo(autre.getMessage());
     }
 
+    /** Fiche dont la ligne de registre existe (capacite CLIENT) mais qui n'a aucun lien partenaire. */
+    private Long ficheRegistreSansLien() {
+        Long societeSansLien = societe(false, true);
+        Long fiche = fiche();
+        registrer(societeSansLien, fiche);
+        return fiche;
+    }
+
     private void agir(Long societeId, String role) {
         when(identite.courante()).thenReturn(new IdentiteCourante(1L, Set.of(role), societeId, null, "PARTNER"));
     }
 
     private Long societe(boolean estPartenaire, boolean estClient) {
-        String n = UUID.randomUUID().toString().replaceAll("[^0-9]", "0");
-        String siren = n.substring(0, 9);
+        String siren = String.format("9%08d", (System.nanoTime() / 1000 + COMPTEUR.incrementAndGet()) % 100_000_000L);
         Long id = jdbc.queryForObject(
                 "INSERT INTO societes_identites (siren, tva, type) VALUES (?, ?, 'CLIENT') RETURNING id", Long.class,
                 siren, "FR" + siren);
