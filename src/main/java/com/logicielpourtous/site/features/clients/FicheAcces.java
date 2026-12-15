@@ -20,7 +20,7 @@ import com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante;
  *
  * <p>Une fiche est accessible a la societe active S si : l'utilisateur a un role d'acces aux ecrans de gestion
  * ({@code ADMIN} ou {@code USER}) ; la fiche est portee par exactement une ligne du registre, dont la societe a la
- * capacite CLIENT et pour partenaire referent S ; S a la capacite PARTENAIRE. L'{@code ADMIN} voit en plus les
+ * capacite CLIENT et pour partenaire referent S ; S a la capacite PARTENAIRE. L'{@code ADMIN} du partenaire principal voit en plus les
  * fiches sans ligne de registre. Echec ferme : meme refus, meme message, pour une fiche inconnue ou d'un autre
  * partenaire.</p>
  */
@@ -35,13 +35,16 @@ public class FicheAcces {
     private final SocieteIdentiteRepository registre;
     private final LienClientRepository liens;
     private final CapaciteSocieteRepository capacites;
+    private final PartenaireReferentService referent;
 
     public FicheAcces(IdentiteContrat identite, SocieteIdentiteRepository registre, LienClientRepository liens,
-            CapaciteSocieteRepository capacites) {
+            CapaciteSocieteRepository capacites,
+            PartenaireReferentService referent) {
         this.identite = identite;
         this.registre = registre;
         this.liens = liens;
         this.capacites = capacites;
+        this.referent = referent;
     }
 
     public void exigerLecture(Long customerId) {
@@ -76,7 +79,7 @@ public class FicheAcces {
         Long clientId = lignes.get(0).getId();
         Optional<LienClient> lien = liens.findByClientSocieteId(clientId);
         if (lien.isEmpty()) {
-            // Ligne de registre sans lien : fiche sans proprietaire, visible de l'ADMIN seul.
+            // Ligne de registre sans lien : fiche sans proprietaire, visible de l'ADMIN du partenaire principal seul.
             return sansProprietaireVisible(moi, customerId);
         }
         if (estAdmin(moi) && perimetreSupplementaire(moi).contains(clientId)) {
@@ -105,6 +108,8 @@ public class FicheAcces {
             if (!supplementaires.isEmpty()) {
                 visibles.addAll(registre.fichesUniquesDesSocietes(supplementaires));
             }
+        }
+        if (estAdminPrincipal(moi)) {
             visibles.addAll(registre.fichesSansProprietaire());
         }
         return visibles.stream().distinct().toList();
@@ -114,9 +119,34 @@ public class FicheAcces {
         return estAdmin(identiteOuRefus());
     }
 
-    /** Fiche sans proprietaire : visible de l'ADMIN seul (meme sans societe active), si elle existe. */
+    /**
+     * Role ADMIN du partenaire principal du serveur : societe active nulle (appartenance historique) ou societe
+     * par defaut ({@code app.clients.partenaire-defaut-societe-id}). Reglage absent ou invalide : seul le cas
+     * societe nulle. Les fiches sans proprietaire ne sont accessibles qu'a lui.
+     */
+    public boolean estAdminPrincipal() {
+        return estAdminPrincipal(identiteOuRefus());
+    }
+
+    private boolean estAdminPrincipal(IdentiteCourante moi) {
+        if (!estAdmin(moi)) {
+            return false;
+        }
+        Long societeId = moi.societeId();
+        if (societeId == null) {
+            return true;
+        }
+        try {
+            return societeId.equals(referent.partenaireDefaut());
+        }
+        catch (PartenaireDefautAbsentException e) {
+            return false;
+        }
+    }
+
+    /** Fiche sans proprietaire : visible de l'ADMIN du partenaire principal seul, si elle existe. */
     private boolean sansProprietaireVisible(IdentiteCourante moi, Long customerId) {
-        return estAdmin(moi) && registre.ficheClientExiste(customerId);
+        return estAdminPrincipal(moi) && registre.ficheClientExiste(customerId);
     }
 
     private IdentiteCourante identiteOuRefus() {

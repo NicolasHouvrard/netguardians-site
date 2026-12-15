@@ -32,6 +32,7 @@ class FicheAccesTest {
     private static final java.util.concurrent.atomic.AtomicLong COMPTEUR = new java.util.concurrent.atomic.AtomicLong();
 
     private IdentiteContrat identite;
+    private PartenaireReferentService referent;
     private FicheAcces acces;
 
     private Long partenaire;
@@ -44,7 +45,8 @@ class FicheAccesTest {
     @BeforeEach
     void preparer() {
         identite = mock(IdentiteContrat.class);
-        acces = new FicheAcces(identite, registre, liens, capacites);
+        referent = mock(PartenaireReferentService.class);
+        acces = new FicheAcces(identite, registre, liens, capacites, referent);
         partenaire = societe(true, false);
         autrePartenaire = societe(true, false);
         client = societe(false, true);
@@ -55,6 +57,7 @@ class FicheAccesTest {
         ficheAutre = fiche();
         registrer(client, ficheClient);
         registrer(clientAutre, ficheAutre);
+        when(referent.partenaireDefaut()).thenReturn(partenaire);
         agir(partenaire, "ROLE_USER");
     }
 
@@ -196,6 +199,44 @@ class FicheAccesTest {
     void adminNeVoitPasUneFicheInexistante() {
         agir(partenaire, "ROLE_ADMIN");
         assertThat(acces.peutLire(-42L)).isFalse();
+    }
+
+    @Test
+    void adminDUnPartenaireSecondaireNeVoitPasLesFichesSansProprietaire() {
+        Long orpheline = fiche();
+        Long sansLien = ficheRegistreSansLien();
+        agir(autrePartenaire, "ROLE_ADMIN");
+        for (Long f : new Long[] {orpheline, sansLien}) {
+            assertThat(acces.peutLire(f)).isFalse();
+            assertThat(catchThrowable(() -> acces.exigerLecture(f))).isInstanceOf(AccesRefuseException.class);
+            assertThat(catchThrowable(() -> acces.exigerModification(f))).isInstanceOf(AccesRefuseException.class);
+        }
+        assertThat(acces.fichesVisibles()).doesNotContain(orpheline, sansLien).contains(ficheAutre);
+        assertThat(acces.estAdmin()).isTrue();
+        assertThat(acces.estAdminPrincipal()).isFalse();
+    }
+
+    @Test
+    void adminDeLaSocieteParDefautVoitLesFichesSansProprietaire() {
+        Long orpheline = fiche();
+        agir(partenaire, "ROLE_ADMIN");
+        assertThat(acces.estAdminPrincipal()).isTrue();
+        assertThat(acces.peutLire(orpheline)).isTrue();
+        acces.exigerModification(orpheline);
+        assertThat(acces.fichesVisibles()).contains(orpheline);
+    }
+
+    @Test
+    void sansReglageParDefautSeulAdminSansSocieteVoitLesFichesSansProprietaire() {
+        Long orpheline = fiche();
+        when(referent.partenaireDefaut()).thenThrow(new PartenaireDefautAbsentException("absent"));
+        agir(partenaire, "ROLE_ADMIN");
+        assertThat(acces.peutLire(orpheline)).isFalse();
+        assertThat(acces.fichesVisibles()).doesNotContain(orpheline).contains(ficheClient);
+        assertThat(acces.estAdminPrincipal()).isFalse();
+        agir(null, "ROLE_ADMIN");
+        assertThat(acces.peutLire(orpheline)).isTrue();
+        assertThat(acces.estAdminPrincipal()).isTrue();
     }
 
     @Test

@@ -12,9 +12,6 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-import jakarta.servlet.http.HttpServletResponse;
-
-import java.io.IOException;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -54,15 +51,6 @@ public class CustomerController {
         this.ficheAcces             = ficheAcces;
     }
 
-    /**
-     * Refus d'acces a une fiche : 404, strictement le meme pour une fiche inconnue et pour une fiche hors perimetre
-     * (les deux cas levent la meme exception avant toute lecture de la fiche), page d'erreur 404 comprise.
-     */
-    @ExceptionHandler(AccesRefuseException.class)
-    public void ficheRefusee(HttpServletResponse response) throws IOException {
-        response.sendError(HttpServletResponse.SC_NOT_FOUND);
-    }
-
     /** Reserve a l'ADMIN : refus indiscernable de celui d'une fiche hors perimetre. */
     private void exigerAdmin() {
         if (!ficheAcces.estAdmin()) {
@@ -84,6 +72,7 @@ public class CustomerController {
 
         model.addAttribute("customers", all);
         model.addAttribute("q", q != null ? q : "");
+        model.addAttribute("estAdmin", ficheAcces.estAdmin());
         return "intra/customers/list";
     }
 
@@ -226,7 +215,7 @@ public class CustomerController {
         exigerGestionDesComptes(id);
         Contact contact = contactRepository.findById(cid)
                 .filter(c -> id.equals(c.getCustomer().getId()))
-                .orElseThrow();
+                .orElseThrow(AccesRefuseException::new);
         if (contact.getEmail() == null || contact.getEmail().isBlank()) {
             ra.addFlashAttribute("errorMessage", "Ce contact n'a pas d'email — impossible de créer un accès portail.");
             return "redirect:/intra/customers/" + id + "#tab-contacts";
@@ -251,7 +240,7 @@ public class CustomerController {
         exigerGestionDesComptes(id);
         Contact contact = contactRepository.findById(cid)
                 .filter(c -> id.equals(c.getCustomer().getId()))
-                .orElseThrow();
+                .orElseThrow(AccesRefuseException::new);
         if (contact.getUserId() != null) {
             if (compteNonGerable(contact.getUserId(), id)) {
                 ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
@@ -272,12 +261,12 @@ public class CustomerController {
         exigerGestionDesComptes(id);
         Contact contact = contactRepository.findById(cid)
                 .filter(c -> id.equals(c.getCustomer().getId()))
-                .orElseThrow();
+                .orElseThrow(AccesRefuseException::new);
         if (contact.getUserId() == null) {
             ra.addFlashAttribute("errorMessage", "Ce contact n'a pas d'accès portail.");
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
-        User user = userRepository.findById(contact.getUserId()).orElseThrow();
+        User user = userRepository.findById(contact.getUserId()).orElseThrow(AccesRefuseException::new);
         if (user.isSsoSeulement() || !portalUserService.gerableDepuisLesEcransClients(user, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
@@ -298,8 +287,8 @@ public class CustomerController {
         exigerGestionDesComptes(id);
         Contact contact = contactRepository.findById(cid)
                 .filter(c -> id.equals(c.getCustomer().getId()))
-                .orElseThrow();
-        User user = userRepository.findById(contact.getUserId()).orElseThrow();
+                .orElseThrow(AccesRefuseException::new);
+        User user = userRepository.findById(contact.getUserId()).orElseThrow(AccesRefuseException::new);
         if (!portalUserService.gerableDepuisLesEcransClients(user, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
@@ -315,8 +304,8 @@ public class CustomerController {
         exigerGestionDesComptes(id);
         Contact contact = contactRepository.findById(cid)
                 .filter(c -> id.equals(c.getCustomer().getId()))
-                .orElseThrow();
-        User user = userRepository.findById(contact.getUserId()).orElseThrow();
+                .orElseThrow(AccesRefuseException::new);
+        User user = userRepository.findById(contact.getUserId()).orElseThrow(AccesRefuseException::new);
         if (!portalUserService.gerableDepuisLesEcransClients(user, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
@@ -332,7 +321,7 @@ public class CustomerController {
         ficheAcces.exigerModification(id);
         Contact contact = contactRepository.findById(cid)
                 .filter(c -> id.equals(c.getCustomer().getId()))
-                .orElseThrow();
+                .orElseThrow(AccesRefuseException::new);
         if (contact.getUserId() != null) {
             // Supprimer un contact qui a un compte supprime le compte : ADMIN seulement.
             exigerAdmin();
@@ -462,7 +451,7 @@ public class CustomerController {
         return userRepository.findById(userId)
                 .filter(u -> id.equals(u.getCustomerId()))
                 .filter(u -> contactRepository.existsByCustomerIdAndUserId(id, u.getId()))
-                .orElseThrow();
+                .orElseThrow(AccesRefuseException::new);
     }
 
     // ── Sites ─────────────────────────────────────────────────────────────
@@ -492,7 +481,7 @@ public class CustomerController {
         ficheAcces.exigerModification(id);
         Site site = siteRepository.findById(sid)
                 .filter(s -> id.equals(s.getCustomer().getId()))
-                .orElseThrow();
+                .orElseThrow(AccesRefuseException::new);
         siteRepository.delete(site);
         ra.addFlashAttribute("successMessage", "Site supprimé.");
         return "redirect:/intra/customers/" + id + "#tab-sites";

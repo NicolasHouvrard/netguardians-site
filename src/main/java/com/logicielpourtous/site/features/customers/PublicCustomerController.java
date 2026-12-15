@@ -2,6 +2,9 @@ package com.logicielpourtous.site.features.customers;
 
 import java.util.ArrayList;
 
+import com.logicielpourtous.site.features.clients.AccesRefuseException;
+import com.logicielpourtous.site.features.clients.FicheAcces;
+
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -16,9 +19,12 @@ public class PublicCustomerController {
 
     private final CustomerRepository       customerRepository;
     private final SiteRepository           siteRepository;
+    private final FicheAcces               ficheAcces;
 
     public PublicCustomerController(CustomerRepository customerRepository,
-                                    SiteRepository siteRepository) {
+                                    SiteRepository siteRepository,
+                                    FicheAcces ficheAcces) {
+        this.ficheAcces           = ficheAcces;
         this.customerRepository   = customerRepository;
         this.siteRepository       = siteRepository;
     }
@@ -31,6 +37,7 @@ public class PublicCustomerController {
 
     @GetMapping("/add")
     public String addForm(Model model) {
+        reserverALAdmin();
         model.addAttribute("customer", new Customer());
         return "feature/customers/form";
     }
@@ -40,6 +47,11 @@ public class PublicCustomerController {
                        BindingResult result,
                        RedirectAttributes redirectAttributes) {
 
+        if (customer.getId() == null) {
+            reserverALAdmin(); // fiche creee sans proprietaire : ADMIN seulement
+        } else {
+            ficheAcces.exigerModification(customer.getId());
+        }
         if (result.hasErrors()) {
             return "feature/customers/form";
         }
@@ -81,8 +93,15 @@ public class PublicCustomerController {
 
     @PostMapping("/delete/{id}")
     public String delete(@PathVariable Long id, RedirectAttributes redirectAttributes) {
+        ficheAcces.exigerModification(id);
         customerRepository.deleteById(id);
         redirectAttributes.addFlashAttribute("message", "Client supprimé.");
         return "redirect:/intra/customers";
+    }
+
+    private void reserverALAdmin() {
+        if (!ficheAcces.estAdmin()) {
+            throw new AccesRefuseException();
+        }
     }
 }
