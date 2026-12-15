@@ -12,6 +12,7 @@ import org.springframework.stereotype.Repository;
 public interface ContactRepository extends JpaRepository<Contact, Long> {
 
     List<Contact> findByCustomerId(Long customerId);
+    List<Contact> findBySiteId(Long siteId);
     Optional<Contact> findFirstByEmail(String email);
     Optional<Contact> findByUserId(Long userId);
 

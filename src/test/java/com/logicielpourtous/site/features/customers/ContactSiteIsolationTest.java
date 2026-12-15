@@ -330,6 +330,55 @@ class ContactSiteIsolationTest {
     }
 
     @Test
+    void modificationDeContactAvecCompteParLesFormulairesReserveeAAdmin() throws Exception {
+        Compte c = compte(ficheMienne);
+        Long site = siteDe(ficheMienne);
+        String base = "/intra/customers/" + ficheMienne;
+        List<String> chemins = List.of(base + "/contacts/save", base + "/sites/" + site + "/contacts/save");
+        for (String chemin : chemins) {
+            MvcResult refus = mockMvc.perform(post(chemin).param("id", String.valueOf(c.contactId()))
+                    .param("firstName", "Autre").param("lastName", "Nom")
+                    .param("email", "autre-" + marque + "@exemple.org")
+                    .with(user(personnel("ROLE_USER"))).with(csrf())).andReturn();
+            assertThat(refus.getResponse().getStatus()).as(chemin).isEqualTo(404);
+        }
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(contactRepository.findById(c.contactId()).orElseThrow().getFirstName()).isEqualTo("A");
+        assertThat(contactRepository.findById(c.contactId()).orElseThrow().getEmail()).isEqualTo(c.email());
+        assertThat(userRepository.findById(c.userId()).orElseThrow().getEmail()).isEqualTo(c.email());
+
+        // L'ADMIN passe par les memes garde-fous que /update : contact ET compte mis a jour.
+        agir("ROLE_ADMIN");
+        MvcResult ok = mockMvc.perform(post(base + "/contacts/save").param("id", String.valueOf(c.contactId()))
+                .param("firstName", "Autre").param("lastName", "Nom")
+                .param("email", "autre-" + marque + "@exemple.org")
+                .with(user(personnel("ROLE_ADMIN"))).with(csrf())).andReturn();
+        assertThat(ok.getResponse().getStatus()).isEqualTo(302);
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(contactRepository.findById(c.contactId()).orElseThrow().getFirstName()).isEqualTo("Autre");
+        assertThat(userRepository.findById(c.userId()).orElseThrow().getFullName()).isEqualTo("Autre Nom");
+        assertThat(userRepository.findById(c.userId()).orElseThrow().getEmail())
+                .isEqualTo("autre-" + marque + "@exemple.org");
+    }
+
+    @Test
+    void modificationDeContactSansCompteParLesFormulairesInchangee() throws Exception {
+        Compte c = contactSansCompte(ficheMienne);
+        String base = "/intra/customers/" + ficheMienne;
+
+        MvcResult ok = mockMvc.perform(post(base + "/contacts/save").param("id", String.valueOf(c.contactId()))
+                .param("firstName", "Autre").param("lastName", "Nom").param("email", c.email())
+                .with(user(personnel("ROLE_USER"))).with(csrf())).andReturn();
+
+        assertThat(ok.getResponse().getStatus()).isEqualTo(302);
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(contactRepository.findById(c.contactId()).orElseThrow().getFirstName()).isEqualTo("Autre");
+    }
+
+    @Test
     void creationDeContactParUnNonAdminNeCreeAucunCompte() throws Exception {
         String base = "/intra/customers/" + ficheMienne;
         String e1 = "n1-" + marque + "@exemple.org";

@@ -296,7 +296,17 @@ class CustomerControllerIsolationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM customers WHERE companyname = ?", Integer.class, nom))
                 .isZero();
 
+        // Admin d'un partenaire secondaire : meme 404.
         agir(partenaire, "ROLE_ADMIN");
+        assertThat(mockMvc.perform(post("/intra/customers/save").param("companyName", nom)
+                .with(user(personnel("ROLE_ADMIN"))).with(csrf())).andReturn().getResponse().getStatus())
+                .isEqualTo(404);
+        assertThat(mockMvc.perform(get("/intra/customers/add").with(user(personnel("ROLE_ADMIN"))))
+                .andReturn().getResponse().getStatus()).isEqualTo(404);
+
+        agir(null, "ROLE_ADMIN"); // admin du partenaire principal
+        assertThat(mockMvc.perform(get("/intra/customers/add").with(user(personnel("ROLE_ADMIN"))))
+                .andReturn().getResponse().getStatus()).isEqualTo(200);
         MvcResult ok = mockMvc.perform(post("/intra/customers/save").param("companyName", nom)
                 .with(user(personnel("ROLE_ADMIN"))).with(csrf())).andReturn();
         assertThat(ok.getResponse().getStatus()).isEqualTo(302);
@@ -312,12 +322,16 @@ class CustomerControllerIsolationTest {
         String lienNouveau = "/intra/customers/new";
         String pourUser = mockMvc.perform(get("/intra/customers").with(user(personnel("ROLE_USER"))))
                 .andReturn().getResponse().getContentAsString();
-        agir(partenaire, "ROLE_ADMIN");
-        String pourAdmin = mockMvc.perform(get("/intra/customers").with(user(personnel("ROLE_ADMIN"))))
+        agir(partenaire, "ROLE_ADMIN"); // admin d'un partenaire secondaire
+        String pourSecondaire = mockMvc.perform(get("/intra/customers").with(user(personnel("ROLE_ADMIN"))))
+                .andReturn().getResponse().getContentAsString();
+        agir(null, "ROLE_ADMIN"); // admin du partenaire principal
+        String pourPrincipal = mockMvc.perform(get("/intra/customers").with(user(personnel("ROLE_ADMIN"))))
                 .andReturn().getResponse().getContentAsString();
 
         assertThat(pourUser).doesNotContain(lienNouveau);
-        assertThat(pourAdmin).contains(lienNouveau);
+        assertThat(pourSecondaire).doesNotContain(lienNouveau);
+        assertThat(pourPrincipal).contains(lienNouveau);
     }
 
     // ---------- comptes de connexion : ADMIN seulement ----------
@@ -420,7 +434,7 @@ class CustomerControllerIsolationTest {
         // Visible de l'ADMIN principal, invisible de l'ADMIN d'un autre partenaire et du partenaire non admin.
         assertThat(mockMvc.perform(get("/intra/customers/{id}", id).with(user(personnel("ROLE_ADMIN"))))
                 .andReturn().getResponse().getStatus()).isEqualTo(200);
-        agir(partenaire, "ROLE_ADMIN");
+        agir(partenaire, "ROLE_ADMIN"); // admin d'un partenaire secondaire
         assertThat(mockMvc.perform(get("/intra/customers/{id}", id).with(user(personnel("ROLE_ADMIN"))))
                 .andReturn().getResponse().getStatus()).isEqualTo(404);
         agir(partenaire, "ROLE_USER");
@@ -437,9 +451,108 @@ class CustomerControllerIsolationTest {
                 .with(user(personnel("ROLE_USER"))).with(csrf())).andReturn();
 
         assertThat(res.getResponse().getStatus()).isEqualTo(404);
+        agir(partenaire, "ROLE_ADMIN"); // admin d'un partenaire secondaire : meme refus
+        assertThat(mockMvc.perform(post("/intra/customers").param("companyName", nom)
+                .with(user(personnel("ROLE_ADMIN"))).with(csrf())).andReturn().getResponse().getStatus())
+                .isEqualTo(404);
+        assertThat(mockMvc.perform(get("/intra/customers/new").with(user(personnel("ROLE_ADMIN"))))
+                .andReturn().getResponse().getStatus()).isEqualTo(404);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM customers WHERE companyname = ?", Integer.class, nom))
                 .isZero();
     }
+
+    // ---------- suppression avec comptes ; enregistrement sans effet sur les collections ----------
+
+    @Test
+    void suppressionDeFicheAvecCompteReserveeAAdmin() throws Exception {
+        Compte c = compte(ficheMienne);
+
+        MvcResult refus = mockMvc.perform(post("/intra/customers/delete/{id}", ficheMienne)
+                .with(user(personnel("ROLE_USER"))).with(csrf())).andReturn();
+
+        assertThat(refus.getResponse().getStatus()).isEqualTo(404);
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(customerRepository.findById(ficheMienne)).isPresent();
+        assertThat(contactRepository.findById(c.contactId())).isPresent();
+        assertThat(userRepository.findById(c.userId())).isPresent();
+
+        agir(partenaire, "ROLE_ADMIN");
+        MvcResult ok = mockMvc.perform(post("/intra/customers/delete/{id}", ficheMienne)
+                .with(user(personnel("ROLE_ADMIN"))).with(csrf())).andReturn();
+        assertThat(ok.getResponse().getStatus()).isEqualTo(302);
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(customerRepository.findById(ficheMienne)).isEmpty();
+        assertThat(contactRepository.findById(c.contactId())).isEmpty();
+        assertThat(userRepository.findById(c.userId())).isEmpty();
+    }
+
+    @Test
+    void suppressionDeSiteAvecCompteReserveeAAdmin() throws Exception {
+        Long site = siteDe(ficheMienne);
+        Compte c = compte(ficheMienne);
+        jdbc.update("UPDATE contacts SET site_id = ? WHERE id = ?", site, c.contactId());
+        entityManager.clear();
+
+        MvcResult refus = mockMvc.perform(post("/intra/customers/{id}/sites/{sid}/delete", ficheMienne, site)
+                .with(user(personnel("ROLE_USER"))).with(csrf())).andReturn();
+        MvcResult refusApi = mockMvc.perform(
+                org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .delete("/intra/customers/{id}/sites/delete/{sid}", ficheMienne, site)
+                        .with(user(personnel("ROLE_USER"))).with(csrf())).andReturn();
+
+        assertThat(refus.getResponse().getStatus()).isEqualTo(404);
+        assertThat(refusApi.getResponse().getStatus()).isEqualTo(404);
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(siteRepository.findById(site)).isPresent();
+        assertThat(contactRepository.findById(c.contactId())).isPresent();
+        assertThat(userRepository.findById(c.userId())).isPresent();
+
+        agir(partenaire, "ROLE_ADMIN");
+        MvcResult ok = mockMvc.perform(post("/intra/customers/{id}/sites/{sid}/delete", ficheMienne, site)
+                .with(user(personnel("ROLE_ADMIN"))).with(csrf())).andReturn();
+        assertThat(ok.getResponse().getStatus()).isEqualTo(302);
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(siteRepository.findById(site)).isEmpty();
+        assertThat(contactRepository.findById(c.contactId())).isEmpty();
+        assertThat(userRepository.findById(c.userId())).isEmpty();
+    }
+
+    @Test
+    void suppressionDeSiteSansCompteInchangeePourUnUser() throws Exception {
+        Long site = siteDe(ficheMienne);
+
+        MvcResult ok = mockMvc.perform(post("/intra/customers/{id}/sites/{sid}/delete", ficheMienne, site)
+                .with(user(personnel("ROLE_USER"))).with(csrf())).andReturn();
+
+        assertThat(ok.getResponse().getStatus()).isEqualTo(302);
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(siteRepository.findById(site)).isEmpty();
+    }
+
+    @Test
+    void enregistrementDeFicheAvecIdentifiantNeVidePasLesContactsNiLesSites() throws Exception {
+        Compte c = compte(ficheMienne);
+        Long site = siteDe(ficheMienne);
+
+        MvcResult res = mockMvc.perform(post("/intra/customers/save").param("id", String.valueOf(ficheMienne))
+                .param("companyName", "Renommee " + marque).with(user(personnel("ROLE_USER"))).with(csrf()))
+                .andReturn();
+
+        assertThat(res.getResponse().getStatus()).isEqualTo(302);
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(contactRepository.findById(c.contactId())).isPresent();
+        assertThat(siteRepository.findById(site)).isPresent();
+        assertThat(customerRepository.findById(ficheMienne).orElseThrow().getCompanyName())
+                .isEqualTo("Renommee " + marque);
+    }
+
+    @Autowired private SiteRepository siteRepository;
 
     // ---------- outils ----------
 
@@ -499,8 +612,6 @@ class CustomerControllerIsolationTest {
         entityManager.clear();
         return new Compte(c.getId(), u.getId(), u.getEmail(), u.getPassword());
     }
-
-    @Autowired private SiteRepository siteRepository;
 
     private Long siteDe(Long ficheId) {
         Site site = new Site();

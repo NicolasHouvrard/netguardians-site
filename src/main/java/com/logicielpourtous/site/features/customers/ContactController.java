@@ -3,7 +3,6 @@ package com.logicielpourtous.site.features.customers;
 import com.logicielpourtous.site.features.clients.AccesRefuseException;
 import com.logicielpourtous.site.features.clients.FicheAcces;
 import com.logicielpourtous.site.features.portal.PortalUserService;
-import com.logicielpourtous.site.features.user.UserRepository;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.WebDataBinder;
@@ -12,6 +11,9 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import jakarta.servlet.http.HttpServletResponse;
 
+import java.util.List;
+import java.util.Optional;
+
 @Controller
 public class ContactController {
 
@@ -19,34 +21,27 @@ public class ContactController {
     private final CustomerRepository customerRepository;
     private final SiteRepository siteRepository;
     private final PortalUserService portalUserService;
-    private final UserRepository userRepository;
     private final FicheAcces ficheAcces;
+    private final ComptesDesContacts comptes;
 
     public ContactController(ContactRepository contactRepository,
                              CustomerRepository customerRepository,
                              SiteRepository siteRepository,
                              PortalUserService portalUserService,
-                             UserRepository userRepository,
-                             FicheAcces ficheAcces) {
+                             FicheAcces ficheAcces,
+                             ComptesDesContacts comptes) {
         this.contactRepository  = contactRepository;
         this.customerRepository = customerRepository;
         this.siteRepository     = siteRepository;
         this.portalUserService  = portalUserService;
-        this.userRepository     = userRepository;
         this.ficheAcces         = ficheAcces;
+        this.comptes            = comptes;
     }
 
     /** Champs saisis dans les formulaires de contact ; le client, le site et le compte lié sont fixés ici. */
     @InitBinder("contact")
     void champsDuFormulaire(WebDataBinder binder) {
         binder.setAllowedFields("firstName", "lastName", "email", "phone", "position");
-    }
-
-    /** Reserve a l'ADMIN : refus indiscernable de celui d'une fiche hors perimetre. */
-    private void exigerAdmin() {
-        if (!ficheAcces.estAdmin()) {
-            throw new AccesRefuseException();
-        }
     }
 
     private Customer ficheDe(Long customerId) {
@@ -74,16 +69,24 @@ public class ContactController {
 
     /**
      * Contact à enregistrer : le contact saisi s'il est nouveau, sinon le contact existant de ce client, dont seuls les
-     * champs du formulaire changent.
+     * champs du formulaire changent. Un contact existant qui a un compte suit les mêmes garde-fous que la route
+     * {@code /update} ; retourne {@code null} (message d'erreur posé) s'ils refusent.
      */
-    private Contact contactDuFormulaire(Long customerId, Long id, Contact saisi) {
+    private Contact contactDuFormulaire(Long customerId, Long id, Contact saisi, RedirectAttributes redirectAttributes) {
         if (id == null) return saisi;
         Contact existant = contactDeLaFiche(customerId, id);
+        String email = saisi.getEmail() != null && !saisi.getEmail().isBlank() ? saisi.getEmail() : null;
+        Optional<String> refus = comptes.refusDeModification(existant, customerId, email);
+        if (refus.isPresent()) {
+            redirectAttributes.addFlashAttribute("errorMessage", refus.get());
+            return null;
+        }
         existant.setFirstName(saisi.getFirstName());
         existant.setLastName(saisi.getLastName());
         existant.setEmail(saisi.getEmail());
         existant.setPhone(saisi.getPhone());
         existant.setPosition(saisi.getPosition());
+        comptes.propagerAuCompte(existant, email);
         return existant;
     }
 
@@ -108,14 +111,9 @@ public class ContactController {
 
     /** Supprime le contact ; s'il a un compte de connexion, le compte part avec lui : ADMIN seulement. */
     private boolean supprimerContact(Contact contact, Long customerId, RedirectAttributes redirectAttributes) {
-        if (contact.getUserId() != null) {
-            exigerAdmin();
-            if (userRepository.findById(contact.getUserId())
-                    .filter(u -> !portalUserService.gerableDepuisLesEcransClients(u, customerId)).isPresent()) {
-                redirectAttributes.addFlashAttribute("errorMessage", "Action impossible pour ce compte.");
-                return false;
-            }
-            userRepository.findById(contact.getUserId()).ifPresent(userRepository::delete);
+        if (!comptes.supprimerLesComptes(List.of(contact), customerId)) {
+            redirectAttributes.addFlashAttribute("errorMessage", ComptesDesContacts.ACTION_IMPOSSIBLE);
+            return false;
         }
         contactRepository.delete(contact);
         return true;
@@ -146,8 +144,11 @@ public class ContactController {
                        RedirectAttributes redirectAttributes) {
         ficheAcces.exigerModification(customerId);
         Customer customer = ficheDe(customerId);
-        Contact contact = contactDuFormulaire(customerId, id, saisi);
         Site site = siteFacultatifDeLaFiche(customerId, selectedSiteId);
+        Contact contact = contactDuFormulaire(customerId, id, saisi, redirectAttributes);
+        if (contact == null) {
+            return "redirect:/intra/customers/edit/" + customerId + "#contacts-pane";
+        }
         contact.setCustomer(customer);
         contact.setSite(site);
         contactRepository.save(contact);
@@ -168,20 +169,10 @@ public class ContactController {
         ficheAcces.exigerModification(customerId);
         Contact contact = contactDeLaFiche(customerId, contactId);
         Site site = siteFacultatifDeLaFiche(customerId, selectedSiteId);
-        if (contact.getUserId() != null) {
-            // Modifier un contact qui a un compte modifie le compte (nom, adresse de connexion) : ADMIN seulement.
-            exigerAdmin();
-        }
-        if (contact.getUserId() != null && userRepository.findById(contact.getUserId())
-                .filter(u -> !portalUserService.gerableDepuisLesEcransClients(u, customerId)).isPresent()) {
-            redirectAttributes.addFlashAttribute("errorMessage", "Action impossible pour ce compte.");
-            return "redirect:/intra/customers/" + customerId;
-        }
         String cleanEmail = email != null && !email.isBlank() ? email : null;
-        if (contact.getUserId() != null && userRepository.findById(contact.getUserId())
-                .filter(u -> u.changementEmailInterdit(cleanEmail)).isPresent()) {
-            redirectAttributes.addFlashAttribute("errorMessage",
-                    "L'adresse de ce compte est gérée par la connexion unique et ne peut pas être changée ici.");
+        Optional<String> refus = comptes.refusDeModification(contact, customerId, cleanEmail);
+        if (refus.isPresent()) {
+            redirectAttributes.addFlashAttribute("errorMessage", refus.get());
             return "redirect:/intra/customers/" + customerId;
         }
         contact.setFirstName(firstName);
@@ -190,13 +181,7 @@ public class ContactController {
         contact.setPhone(phone != null && !phone.isBlank() ? phone : null);
         contact.setPosition(position != null && !position.isBlank() ? position : null);
         contact.setSite(site);
-        if (contact.getUserId() != null) {
-            userRepository.findById(contact.getUserId()).ifPresent(u -> {
-                u.setFullName(firstName + " " + lastName);
-                if (cleanEmail != null) u.changerEmail(cleanEmail);
-                userRepository.save(u);
-            });
-        }
+        comptes.propagerAuCompte(contact, cleanEmail);
         contactRepository.save(contact);
         redirectAttributes.addFlashAttribute("successMessage", firstName + " " + lastName + " mis à jour.");
         return "redirect:/intra/customers/" + customerId;
@@ -324,7 +309,10 @@ public class ContactController {
         siteDeLaFiche(customerId, siteId);
         Long targetSiteId = (selectedSiteId != null) ? selectedSiteId : siteId;
         Site site = siteDeLaFiche(customerId, targetSiteId);
-        Contact contact = contactDuFormulaire(customerId, id, saisi);
+        Contact contact = contactDuFormulaire(customerId, id, saisi, redirectAttributes);
+        if (contact == null) {
+            return "redirect:/intra/customers/" + customerId + "/sites/" + targetSiteId + "/contacts";
+        }
         contact.setCustomer(customer);
         contact.setSite(site);
         contactRepository.save(contact);

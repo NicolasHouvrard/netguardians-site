@@ -34,6 +34,7 @@ public class CustomerController {
     private final ContactRepository         contactRepository;
     private final SiteRepository            siteRepository;
     private final FicheAcces                ficheAcces;
+    private final ComptesDesContacts        comptes;
 
     public CustomerController(CustomerRepository customerRepository,
                               UserRepository userRepository,
@@ -41,7 +42,8 @@ public class CustomerController {
                               PasswordEncoder passwordEncoder,
                               ContactRepository contactRepository,
                               SiteRepository siteRepository,
-                              FicheAcces ficheAcces) {
+                              FicheAcces ficheAcces,
+                              ComptesDesContacts comptes) {
         this.customerRepository     = customerRepository;
         this.userRepository         = userRepository;
         this.portalUserService      = portalUserService;
@@ -49,11 +51,19 @@ public class CustomerController {
         this.contactRepository      = contactRepository;
         this.siteRepository         = siteRepository;
         this.ficheAcces             = ficheAcces;
+        this.comptes                = comptes;
     }
 
     /** Reserve a l'ADMIN : refus indiscernable de celui d'une fiche hors perimetre. */
     private void exigerAdmin() {
         if (!ficheAcces.estAdmin()) {
+            throw new AccesRefuseException();
+        }
+    }
+
+    /** Creation d'une fiche depuis l'ecran : fiche sans proprietaire, donc ADMIN du partenaire principal seul. */
+    private void exigerAdminPrincipal() {
+        if (!ficheAcces.estAdminPrincipal()) {
             throw new AccesRefuseException();
         }
     }
@@ -72,13 +82,13 @@ public class CustomerController {
 
         model.addAttribute("customers", all);
         model.addAttribute("q", q != null ? q : "");
-        model.addAttribute("estAdmin", ficheAcces.estAdmin());
+        model.addAttribute("peutCreerFiche", ficheAcces.estAdminPrincipal());
         return "intra/customers/list";
     }
 
     @GetMapping("/new")
     public String newForm(@RequestParam(required = false) String email, Model model) {
-        exigerAdmin();
+        exigerAdminPrincipal();
         model.addAttribute("prefillEmail", email);
         return "intra/customers/new";
     }
@@ -90,8 +100,9 @@ public class CustomerController {
                          @RequestParam(required = false) String phone,
                          @RequestParam(required = false) String website,
                          RedirectAttributes ra) {
-        // La fiche creee ici n'a pas de proprietaire (ligne de registre absente) : visible de l'ADMIN seul.
-        exigerAdmin();
+        // La fiche creee ici n'a pas de proprietaire (ligne de registre absente) : creation reservee a l'ADMIN du
+        // partenaire principal, seul a la voir ensuite.
+        exigerAdminPrincipal();
         Customer c = new Customer();
         c.setCompanyName(companyName);
         c.setContactName(contactName);
@@ -482,6 +493,11 @@ public class CustomerController {
         Site site = siteRepository.findById(sid)
                 .filter(s -> id.equals(s.getCustomer().getId()))
                 .orElseThrow(AccesRefuseException::new);
+        // Supprimer un site supprime ses contacts : ceux qui ont un compte ne partent qu'avec leur compte, par l'ADMIN.
+        if (!comptes.supprimerLesComptes(contactRepository.findBySiteId(sid), id)) {
+            ra.addFlashAttribute("errorMessage", ComptesDesContacts.ACTION_IMPOSSIBLE);
+            return "redirect:/intra/customers/" + id + "#tab-sites";
+        }
         siteRepository.delete(site);
         ra.addFlashAttribute("successMessage", "Site supprimé.");
         return "redirect:/intra/customers/" + id + "#tab-sites";
