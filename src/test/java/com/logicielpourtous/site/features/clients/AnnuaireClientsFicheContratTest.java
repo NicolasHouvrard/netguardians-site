@@ -45,6 +45,7 @@ class AnnuaireClientsFicheContratTest {
     @Autowired private UserRepository users;
     @Autowired private AppartenanceRepository appartenances;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private TraceAccesFiche trace;
     @Autowired private EntityManager em;
 
     private IdentiteContrat identite;
@@ -61,7 +62,7 @@ class AnnuaireClientsFicheContratTest {
     void preparer() {
         identite = mock(IdentiteContrat.class);
         PartenaireReferentService referent = mock(PartenaireReferentService.class);
-        FicheAcces acces = new FicheAcces(identite, registre, liens, capacites, referent);
+        FicheAcces acces = new FicheAcces(identite, registre, liens, capacites, referent, trace);
         LecturesFicheSociete lectures = new LecturesFicheSociete(acces, registre, em);
         contrat = new AnnuaireClientsContratImpl(liens, capacites, registre, null, null, null, null, users, null, null,
                 null, null, identite, null, appartenances, lectures);

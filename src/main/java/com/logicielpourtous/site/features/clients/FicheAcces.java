@@ -36,59 +36,109 @@ public class FicheAcces {
     private final LienClientRepository liens;
     private final CapaciteSocieteRepository capacites;
     private final PartenaireReferentService referent;
+    private final TraceAccesFiche trace;
 
     public FicheAcces(IdentiteContrat identite, SocieteIdentiteRepository registre, LienClientRepository liens,
             CapaciteSocieteRepository capacites,
-            PartenaireReferentService referent) {
+            PartenaireReferentService referent, TraceAccesFiche trace) {
         this.identite = identite;
         this.registre = registre;
         this.liens = liens;
         this.capacites = capacites;
         this.referent = referent;
+        this.trace = trace;
     }
 
+    /** Lecture depuis un ecran. Trace : acces du partenaire accorde, ou refus. */
     public void exigerLecture(Long customerId) {
-        if (!peutLire(customerId)) {
-            throw new AccesRefuseException();
-        }
+        controler(customerId, TraceAccesFiche.Operation.LECTURE, TraceAccesFiche.Provenance.ECRAN);
     }
 
     /** Aujourd'hui, modifier suit la meme regle que lire (les droits fins viendront avec ADMIN/MANAGER). */
     public void exigerModification(Long customerId) {
-        if (!peutLire(customerId)) {
+        controler(customerId, TraceAccesFiche.Operation.MODIFICATION, TraceAccesFiche.Provenance.ECRAN);
+    }
+
+    /** Lecture demandee par le contrat SDK (plugins) : meme regle, meme trace, provenance distincte. */
+    void exigerLecture(Long customerId, TraceAccesFiche.Provenance provenance) {
+        controler(customerId, TraceAccesFiche.Operation.LECTURE, provenance);
+    }
+
+    /**
+     * Refus decide avant la regle (societe nulle, inconnue ou sans fiche) : meme trace que les autres refus, puis le
+     * meme refus. Sans identite (hors requete), pas de trace possible.
+     */
+    void refuserLecture(Long clientSocieteId, TraceAccesFiche.Provenance provenance) {
+        Long userId = null;
+        try {
+            userId = identite.courante().userId();
+        }
+        catch (IllegalStateException e) {
+            // pas d'identite : rien a tracer
+        }
+        trace.tracerRefus(userId, clientSocieteId, TraceAccesFiche.Operation.LECTURE, provenance);
+        throw new AccesRefuseException();
+    }
+
+    /**
+     * Point unique de decision et de trace. Refus : toujours trace (si l'utilisateur est connu), sans la cause. Acces
+     * accorde : trace seulement quand il est accorde au partenaire de la fiche ; l'ADMIN du partenaire principal sur
+     * une fiche sans proprietaire n'est pas trace (pas de bruit).
+     */
+    private void controler(Long customerId, TraceAccesFiche.Operation operation,
+            TraceAccesFiche.Provenance provenance) {
+        IdentiteCourante moi = identiteOuRefus();
+        Decision d = decider(moi, customerId);
+        if (!d.accorde()) {
+            trace.tracerRefus(moi.userId(), d.clientSocieteId(), operation, provenance);
             throw new AccesRefuseException();
+        }
+        if (d.parPartenaire()) {
+            trace.tracerAcces(moi.userId(), d.clientSocieteId(), operation, provenance);
         }
     }
 
     /**
-     * Refus (meme exception que les autres) si l'identite est indisponible (hors requete, societe a choisir).
+     * Sans trace : sert aux tests de visibilite. Refus (meme exception que les autres) si l'identite est
+     * indisponible (hors requete, societe a choisir).
      */
     @Transactional(readOnly = true)
     public boolean peutLire(Long customerId) {
-        IdentiteCourante moi = identiteOuRefus();
+        return decider(identiteOuRefus(), customerId).accorde();
+    }
+
+    /** {@code parPartenaire} : accorde au titre de la societe partenaire (ou du perimetre ADMIN), pas d'une fiche orpheline. */
+    private record Decision(boolean accorde, boolean parPartenaire, Long clientSocieteId) {
+        static Decision refus(Long clientSocieteId) {
+            return new Decision(false, false, clientSocieteId);
+        }
+    }
+
+    private Decision decider(IdentiteCourante moi, Long customerId) {
         if (customerId == null || !roleAutorise(moi)) {
-            return false;
+            return Decision.refus(null);
         }
         List<SocieteIdentite> lignes = registre.findByFicheTypeAndFicheId(FICHE_TYPE, customerId);
         if (lignes.isEmpty()) {
-            return sansProprietaireVisible(moi, customerId);
+            return new Decision(sansProprietaireVisible(moi, customerId), false, null);
         }
         if (lignes.size() != 1) {
-            return false;
+            return Decision.refus(null);
         }
         Long clientId = lignes.get(0).getId();
         Optional<LienClient> lien = liens.findByClientSocieteId(clientId);
         if (lien.isEmpty()) {
             // Ligne de registre sans lien : fiche sans proprietaire, visible de l'ADMIN du partenaire principal seul.
-            return sansProprietaireVisible(moi, customerId);
+            return new Decision(sansProprietaireVisible(moi, customerId), false, clientId);
         }
         if (estAdmin(moi) && perimetreSupplementaire(moi).contains(clientId)) {
-            return true;
+            return new Decision(true, true, clientId);
         }
         Long societeId = moi.societeId();
-        return societeId != null && societeId.equals(lien.get().getPartenaireSocieteId())
+        boolean ok = societeId != null && societeId.equals(lien.get().getPartenaireSocieteId())
                 && capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.PARTENAIRE)
                 && capacites.existsBySocieteIdAndCapacite(clientId, TypeCapacite.CLIENT);
+        return new Decision(ok, ok, clientId);
     }
 
     /** Identifiants {@code customers} visibles de l'identite courante. */

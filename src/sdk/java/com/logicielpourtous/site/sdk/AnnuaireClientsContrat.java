@@ -48,6 +48,8 @@ public interface AnnuaireClientsContrat {
 	 * <p>Par defaut (plugin qui implemente lui-meme ce contrat) : {@link UnsupportedOperationException}. Le noyau
 	 * l'implemente.</p>
 	 *
+	 * <p>Disponible a partir de la version 1.39 du coeur.</p>
+	 *
 	 * @throws SecurityException refus, quelle qu'en soit la cause (hors requete, societe inconnue, fiche d'un autre
 	 * partenaire, droit absent) : l'appelant ne doit pas distinguer les causes
 	 */
@@ -55,12 +57,18 @@ public interface AnnuaireClientsContrat {
 		throw new UnsupportedOperationException("ficheDetaillee");
 	}
 
-	/** Contacts de la fiche du client, meme regle et meme refus que {@link #ficheDetaillee}. Aucun compte de connexion. */
+	/**
+	 * Contacts de la fiche du client, meme regle et meme refus que {@link #ficheDetaillee}. Aucun compte de connexion.
+	 * Disponible a partir de la version 1.39 du coeur.
+	 */
 	default List<ContactFiche> contacts(Long clientSocieteId) {
 		throw new UnsupportedOperationException("contacts");
 	}
 
-	/** Sites de la fiche du client, meme regle et meme refus que {@link #ficheDetaillee}. */
+	/**
+	 * Sites de la fiche du client, meme regle et meme refus que {@link #ficheDetaillee}. Disponible a partir de la
+	 * version 1.39 du coeur.
+	 */
 	default List<SiteFiche> sites(Long clientSocieteId) {
 		throw new UnsupportedOperationException("sites");
 	}

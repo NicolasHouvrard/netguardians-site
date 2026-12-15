@@ -28,6 +28,7 @@ class FicheAccesTest {
     @Autowired private LienClientRepository liens;
     @Autowired private CapaciteSocieteRepository capacites;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private TraceAccesFiche trace;
 
     private static final java.util.concurrent.atomic.AtomicLong COMPTEUR = new java.util.concurrent.atomic.AtomicLong();
 
@@ -46,7 +47,7 @@ class FicheAccesTest {
     void preparer() {
         identite = mock(IdentiteContrat.class);
         referent = mock(PartenaireReferentService.class);
-        acces = new FicheAcces(identite, registre, liens, capacites, referent);
+        acces = new FicheAcces(identite, registre, liens, capacites, referent, trace);
         partenaire = societe(true, false);
         autrePartenaire = societe(true, false);
         client = societe(false, true);

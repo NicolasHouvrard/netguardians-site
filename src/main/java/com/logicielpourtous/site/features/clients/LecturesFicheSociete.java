@@ -27,6 +27,7 @@ import jakarta.persistence.EntityManager;
 class LecturesFicheSociete {
 
     private static final String REFUS = "Accès refusé.";
+    private static final TraceAccesFiche.Provenance PROVENANCE = TraceAccesFiche.Provenance.PLUGIN;
 
     private final FicheAcces acces;
     private final SocieteIdentiteRepository registre;
@@ -93,14 +94,16 @@ class LecturesFicheSociete {
      */
     private Long ficheAutorisee(Long clientSocieteId) {
         try {
+            // Refus decides ici (avant la regle) : traces par le meme point que les refus de la regle.
             if (clientSocieteId == null) {
-                throw new AccesRefuseException();
+                acces.refuserLecture(null, PROVENANCE);
             }
-            SocieteIdentite societe = registre.findById(clientSocieteId).orElseThrow(AccesRefuseException::new);
-            if (!FicheAcces.FICHE_TYPE.equals(societe.getFicheType()) || societe.getFicheId() == null) {
-                throw new AccesRefuseException();
+            SocieteIdentite societe = registre.findById(clientSocieteId).orElse(null);
+            if (societe == null || !FicheAcces.FICHE_TYPE.equals(societe.getFicheType())
+                    || societe.getFicheId() == null) {
+                acces.refuserLecture(clientSocieteId, PROVENANCE);
             }
-            acces.exigerLecture(societe.getFicheId());
+            acces.exigerLecture(societe.getFicheId(), PROVENANCE);
             return societe.getFicheId();
         }
         catch (AccesRefuseException e) {
