@@ -1,5 +1,7 @@
 package com.logicielpourtous.site.features.customers;
 
+import com.logicielpourtous.site.features.clients.AccesRefuseException;
+import com.logicielpourtous.site.features.clients.FicheAcces;
 import com.logicielpourtous.site.features.portal.PortalUserService;
 import com.logicielpourtous.site.features.user.UserRepository;
 import org.springframework.stereotype.Controller;
@@ -18,17 +20,20 @@ public class ContactController {
     private final SiteRepository siteRepository;
     private final PortalUserService portalUserService;
     private final UserRepository userRepository;
+    private final FicheAcces ficheAcces;
 
     public ContactController(ContactRepository contactRepository,
                              CustomerRepository customerRepository,
                              SiteRepository siteRepository,
                              PortalUserService portalUserService,
-                             UserRepository userRepository) {
+                             UserRepository userRepository,
+                             FicheAcces ficheAcces) {
         this.contactRepository  = contactRepository;
         this.customerRepository = customerRepository;
         this.siteRepository     = siteRepository;
         this.portalUserService  = portalUserService;
         this.userRepository     = userRepository;
+        this.ficheAcces         = ficheAcces;
     }
 
     /** Champs saisis dans les formulaires de contact ; le client, le site et le compte lié sont fixés ici. */
@@ -37,11 +42,34 @@ public class ContactController {
         binder.setAllowedFields("firstName", "lastName", "email", "phone", "position");
     }
 
-    /** Contact de cette fiche client ; tout autre identifiant est refusé. */
+    /** Reserve a l'ADMIN : refus indiscernable de celui d'une fiche hors perimetre. */
+    private void exigerAdmin() {
+        if (!ficheAcces.estAdmin()) {
+            throw new AccesRefuseException();
+        }
+    }
+
+    private Customer ficheDe(Long customerId) {
+        return customerRepository.findById(customerId).orElseThrow(AccesRefuseException::new);
+    }
+
+    /** Contact de cette fiche client ; tout autre identifiant est refusé (même refus qu'une fiche hors périmètre). */
     private Contact contactDeLaFiche(Long customerId, Long contactId) {
         return contactRepository.findById(contactId)
                 .filter(c -> c.getCustomer() != null && customerId.equals(c.getCustomer().getId()))
-                .orElseThrow(() -> new IllegalArgumentException("Contact invalide"));
+                .orElseThrow(AccesRefuseException::new);
+    }
+
+    /** Site de cette fiche client ; tout autre identifiant est refusé. */
+    private Site siteDeLaFiche(Long customerId, Long siteId) {
+        return siteRepository.findById(siteId)
+                .filter(s -> s.getCustomer() != null && customerId.equals(s.getCustomer().getId()))
+                .orElseThrow(AccesRefuseException::new);
+    }
+
+    /** Site de rattachement facultatif : absent, ou site de cette fiche. */
+    private Site siteFacultatifDeLaFiche(Long customerId, Long siteId) {
+        return siteId == null ? null : siteDeLaFiche(customerId, siteId);
     }
 
     /**
@@ -59,14 +87,48 @@ public class ContactController {
         return existant;
     }
 
+    /** Crée le compte portail du contact s'il n'en a pas : opération sur les comptes de connexion, ADMIN seulement. */
+    private void creerCompteSiAdmin(Contact contact, Long customerId, boolean esnAccess,
+                                    RedirectAttributes redirectAttributes) {
+        if (contact.getUserId() != null || !ficheAcces.estAdmin()) {
+            return;
+        }
+        String[] roles = esnAccess
+                ? new String[]{"CLIENT", "ROLE_USER"}
+                : new String[]{"CLIENT"};
+        portalUserService.createForContact(contact, customerId, roles).ifPresent(r -> {
+            contact.setUserId(r.user().getId());
+            contactRepository.save(contact);
+            String msg = "Compte portail créé pour " + contact.getEmail()
+                    + " — mot de passe temporaire : " + r.tempPassword();
+            if (esnAccess) msg += " (accès ESN activé)";
+            redirectAttributes.addFlashAttribute("successMessage", msg);
+        });
+    }
+
+    /** Supprime le contact ; s'il a un compte de connexion, le compte part avec lui : ADMIN seulement. */
+    private boolean supprimerContact(Contact contact, Long customerId, RedirectAttributes redirectAttributes) {
+        if (contact.getUserId() != null) {
+            exigerAdmin();
+            if (userRepository.findById(contact.getUserId())
+                    .filter(u -> !portalUserService.gerableDepuisLesEcransClients(u, customerId)).isPresent()) {
+                redirectAttributes.addFlashAttribute("errorMessage", "Action impossible pour ce compte.");
+                return false;
+            }
+            userRepository.findById(contact.getUserId()).ifPresent(userRepository::delete);
+        }
+        contactRepository.delete(contact);
+        return true;
+    }
+
     // -------------------------------------------------------
     // Contacts depuis l'onglet "Contacts" de la fiche client
     // -------------------------------------------------------
 
     @GetMapping("/intra/customers/{customerId}/contacts/add")
     public String showAddForm(@PathVariable Long customerId, Model model) {
-        Customer customer = customerRepository.findById(customerId)
-                .orElseThrow(() -> new IllegalArgumentException("Client invalide"));
+        ficheAcces.exigerLecture(customerId);
+        Customer customer = ficheDe(customerId);
         Contact contact = new Contact();
         contact.setCustomer(customer);
         model.addAttribute("contact", contact);
@@ -82,31 +144,14 @@ public class ContactController {
                        @RequestParam(name = "id", required = false) Long id,
                        @ModelAttribute("contact") Contact saisi,
                        RedirectAttributes redirectAttributes) {
-        Customer customer = customerRepository.findById(customerId).get();
+        ficheAcces.exigerModification(customerId);
+        Customer customer = ficheDe(customerId);
         Contact contact = contactDuFormulaire(customerId, id, saisi);
+        Site site = siteFacultatifDeLaFiche(customerId, selectedSiteId);
         contact.setCustomer(customer);
-        if (selectedSiteId != null) {
-            siteRepository.findById(selectedSiteId).ifPresent(contact::setSite);
-        } else {
-            contact.setSite(null);
-        }
+        contact.setSite(site);
         contactRepository.save(contact);
-
-        String[] roles = esnAccess
-                ? new String[]{"CLIENT", "ROLE_USER"}
-                : new String[]{"CLIENT"};
-
-        if (contact.getUserId() == null) {
-            portalUserService.createForContact(contact, customerId, roles).ifPresent(r -> {
-                contact.setUserId(r.user().getId());
-                contactRepository.save(contact);
-                String msg = "Compte portail créé pour " + contact.getEmail()
-                        + " — mot de passe temporaire : " + r.tempPassword();
-                if (esnAccess) msg += " (accès ESN activé)";
-                redirectAttributes.addFlashAttribute("successMessage", msg);
-            });
-        }
-
+        creerCompteSiAdmin(contact, customerId, esnAccess, redirectAttributes);
         return "redirect:/intra/customers/edit/" + customerId + "#contacts-pane";
     }
 
@@ -120,7 +165,13 @@ public class ContactController {
                                 @RequestParam(required = false) String position,
                                 @RequestParam(required = false) Long selectedSiteId,
                                 RedirectAttributes redirectAttributes) {
+        ficheAcces.exigerModification(customerId);
         Contact contact = contactDeLaFiche(customerId, contactId);
+        Site site = siteFacultatifDeLaFiche(customerId, selectedSiteId);
+        if (contact.getUserId() != null) {
+            // Modifier un contact qui a un compte modifie le compte (nom, adresse de connexion) : ADMIN seulement.
+            exigerAdmin();
+        }
         if (contact.getUserId() != null && userRepository.findById(contact.getUserId())
                 .filter(u -> !portalUserService.gerableDepuisLesEcransClients(u, customerId)).isPresent()) {
             redirectAttributes.addFlashAttribute("errorMessage", "Action impossible pour ce compte.");
@@ -138,11 +189,7 @@ public class ContactController {
         contact.setEmail(cleanEmail);
         contact.setPhone(phone != null && !phone.isBlank() ? phone : null);
         contact.setPosition(position != null && !position.isBlank() ? position : null);
-        if (selectedSiteId != null) {
-            siteRepository.findById(selectedSiteId).ifPresent(contact::setSite);
-        } else {
-            contact.setSite(null);
-        }
+        contact.setSite(site);
         if (contact.getUserId() != null) {
             userRepository.findById(contact.getUserId()).ifPresent(u -> {
                 u.setFullName(firstName + " " + lastName);
@@ -159,10 +206,9 @@ public class ContactController {
     public String showEditForm(@PathVariable Long customerId,
                                @PathVariable Long contactId,
                                Model model) {
-        Customer customer = customerRepository.findById(customerId)
-                .orElseThrow(() -> new IllegalArgumentException("Client invalide"));
-        Contact contact = contactRepository.findById(contactId)
-                .orElseThrow(() -> new IllegalArgumentException("Contact invalide"));
+        ficheAcces.exigerLecture(customerId);
+        Customer customer = ficheDe(customerId);
+        Contact contact = contactDeLaFiche(customerId, contactId);
         model.addAttribute("contact", contact);
         model.addAttribute("customer", customer);
         model.addAttribute("customerSites", siteRepository.findByCustomerId(customerId));
@@ -175,6 +221,8 @@ public class ContactController {
 
     @GetMapping("/intra/customers/{customerId}/contacts/quick-form")
     public String quickForm(@PathVariable Long customerId, Model model) {
+        ficheAcces.exigerLecture(customerId);
+        ficheDe(customerId);
         model.addAttribute("customerId", customerId);
         model.addAttribute("customerSites", siteRepository.findByCustomerId(customerId));
         return "feature/customers/contacts/_quick-form :: form";
@@ -186,10 +234,12 @@ public class ContactController {
                             @ModelAttribute Contact contact,
                             Model model,
                             HttpServletResponse response) {
-        Customer customer = customerRepository.findById(customerId).get();
+        ficheAcces.exigerModification(customerId);
+        Customer customer = ficheDe(customerId);
+        Site site = siteFacultatifDeLaFiche(customerId, selectedSiteId);
         contact.setCustomer(customer);
-        if (selectedSiteId != null) {
-            siteRepository.findById(selectedSiteId).ifPresent(contact::setSite);
+        if (site != null) {
+            contact.setSite(site);
         }
         contactRepository.save(contact);
 
@@ -218,8 +268,11 @@ public class ContactController {
     public String delete(@PathVariable Long customerId,
                          @PathVariable Long contactId,
                          RedirectAttributes redirectAttributes) {
-        contactRepository.delete(contactDeLaFiche(customerId, contactId));
-        redirectAttributes.addFlashAttribute("message", "Contact supprimé avec succès !");
+        ficheAcces.exigerModification(customerId);
+        Contact contact = contactDeLaFiche(customerId, contactId);
+        if (supprimerContact(contact, customerId, redirectAttributes)) {
+            redirectAttributes.addFlashAttribute("message", "Contact supprimé avec succès !");
+        }
         return "redirect:/intra/customers/edit/" + customerId + "#contacts-pane";
     }
 
@@ -231,10 +284,11 @@ public class ContactController {
     public String listSiteContacts(@PathVariable Long customerId,
                                    @PathVariable Long siteId,
                                    Model model) {
-        Customer customer = customerRepository.findById(customerId)
-                .orElseThrow(() -> new IllegalArgumentException("Client invalide"));
+        ficheAcces.exigerLecture(customerId);
+        Customer customer = ficheDe(customerId);
         Site site = siteRepository.findByIdWithContacts(siteId)
-                .orElseThrow(() -> new IllegalArgumentException("Site invalide"));
+                .filter(s -> s.getCustomer() != null && customerId.equals(s.getCustomer().getId()))
+                .orElseThrow(AccesRefuseException::new);
         model.addAttribute("customer", customer);
         model.addAttribute("site", site);
         return "feature/customers/sites/contacts";
@@ -244,10 +298,9 @@ public class ContactController {
     public String newSiteContactForm(@PathVariable Long customerId,
                                      @PathVariable Long siteId,
                                      Model model) {
-        Customer customer = customerRepository.findById(customerId)
-                .orElseThrow(() -> new IllegalArgumentException("Client invalide"));
-        Site site = siteRepository.findById(siteId)
-                .orElseThrow(() -> new IllegalArgumentException("Site invalide"));
+        ficheAcces.exigerLecture(customerId);
+        Customer customer = ficheDe(customerId);
+        Site site = siteDeLaFiche(customerId, siteId);
         Contact contact = new Contact();
         contact.setCustomer(customer);
         contact.setSite(site);
@@ -266,28 +319,16 @@ public class ContactController {
                                   @RequestParam(name = "id", required = false) Long id,
                                   @ModelAttribute("contact") Contact saisi,
                                   RedirectAttributes redirectAttributes) {
-        Customer customer = customerRepository.findById(customerId).get();
+        ficheAcces.exigerModification(customerId);
+        Customer customer = ficheDe(customerId);
+        siteDeLaFiche(customerId, siteId);
         Long targetSiteId = (selectedSiteId != null) ? selectedSiteId : siteId;
-        Site site = siteRepository.findById(targetSiteId).get();
+        Site site = siteDeLaFiche(customerId, targetSiteId);
         Contact contact = contactDuFormulaire(customerId, id, saisi);
         contact.setCustomer(customer);
         contact.setSite(site);
         contactRepository.save(contact);
-
-        String[] roles = esnAccess
-                ? new String[]{"CLIENT", "ROLE_USER"}
-                : new String[]{"CLIENT"};
-
-        if (contact.getUserId() == null) {
-            portalUserService.createForContact(contact, customerId, roles).ifPresent(r -> {
-                contact.setUserId(r.user().getId());
-                contactRepository.save(contact);
-                String msg = "Compte portail créé pour " + contact.getEmail()
-                        + " — mot de passe temporaire : " + r.tempPassword();
-                if (esnAccess) msg += " (accès ESN activé)";
-                redirectAttributes.addFlashAttribute("successMessage", msg);
-            });
-        }
+        creerCompteSiAdmin(contact, customerId, esnAccess, redirectAttributes);
         return "redirect:/intra/customers/" + customerId + "/sites/" + targetSiteId + "/contacts";
     }
 
@@ -296,12 +337,10 @@ public class ContactController {
                                       @PathVariable Long siteId,
                                       @PathVariable Long contactId,
                                       Model model) {
-        Customer customer = customerRepository.findById(customerId)
-                .orElseThrow(() -> new IllegalArgumentException("Client invalide"));
-        Site site = siteRepository.findById(siteId)
-                .orElseThrow(() -> new IllegalArgumentException("Site invalide"));
-        Contact contact = contactRepository.findById(contactId)
-                .orElseThrow(() -> new IllegalArgumentException("Contact invalide"));
+        ficheAcces.exigerLecture(customerId);
+        Customer customer = ficheDe(customerId);
+        Site site = siteDeLaFiche(customerId, siteId);
+        Contact contact = contactDeLaFiche(customerId, contactId);
         model.addAttribute("contact", contact);
         model.addAttribute("customer", customer);
         model.addAttribute("site", site);
@@ -314,8 +353,12 @@ public class ContactController {
                                     @PathVariable Long siteId,
                                     @PathVariable Long contactId,
                                     RedirectAttributes redirectAttributes) {
-        contactRepository.delete(contactDeLaFiche(customerId, contactId));
-        redirectAttributes.addFlashAttribute("message", "Contact supprimé.");
+        ficheAcces.exigerModification(customerId);
+        siteDeLaFiche(customerId, siteId);
+        Contact contact = contactDeLaFiche(customerId, contactId);
+        if (supprimerContact(contact, customerId, redirectAttributes)) {
+            redirectAttributes.addFlashAttribute("message", "Contact supprimé.");
+        }
         return "redirect:/intra/customers/" + customerId + "/sites/" + siteId + "/contacts";
     }
 }
