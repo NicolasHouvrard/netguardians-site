@@ -96,6 +96,7 @@ class PartenaireReferentServiceTest {
 
     @Test
     void rattacherAuDefautSansProprieteLeveUneExceptionEtNeCreeAucunLien() {
+        capacite(societe("PR4", "FRPR4"), TypeCapacite.PARTENAIRE); // deux partenaires : pas de repli possible
         assertThatThrownBy(() -> service("").rattacherAuDefaut(client))
                 .isInstanceOf(PartenaireDefautAbsentException.class);
         assertThatThrownBy(() -> service("  ").partenaireDefaut())
@@ -110,6 +111,60 @@ class PartenaireReferentServiceTest {
         assertThatThrownBy(() -> service("abc").partenaireDefaut())
                 .isInstanceOf(PartenaireDefautAbsentException.class);
         assertThat(liens.findByClientSocieteId(client)).isEmpty();
+    }
+
+    /** Ne laisse que les societes donnees comme partenaires (la base de test peut en contenir d'autres). */
+    private void seulsPartenaires(Long... gardes) {
+        java.util.Set<Long> ok = java.util.Set.of(gardes);
+        for (CapaciteSociete c : capacites.findByCapacite(TypeCapacite.PARTENAIRE)) {
+            if (!ok.contains(c.getSocieteId())) {
+                capacites.delete(c);
+            }
+        }
+        capacites.flush();
+    }
+
+    @Test
+    void reglageAbsentRetombeSurLUniquePartenaire() {
+        seulsPartenaires(partenaire);
+        assertThat(service("").partenaireDefaut()).isEqualTo(partenaire);
+        assertThat(service("  ").partenaireDefaut()).isEqualTo(partenaire);
+        assertThat(service("").rattacherAuDefaut(client).getPartenaireSocieteId()).isEqualTo(partenaire);
+    }
+
+    @Test
+    void reglageAbsentAvecDeuxPartenairesLeveUneExceptionIndiquantPlusieurs() {
+        Long second = societe("PR4", "FRPR4");
+        capacite(second, TypeCapacite.PARTENAIRE);
+        seulsPartenaires(partenaire, second);
+        assertThatThrownBy(() -> service("").partenaireDefaut())
+                .isInstanceOf(PartenaireDefautAbsentException.class)
+                .hasMessageContaining("plusieurs");
+    }
+
+    @Test
+    void reglageAbsentSansAucunPartenaireLeveUneExceptionIndiquantAucun() {
+        seulsPartenaires();
+        assertThatThrownBy(() -> service("").partenaireDefaut())
+                .isInstanceOf(PartenaireDefautAbsentException.class)
+                .hasMessageContaining("aucun partenaire");
+    }
+
+    @Test
+    void reglagePresentEstPrioritaireSurLeRepli() {
+        Long second = societe("PR4", "FRPR4");
+        capacite(second, TypeCapacite.PARTENAIRE);
+        seulsPartenaires(partenaire, second);
+        assertThat(service(String.valueOf(second)).partenaireDefaut()).isEqualTo(second);
+    }
+
+    @Test
+    void reglageInvalideNeBeneficiePasDuRepliMemeAvecUnSeulPartenaire() {
+        seulsPartenaires(partenaire);
+        assertThatThrownBy(() -> service("abc").partenaireDefaut())
+                .isInstanceOf(PartenaireDefautAbsentException.class);
+        assertThatThrownBy(() -> service(String.valueOf(sansCapacite)).partenaireDefaut())
+                .isInstanceOf(PartenaireDefautAbsentException.class);
     }
 
     private void assertRienEcrit() {

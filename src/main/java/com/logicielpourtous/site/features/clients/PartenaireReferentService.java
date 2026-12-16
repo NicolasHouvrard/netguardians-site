@@ -58,13 +58,17 @@ public class PartenaireReferentService {
         return liens.save(lien);
     }
 
-    /** Societe partenaire par defaut ; leve {@link PartenaireDefautAbsentException} si absente ou non partenaire. */
+    /**
+     * Societe partenaire par defaut. Reglage {@code app.clients.partenaire-defaut-societe-id} present : il est
+     * prioritaire et doit designer une societe PARTENAIRE (sinon erreur de configuration). Reglage absent ou vide :
+     * repli sur l'unique societe portant la capacite PARTENAIRE ; zero ou plusieurs partenaires leve
+     * {@link PartenaireDefautAbsentException}.
+     */
     @Transactional(readOnly = true)
     public Long partenaireDefaut() {
         String brut = partenaireDefautConfigure == null ? "" : partenaireDefautConfigure.trim();
         if (brut.isEmpty()) {
-            throw new PartenaireDefautAbsentException("Aucun partenaire par defaut n'est configure"
-                    + " (app.clients.partenaire-defaut-societe-id).");
+            return uniquePartenaire();
         }
         Long id;
         try {
@@ -77,6 +81,23 @@ public class PartenaireReferentService {
                     + " designee comme partenaire par defaut n'a pas la capacite PARTENAIRE.");
         }
         return id;
+    }
+
+    private Long uniquePartenaire() {
+        java.util.Set<Long> partenaires = new java.util.LinkedHashSet<>();
+        for (CapaciteSociete c : capacites.findByCapacite(TypeCapacite.PARTENAIRE)) {
+            partenaires.add(c.getSocieteId());
+        }
+        if (partenaires.isEmpty()) {
+            throw new PartenaireDefautAbsentException("Aucun partenaire par defaut n'est configure"
+                    + " (app.clients.partenaire-defaut-societe-id) et aucun partenaire n'existe pour s'y substituer.");
+        }
+        if (partenaires.size() > 1) {
+            throw new PartenaireDefautAbsentException("Aucun partenaire par defaut n'est configure"
+                    + " (app.clients.partenaire-defaut-societe-id) et plusieurs partenaires existent : "
+                    + "le choix est ambigu.");
+        }
+        return partenaires.iterator().next();
     }
 
     /** Rattache le client au partenaire par defaut (origine {@code INSCRIPTION}) ; aucun lien si pas de defaut. */
