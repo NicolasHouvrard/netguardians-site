@@ -36,15 +36,18 @@ public class FederationAdminController {
     private final TenantRepository tenantRepository;
     private final LicenceServeurRepository licenceServeurRepository;
     private final ServerRoleProperties serverRoleProperties;
+    private final PartenairePrincipalMaitreService partenairePrincipalService;
 
     public FederationAdminController(ServeurAccueilService serveurAccueilService,
                                      TenantRepository tenantRepository,
                                      LicenceServeurRepository licenceServeurRepository,
-                                     ServerRoleProperties serverRoleProperties) {
+                                     ServerRoleProperties serverRoleProperties,
+                                     PartenairePrincipalMaitreService partenairePrincipalService) {
         this.serveurAccueilService = serveurAccueilService;
         this.tenantRepository = tenantRepository;
         this.licenceServeurRepository = licenceServeurRepository;
         this.serverRoleProperties = serverRoleProperties;
+        this.partenairePrincipalService = partenairePrincipalService;
     }
 
     @GetMapping
@@ -57,6 +60,7 @@ public class FederationAdminController {
         model.addAttribute("serveursRevoquesIds", licenceServeurRepository.findByStatut(
                         LicenceServeur.LicenceServeurStatut.REVOQUE).stream()
                 .map(LicenceServeur::getId).collect(java.util.stream.Collectors.toSet()));
+        model.addAttribute("partenairesConnus", partenairePrincipalService.partenairesConnus());
         return "feature/licence/federation";
     }
 
@@ -114,6 +118,22 @@ public class FederationAdminController {
             serveur.setOidcClientId(valeur);
             licenceServeurRepository.save(serveur);
             ra.addFlashAttribute("successMessage", "Identifiant de client enregistré.");
+        } catch (IllegalArgumentException e) {
+            ra.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return PAGE;
+    }
+
+    /** SIREN du partenaire principal du serveur (9 chiffres, cle de Luhn) ; vide = effacer. */
+    @PostMapping("/serveurs/{id}/partenaire-principal")
+    public String definirPartenairePrincipal(@PathVariable Long id,
+                                             @RequestParam(required = false) String siren,
+                                             org.springframework.security.core.Authentication authentication,
+                                             RedirectAttributes ra) {
+        requireMaster();
+        try {
+            partenairePrincipalService.definir(id, siren, authentication.getName());
+            ra.addFlashAttribute("successMessage", "Partenaire principal enregistré.");
         } catch (IllegalArgumentException e) {
             ra.addFlashAttribute("errorMessage", e.getMessage());
         }

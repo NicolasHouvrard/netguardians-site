@@ -1,0 +1,146 @@
+package com.logicielpourtous.site.features.licence;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.logicielpourtous.site.features.clients.CapaciteSociete;
+import com.logicielpourtous.site.features.clients.CapaciteSocieteRepository;
+import com.logicielpourtous.site.features.clients.TypeCapacite;
+import com.logicielpourtous.site.features.commun.ServerRole;
+import com.logicielpourtous.site.features.commun.Tenant;
+import com.logicielpourtous.site.features.commun.TenantRepository;
+import com.logicielpourtous.site.features.identite.NumerosSociete;
+
+/** Designation du partenaire principal d'un serveur par le Maitre (SIREN valide, normalise, efface par vide). */
+@SpringBootTest
+@Transactional
+class PartenairePrincipalMaitreServiceTest {
+
+    @Autowired private PartenairePrincipalMaitreService service;
+    @Autowired private LicenceServeurRepository licenceServeurRepository;
+    @Autowired private CapaciteSocieteRepository capacites;
+    @Autowired private TenantRepository tenantRepository;
+    @Autowired private JdbcTemplate jdbc;
+
+    @Test
+    void definirEnregistreLeSirenNormalise() {
+        LicenceServeur s = serveur();
+
+        service.definir(s.getId(), "732 829 320", "admin@x.fr");
+
+        assertThat(relu(s).getPartenairePrincipalSiren()).isEqualTo("732829320");
+    }
+
+    @Test
+    void unSirenInvalideEstRefuseEtRienNEstEcrit() {
+        LicenceServeur s = serveur();
+        service.definir(s.getId(), "732829320", "admin@x.fr");
+
+        for (String mauvais : new String[] {"123456789", "12345", "abcdefghi", "7328293201"}) {
+            assertThatThrownBy(() -> service.definir(s.getId(), mauvais, "admin@x.fr"))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("SIREN invalide.");
+        }
+        assertThat(relu(s).getPartenairePrincipalSiren()).isEqualTo("732829320");
+    }
+
+    @Test
+    void videEfface() {
+        LicenceServeur s = serveur();
+        service.definir(s.getId(), "732829320", "admin@x.fr");
+
+        service.definir(s.getId(), "  ", "admin@x.fr");
+        assertThat(relu(s).getPartenairePrincipalSiren()).isNull();
+
+        service.definir(s.getId(), "732829320", "admin@x.fr");
+        service.definir(s.getId(), null, "admin@x.fr");
+        assertThat(relu(s).getPartenairePrincipalSiren()).isNull();
+    }
+
+    @Test
+    void serveurInconnuDonneUneErreur() {
+        assertThatThrownBy(() -> service.definir(987654321L, "732829320", "admin@x.fr"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Serveur introuvable.");
+    }
+
+    @Test
+    void partenairesConnusExclutSansCapaciteOuSansSiren() {
+        Tenant proprietaire = new Tenant();
+        proprietaire.setName("Proprietaire " + UUID.randomUUID());
+        proprietaire.setSchemaName("t_pp_" + UUID.randomUUID().toString().replace("-", ""));
+        proprietaire = tenantRepository.saveAndFlush(proprietaire);
+
+        String sirenAvecTenant = sirenValide();
+        String sirenSansTenant = sirenValide();
+        String sirenSansCapacite = sirenValide();
+        String sirenClientSeul = sirenValide();
+        Long avecTenant = societe(sirenAvecTenant, proprietaire.getId());
+        Long sansTenant = societe(sirenSansTenant, null);
+        Long sansCapacite = societe(sirenSansCapacite, null);
+        Long clientSeul = societe(sirenClientSeul, null);
+        Long sansSiren = societe(null, null);
+        capacite(avecTenant, TypeCapacite.PARTENAIRE);
+        capacite(sansTenant, TypeCapacite.PARTENAIRE);
+        capacite(clientSeul, TypeCapacite.CLIENT);
+        capacite(sansSiren, TypeCapacite.PARTENAIRE);
+
+        var connus = service.partenairesConnus();
+
+        assertThat(connus).contains(
+                new PartenairePrincipalMaitreService.PartenaireConnu(sirenAvecTenant, proprietaire.getName()),
+                new PartenairePrincipalMaitreService.PartenaireConnu(sirenSansTenant, sirenSansTenant));
+        assertThat(connus).extracting(PartenairePrincipalMaitreService.PartenaireConnu::siren)
+                .doesNotContain(sirenSansCapacite, sirenClientSeul)
+                .doesNotContainNull();
+        assertThat(sansCapacite).isNotNull();
+    }
+
+    private LicenceServeur serveur() {
+        LicenceServeur s = new LicenceServeur();
+        s.setRole(ServerRole.PARTNER);
+        s.setIdentifiantInstallationStable(UUID.randomUUID().toString());
+        s.setAdresseDeclaree("100.64.8.8");
+        s.setStatut(LicenceServeur.LicenceServeurStatut.ACTIF);
+        return licenceServeurRepository.saveAndFlush(s);
+    }
+
+    private LicenceServeur relu(LicenceServeur s) {
+        return licenceServeurRepository.findById(s.getId()).orElseThrow();
+    }
+
+    private Long societe(String siren, Long proprietaireTenantId) {
+        return jdbc.queryForObject(
+                "INSERT INTO societes_identites (siren, tva, type, proprietaire_tenant_id) VALUES (?, ?, 'CLIENT', ?) RETURNING id",
+                Long.class, siren, "FRPP" + UUID.randomUUID().toString().replace("-", "").substring(0, 12), proprietaireTenantId);
+    }
+
+    private void capacite(Long societeId, TypeCapacite type) {
+        CapaciteSociete c = new CapaciteSociete();
+        c.setSocieteId(societeId);
+        c.setCapacite(type);
+        capacites.saveAndFlush(c);
+    }
+
+    /** SIREN aleatoire valide au sens de Luhn (8 chiffres + cle de controle). */
+    static String sirenValide() {
+        while (true) {
+            String base = String.format("%08d", ThreadLocalRandom.current().nextInt(10_000_000, 99_999_999));
+            for (int cle = 0; cle < 10; cle++) {
+                String s = base + cle;
+                if (NumerosSociete.sirenValide(s)) {
+                    return s;
+                }
+            }
+        }
+    }
+}

@@ -235,6 +235,77 @@ class FederationAdminControllerTest {
                 .andExpect(status().isOk());
     }
 
+    @Test
+    void postPartenairePrincipal_enregistreLeSirenNormaliseEtJournalise() throws Exception {
+        LicenceServeur serveur = serveur(LicenceServeur.LicenceServeurStatut.ACTIF, "100.64.9.9");
+
+        mockMvc.perform(post(PAGE + "/serveurs/{id}/partenaire-principal", serveur.getId())
+                        .with(user(adminPrincipal(tenantRepository))).with(csrf())
+                        .param("siren", "732 829 320"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl(PAGE))
+                .andExpect(flash().attributeExists("successMessage"));
+
+        assertThat(licenceServeurRepository.findById(serveur.getId()).orElseThrow().getPartenairePrincipalSiren())
+                .isEqualTo("732829320");
+    }
+
+    @Test
+    void postPartenairePrincipal_invalideRefuseSansRienEcrire_videEfface() throws Exception {
+        LicenceServeur serveur = serveur(LicenceServeur.LicenceServeurStatut.ACTIF, "100.64.9.9");
+        serveur.setPartenairePrincipalSiren("732829320");
+        licenceServeurRepository.saveAndFlush(serveur);
+
+        mockMvc.perform(post(PAGE + "/serveurs/{id}/partenaire-principal", serveur.getId())
+                        .with(user(adminPrincipal(tenantRepository))).with(csrf())
+                        .param("siren", "123456789"))
+                .andExpect(flash().attributeExists("errorMessage"));
+        assertThat(licenceServeurRepository.findById(serveur.getId()).orElseThrow().getPartenairePrincipalSiren())
+                .isEqualTo("732829320");
+
+        mockMvc.perform(post(PAGE + "/serveurs/{id}/partenaire-principal", serveur.getId())
+                        .with(user(adminPrincipal(tenantRepository))).with(csrf())
+                        .param("siren", " "))
+                .andExpect(flash().attributeExists("successMessage"));
+        assertThat(licenceServeurRepository.findById(serveur.getId()).orElseThrow().getPartenairePrincipalSiren())
+                .isNull();
+    }
+
+    @Test
+    void postPartenairePrincipal_serveurInconnu_afficheUneErreur() throws Exception {
+        mockMvc.perform(post(PAGE + "/serveurs/{id}/partenaire-principal", 987654321L)
+                        .with(user(adminPrincipal(tenantRepository))).with(csrf())
+                        .param("siren", "732829320"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attributeExists("errorMessage"));
+    }
+
+    @Test
+    void lEcranAfficheLeSirenEtLaDateDeDerniereLecture() throws Exception {
+        LicenceServeur serveur = serveur(LicenceServeur.LicenceServeurStatut.ACTIF, "100.64.9.9");
+        serveur.setPartenairePrincipalSiren("732829320");
+        serveur.setPartenairePrincipalLuA(java.time.Instant.parse("2026-12-15T10:30:00Z"));
+        licenceServeurRepository.saveAndFlush(serveur);
+
+        mockMvc.perform(get(PAGE).with(user(adminPrincipal(tenantRepository))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("732829320")))
+                .andExpect(content().string(containsString("Partenaire principal")))
+                .andExpect(content().string(containsString("2026-12-15")));
+    }
+
+    @Test
+    void parametrageNeFonctionneQuAvecLeRoleAdminServeur() throws Exception {
+        LicenceServeur serveur = serveur(LicenceServeur.LicenceServeurStatut.ACTIF, "100.64.9.9");
+
+        mockMvc.perform(post(PAGE + "/serveurs/{id}/partenaire-principal", serveur.getId())
+                        .with(user(principal(tenantRepository, "ADMIN"))).with(csrf())
+                        .param("siren", "732829320"))
+                .andExpect(status().isForbidden());
+        assertThat(licenceServeurRepository.findById(serveur.getId()).orElseThrow().getPartenairePrincipalSiren())
+                .isNull();
+    }
+
     @Nested
     @TestPropertySource(properties = "app.role=partner")
     @Transactional
@@ -242,6 +313,24 @@ class FederationAdminControllerTest {
 
         @Autowired private MockMvc mockMvc;
         @Autowired private TenantRepository tenantRepository;
+
+        @Autowired private LicenceServeurRepository licenceServeurRepository;
+
+        @Test
+        void surUnServeurNonMaitre404() throws Exception {
+            LicenceServeur s = new LicenceServeur();
+            s.setRole(ServerRole.PARTNER);
+            s.setIdentifiantInstallationStable(UUID.randomUUID().toString());
+            s.setAdresseDeclaree("100.64.9.9");
+            s.setStatut(LicenceServeur.LicenceServeurStatut.ACTIF);
+            s = licenceServeurRepository.saveAndFlush(s);
+
+            mockMvc.perform(post(PAGE + "/serveurs/{id}/partenaire-principal", s.getId())
+                            .with(user(adminPrincipal(tenantRepository))).with(csrf())
+                            .param("siren", "732829320"))
+                    .andExpect(status().isNotFound());
+            assertThat(licenceServeurRepository.findById(s.getId()).orElseThrow().getPartenairePrincipalSiren()).isNull();
+        }
 
         @Test
         void pageIntrouvableSiCeServeurNEstPasLeMaitre() throws Exception {
