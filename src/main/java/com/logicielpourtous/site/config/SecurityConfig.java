@@ -169,6 +169,8 @@ public class SecurityConfig {
                 // rattachement (ComptesApiController, Maitre seulement ; ailleurs 404 apres authentification).
                 .requestMatchers(HttpMethod.POST, "/api/licence/comptes").hasRole(LicenceApiKeyAuthFilter.ROLE)
                 .requestMatchers(HttpMethod.GET, "/api/licence/comptes/*").hasRole(LicenceApiKeyAuthFilter.ROLE)
+                // Partenaire principal : un serveur tire le SIREN que le Maitre lui a designe (deduit de sa cle).
+                .requestMatchers(HttpMethod.GET, "/api/licence/partenaire-principal").hasRole(LicenceApiKeyAuthFilter.ROLE)
                 .anyRequest().denyAll()
             )
             .exceptionHandling(ex -> ex
