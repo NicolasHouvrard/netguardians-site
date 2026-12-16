@@ -10,6 +10,8 @@ import com.logicielpourtous.site.features.customers.Contact;
 import com.logicielpourtous.site.features.customers.ContactRepository;
 import com.logicielpourtous.site.features.customers.Customer;
 import com.logicielpourtous.site.features.customers.CustomerRepository;
+import com.logicielpourtous.site.features.commun.ServerRoleProperties;
+import com.logicielpourtous.site.features.role.AdminServeur;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.role.RoleRepository;
 import com.logicielpourtous.site.features.team.Team;
@@ -36,6 +38,7 @@ public class IntraUserController {
     private final TenantRepository   tenantRepository;
     private final PasswordEncoder    passwordEncoder;
     private final FicheAcces         ficheAcces;
+    private final ServerRoleProperties serverRoleProperties;
 
     public IntraUserController(UserRepository userRepository,
                                RoleRepository roleRepository,
@@ -44,7 +47,8 @@ public class IntraUserController {
                                TeamRepository teamRepository,
                                TenantRepository tenantRepository,
                                PasswordEncoder passwordEncoder,
-                               FicheAcces ficheAcces) {
+                               FicheAcces ficheAcces,
+                               ServerRoleProperties serverRoleProperties) {
         this.userRepository     = userRepository;
         this.roleRepository     = roleRepository;
         this.customerRepository = customerRepository;
@@ -53,6 +57,7 @@ public class IntraUserController {
         this.tenantRepository   = tenantRepository;
         this.passwordEncoder    = passwordEncoder;
         this.ficheAcces         = ficheAcces;
+        this.serverRoleProperties = serverRoleProperties;
     }
 
     /**
@@ -79,10 +84,11 @@ public class IntraUserController {
         boolean isAdmin = hasRole(current, "ROLE_ADMIN");
         List<User> users = userRepository.findAll();
 
-        List<Role> esnRoles = isAdmin
-                ? roleRepository.findByTypeOrderByLabel("ESN")
-                : roleRepository.findByTypeOrderByLabel("ESN").stream()
-                        .filter(r -> !r.getName().equals("ROLE_ADMIN")).toList();
+        boolean peutAdminServeur = peutGererAdminServeur(current);
+        List<Role> esnRoles = roleRepository.findByTypeOrderByLabel("ESN").stream()
+                .filter(r -> isAdmin || !r.getName().equals("ROLE_ADMIN"))
+                .filter(r -> peutAdminServeur || !AdminServeur.designe(r.getName()))
+                .toList();
         List<Role> clientRoles = roleRepository.findByTypeOrderByLabel("CLIENT");
 
         // Customer name pour les utilisateurs portail (customerId non null)
@@ -218,7 +224,12 @@ public class IntraUserController {
                               @AuthenticationPrincipal CustomUserDetails current,
                               RedirectAttributes ra) {
         userRepository.findById(id).ifPresent(user -> {
-            user.setRoles(resolveRoles(roleIds, current));
+            Set<Role> nouveaux = resolveRoles(roleIds, current);
+            // Sans le droit de le gerer, l'appelant ne retire pas ce role a un compte qui l'a deja.
+            if (!peutGererAdminServeur(current)) {
+                user.getRoles().stream().filter(r -> AdminServeur.designe(r.getName())).forEach(nouveaux::add);
+            }
+            user.setRoles(nouveaux);
             userRepository.save(user);
         });
         ra.addFlashAttribute("successMessage", "Rôles mis à jour.");
@@ -296,12 +307,19 @@ public class IntraUserController {
                 .anyMatch(a -> a.getAuthority().equals(role));
     }
 
+    /** Le role ADMIN Serveur n'est offert et accorde qu'a un detenteur du role, sur le Maitre. */
+    private boolean peutGererAdminServeur(CustomUserDetails current) {
+        return current != null && AdminServeur.peutGerer(current.getAuthorities(), serverRoleProperties.getRole());
+    }
+
     private Set<Role> resolveRoles(List<Long> roleIds, CustomUserDetails current) {
         if (roleIds == null || roleIds.isEmpty()) return new HashSet<>();
         boolean isAdmin = hasRole(current, "ROLE_ADMIN");
+        boolean peutAdminServeur = peutGererAdminServeur(current);
         Set<Role> roles = new HashSet<>();
         for (Long id : roleIds) {
             roleRepository.findById(id).ifPresent(r -> {
+                if (AdminServeur.designe(r.getName()) && !peutAdminServeur) return;
                 if (!r.getName().equals("ROLE_ADMIN") || isAdmin) roles.add(r);
             });
         }

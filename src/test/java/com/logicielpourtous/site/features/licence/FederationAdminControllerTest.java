@@ -218,6 +218,23 @@ class FederationAdminControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void unAdminSansRoleAdminServeurEstRefuse403() throws Exception {
+        CustomUserDetails adminSimple = principal(tenantRepository, "ADMIN");
+
+        mockMvc.perform(get(PAGE).with(user(adminSimple)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post(PAGE + "/defaut").with(user(adminSimple)).with(csrf())
+                        .param("serveurId", "1"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void unAdminServeurAccedeALaPage200() throws Exception {
+        mockMvc.perform(get(PAGE).with(user(principal(tenantRepository, "ADMIN", "ADMIN_SERVEUR"))))
+                .andExpect(status().isOk());
+    }
+
     @Nested
     @TestPropertySource(properties = "app.role=partner")
     @Transactional
@@ -249,11 +266,13 @@ class FederationAdminControllerTest {
         return licenceServeurRepository.saveAndFlush(s);
     }
 
+    /** Administrateur du serveur : ADMIN et ADMIN Serveur (seul ce dernier ouvre l'ecran de federation). */
     private static CustomUserDetails adminPrincipal(TenantRepository tenantRepository) {
-        return principal(tenantRepository, "ADMIN");
+        return principal(tenantRepository, "ADMIN", "ADMIN_SERVEUR");
     }
 
-    private static CustomUserDetails principal(TenantRepository tenantRepository, String role) {
+    private static CustomUserDetails principal(TenantRepository tenantRepository, String... roles) {
+        String role = String.join("+", roles);
         Tenant tenant = new Tenant();
         tenant.setName("Test Tenant");
         tenant.setSchemaName("test_tenant_" + UUID.randomUUID());
@@ -265,7 +284,11 @@ class FederationAdminControllerTest {
         user.setFullName("Test " + role);
         user.setActive(true);
         user.setTenant(tenant);
-        user.setRoles(Set.of(new Role(role, role, "ESN")));
+        Set<Role> ensemble = new java.util.HashSet<>();
+        for (String r : roles) {
+            ensemble.add(new Role(r, r, "ESN"));
+        }
+        user.setRoles(ensemble);
 
         return new CustomUserDetails(user);
     }

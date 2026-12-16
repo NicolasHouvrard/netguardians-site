@@ -13,7 +13,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import  com.logicielpourtous.site.features.role.Role;
+import com.logicielpourtous.site.features.commun.ServerRoleProperties;
 import com.logicielpourtous.site.features.user.UserRepository;
+import org.springframework.security.core.Authentication;
 
 @Controller
 @RequestMapping("/admin/settings/roles")
@@ -22,6 +24,8 @@ public class AdminRoleController {
     @Autowired private RoleRepository roleRepository;
 
     @Autowired private UserRepository userRepository;
+
+    @Autowired private ServerRoleProperties serverRoleProperties;
 
     
 
@@ -35,7 +39,8 @@ public class AdminRoleController {
     @PostMapping("/add")
     @PreAuthorize("isFullyAuthenticated()")
     public String addRole(@RequestParam String roleName, Model model) {
-        if(!roleName.isEmpty()) {
+        // ADMIN Serveur : jamais cree ici, meme sous un nom sans prefixe (il conferait la meme autorite).
+        if(!roleName.isEmpty() && !AdminServeur.designe(roleName)) {
             roleRepository.save(new Role(roleName.toUpperCase()));
         }
         return "feature/role/list"; // HTMX rafraîchit la liste
@@ -49,7 +54,7 @@ public class AdminRoleController {
             formattedName = "ROLE_" + formattedName;
         }
 
-        if (roleRepository.findByName(formattedName).isPresent()) {
+        if (AdminServeur.designe(formattedName) || roleRepository.findByName(formattedName).isPresent()) {
             attrs.addFlashAttribute("errorMessage", "Ce rôle existe déjà !");
         } else {
             roleRepository.save(new Role(formattedName));
@@ -59,9 +64,15 @@ public class AdminRoleController {
     }   
     
     @PostMapping("/delete/{id}")
-public String delete(@PathVariable Long id, RedirectAttributes attrs) {
+public String delete(@PathVariable Long id, Authentication auth, RedirectAttributes attrs) {
     Role role = roleRepository.findById(id)
             .orElseThrow(() -> new IllegalArgumentException("Rôle introuvable"));
+
+    if (AdminServeur.designe(role.getName())
+            && !AdminServeur.peutGerer(auth.getAuthorities(), serverRoleProperties.getRole())) {
+        attrs.addFlashAttribute("errorMessage", "Ce rôle ne peut pas être supprimé ici.");
+        return "redirect:/admin/settings/roles";
+    }
 
     // 1. Vérifier si des utilisateurs possèdent ce rôle
     // (Supposant que tu as une méthode countByRoles dans ton UserRepository)

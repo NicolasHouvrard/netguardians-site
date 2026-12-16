@@ -1,6 +1,8 @@
 package com.logicielpourtous.site.features.role;
 
+import com.logicielpourtous.site.features.commun.ServerRoleProperties;
 import com.logicielpourtous.site.features.user.UserRepository;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
@@ -12,11 +14,14 @@ public class IntraRoleController {
 
     private final RoleRepository roleRepository;
     private final UserRepository userRepository;
+    private final ServerRoleProperties serverRoleProperties;
 
     public IntraRoleController(RoleRepository roleRepository,
-                               UserRepository userRepository) {
+                               UserRepository userRepository,
+                               ServerRoleProperties serverRoleProperties) {
         this.roleRepository = roleRepository;
         this.userRepository = userRepository;
+        this.serverRoleProperties = serverRoleProperties;
     }
 
     @GetMapping
@@ -34,7 +39,7 @@ public class IntraRoleController {
         String normalized = name.toUpperCase().trim();
         if (!normalized.startsWith("ROLE_")) normalized = "ROLE_" + normalized;
 
-        if (roleRepository.findByName(normalized).isPresent()) {
+        if (AdminServeur.designe(normalized) || roleRepository.findByName(normalized).isPresent()) {
             ra.addFlashAttribute("errorMessage", "Le rôle « " + normalized + " » existe déjà.");
             return "redirect:/intra/roles";
         }
@@ -44,8 +49,13 @@ public class IntraRoleController {
     }
 
     @PostMapping("/{id}/delete")
-    public String delete(@PathVariable Long id, RedirectAttributes ra) {
+    public String delete(@PathVariable Long id, Authentication auth, RedirectAttributes ra) {
         roleRepository.findById(id).ifPresent(role -> {
+            if (AdminServeur.designe(role.getName())
+                    && !AdminServeur.peutGerer(auth.getAuthorities(), serverRoleProperties.getRole())) {
+                ra.addFlashAttribute("errorMessage", "Ce rôle ne peut pas être supprimé ici.");
+                return;
+            }
             long users = userRepository.countByRolesContaining(role);
             if (users > 0) {
                 ra.addFlashAttribute("errorMessage",

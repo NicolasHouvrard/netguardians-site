@@ -26,7 +26,7 @@ import com.logicielpourtous.site.features.commun.TenantRepository;
  */
 @Controller
 @RequestMapping("/intra/licence/federation")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasRole('ADMIN_SERVEUR')")
 public class FederationAdminController {
 
     private static final String PAGE = "redirect:/intra/licence/federation";

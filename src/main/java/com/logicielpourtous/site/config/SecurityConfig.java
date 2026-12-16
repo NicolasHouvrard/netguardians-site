@@ -405,6 +405,8 @@ public class SecurityConfig {
                 // Pages et fragments des plugins (RoutagePlugins) : session authentifiee obligatoire ; les droits
                 // metier sont verifies par le plugin. Sans plateforme active, aucun gestionnaire : 404.
                 .requestMatchers("/p/**").authenticated()
+                // Ecran de federation (Maitre) : reserve au role ADMIN Serveur, un ROLE_ADMIN seul n'y suffit pas.
+                .requestMatchers("/intra/licence/federation", "/intra/licence/federation/**").hasRole("ADMIN_SERVEUR")
                 // Tout autre ecran de l'intranet : administrateurs seulement.
                 .requestMatchers("/intra/**").hasRole("ADMIN")
                 .requestMatchers("/espace", "/espace/**").hasAnyRole("ADMIN", "CLIENT", "GESTIONNAIRE")

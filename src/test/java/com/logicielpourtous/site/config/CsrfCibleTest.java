@@ -115,7 +115,7 @@ class CsrfCibleTest {
         user.setFullName("Test Admin");
         user.setActive(true);
         user.setTenant(tenant);
-        user.setRoles(Set.of(new Role("ADMIN", "Admin", "ESN")));
+        user.setRoles(Set.of(new Role("ADMIN", "Admin", "ESN"), new Role("ADMIN_SERVEUR", "ADMIN Serveur", "ESN")));
         return new CustomUserDetails(user);
     }
 }
