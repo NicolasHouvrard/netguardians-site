@@ -55,6 +55,17 @@ public class IntraUserController {
         this.ficheAcces         = ficheAcces;
     }
 
+    /**
+     * Gestion des comptes de l'intranet : reservee a l'ADMIN du partenaire principal. S'execute avant chaque route ;
+     * tout autre appelant recoit le meme 404 que pour une fiche hors perimetre.
+     */
+    @ModelAttribute
+    void reserverALAdminPrincipal() {
+        if (!ficheAcces.estAdminPrincipal()) {
+            throw new AccesRefuseException();
+        }
+    }
+
     /** Fiche hors perimetre : meme 404 qu'une fiche inconnue. */
     @ExceptionHandler(AccesRefuseException.class)
     void ficheRefusee(HttpServletResponse response) throws java.io.IOException {
@@ -158,12 +169,15 @@ public class IntraUserController {
     public String linkCustomer(@PathVariable Long id,
                                @RequestParam Long customerId,
                                RedirectAttributes ra) {
-        // Fiche cible, et fiche d'origine du contact deja lie : toutes deux dans le perimetre de l'utilisateur.
+        // Fiche cible, fiche d'origine du compte (sa fiche propre et celle de son contact) : toutes dans le perimetre.
         ficheAcces.exigerModification(customerId);
         contactRepository.findByUserId(id).map(Contact::getCustomer).map(Customer::getId)
                 .ifPresent(ficheAcces::exigerModification);
         User user = userRepository.findById(id).orElse(null);
         if (user == null) return "redirect:/intra/users";
+        if (user.getCustomerId() != null) {
+            ficheAcces.exigerModification(user.getCustomerId());
+        }
 
         Customer customer = customerRepository.findById(customerId).orElse(null);
         if (customer == null) return "redirect:/intra/users";

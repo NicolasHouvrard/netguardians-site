@@ -71,6 +71,7 @@ class EspaceFichesIsolationTest {
     private Long autrePartenaire;
     private Long ficheMienne;
     private Long ficheAutre;
+    private Long ficheOrpheline;
     private String marque;
 
     @BeforeEach
@@ -85,6 +86,7 @@ class EspaceFichesIsolationTest {
         lier(clientAutre, autrePartenaire);
         ficheMienne = fiche("Mienne " + marque);
         ficheAutre = fiche("Autrui " + marque);
+        ficheOrpheline = fiche("Orpheline " + marque);
         registrer(client, ficheMienne);
         registrer(clientAutre, ficheAutre);
         agir("ROLE_ADMIN");
@@ -112,15 +114,6 @@ class EspaceFichesIsolationTest {
 
         assertThat(res.getResponse().getStatus()).isEqualTo(302);
         assertThat(session.getAttribute("portalViewClientId")).isEqualTo(ficheMienne);
-    }
-
-    @Test
-    void listeDesClientsDuSelecteurLimiteeAuPerimetre() throws Exception {
-        MvcResult res = mockMvc.perform(get("/intra/customers").with(user(interne("ROLE_ADMIN")))).andReturn();
-
-        @SuppressWarnings("unchecked")
-        List<Customer> tous = (List<Customer>) res.getModelAndView().getModel().get("allClients");
-        assertThat(tous).extracting(Customer::getId).contains(ficheMienne).doesNotContain(ficheAutre);
     }
 
     // ---------- ecrans de la societe affichee ----------
@@ -201,10 +194,43 @@ class EspaceFichesIsolationTest {
         assertThat(userRepository.findById(c.userId())).isEmpty();
     }
 
-    // ---------- rattachement d'un compte a une fiche ----------
+    // ---------- gestion des comptes de l'intranet : ADMIN du partenaire principal ----------
+
+    private void agirPrincipal() {
+        when(identite.courante()).thenReturn(new IdentiteCourante(1L, Set.of("ROLE_ADMIN"), null, null, "PARTNER"));
+    }
+
+    @Test
+    void gestionDesUtilisateursReserveeAAdminPrincipal() throws Exception {
+        Long compteId = userSansContact();
+        agir("ROLE_ADMIN"); // admin d'un partenaire secondaire
+        List<org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder> routes = List.of(
+                get("/intra/users"),
+                post("/intra/users").param("fullName", "N").param("email", "c-" + marque + "@exemple.org")
+                        .param("password", "mot-de-passe"),
+                post("/intra/users/{id}/link-customer", compteId).param("customerId", String.valueOf(ficheMienne)),
+                post("/intra/users/{id}/unlink-customer", compteId),
+                post("/intra/users/{id}/roles", compteId),
+                post("/intra/users/{id}/toggle-active", compteId),
+                post("/intra/users/{id}/reset-password", compteId).param("password", "mot-de-passe-pose"),
+                post("/intra/users/{id}/delete", compteId));
+        for (var route : routes) {
+            MvcResult res = mockMvc.perform(route.with(user(interne("ROLE_ADMIN"))).with(csrf())).andReturn();
+            assertThat(res.getResponse().getStatus()).as(route.toString()).isEqualTo(404);
+        }
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(userRepository.findById(compteId)).isPresent();
+        assertThat(userRepository.findByEmail("c-" + marque + "@exemple.org")).isEmpty();
+
+        agirPrincipal();
+        assertThat(mockMvc.perform(get("/intra/users").with(user(interne("ROLE_ADMIN")))).andReturn()
+                .getResponse().getStatus()).isEqualTo(200);
+    }
 
     @Test
     void rattachementAUneFicheDUnAutrePartenaireRefuse() throws Exception {
+        agirPrincipal();
         Long compteId = userSansContact();
 
         MvcResult res = mockMvc.perform(post("/intra/users/{id}/link-customer", compteId)
@@ -218,10 +244,11 @@ class EspaceFichesIsolationTest {
 
     @Test
     void rattachementAUneFicheDeSonPerimetreAutorise() throws Exception {
+        agirPrincipal();
         Long compteId = userSansContact();
 
         MvcResult res = mockMvc.perform(post("/intra/users/{id}/link-customer", compteId)
-                .param("customerId", String.valueOf(ficheMienne)).with(user(interne("ROLE_ADMIN"))).with(csrf()))
+                .param("customerId", String.valueOf(ficheOrpheline)).with(user(interne("ROLE_ADMIN"))).with(csrf()))
                 .andReturn();
 
         assertThat(res.getResponse().getStatus()).isEqualTo(302);
@@ -231,10 +258,11 @@ class EspaceFichesIsolationTest {
 
     @Test
     void rattachementNeDeplacePasUnContactDUneFicheHorsPerimetre() throws Exception {
+        agirPrincipal();
         Compte c = compte(ficheAutre);
 
         MvcResult res = mockMvc.perform(post("/intra/users/{id}/link-customer", c.userId())
-                .param("customerId", String.valueOf(ficheMienne)).with(user(interne("ROLE_ADMIN"))).with(csrf()))
+                .param("customerId", String.valueOf(ficheOrpheline)).with(user(interne("ROLE_ADMIN"))).with(csrf()))
                 .andReturn();
 
         assertThat(res.getResponse().getStatus()).isEqualTo(404);
@@ -242,6 +270,42 @@ class EspaceFichesIsolationTest {
         entityManager.clear();
         assertThat(contactRepository.findById(c.contactId()).orElseThrow().getCustomer().getId())
                 .isEqualTo(ficheAutre);
+    }
+
+    @Test
+    void rattachementNeRecupherePasUnCompteSansContactDUneFicheHorsPerimetre() throws Exception {
+        agirPrincipal();
+        Long compteId = userSansContact();
+        jdbc.update("UPDATE users SET customer_id = ? WHERE id = ?", ficheAutre, compteId);
+        entityManager.clear();
+
+        MvcResult res = mockMvc.perform(post("/intra/users/{id}/link-customer", compteId)
+                .param("customerId", String.valueOf(ficheOrpheline)).with(user(interne("ROLE_ADMIN"))).with(csrf()))
+                .andReturn();
+
+        assertThat(res.getResponse().getStatus()).isEqualTo(404);
+        entityManager.flush();
+        assertThat(contactRepository.findByUserId(compteId)).isEmpty();
+    }
+
+    @Test
+    void creationDUtilisateurSurUneFicheHorsPerimetreRefusee() throws Exception {
+        agirPrincipal();
+
+        MvcResult res = mockMvc.perform(post("/intra/users").param("fullName", "N")
+                .param("email", "d-" + marque + "@exemple.org").param("password", "mot-de-passe")
+                .param("customerId", String.valueOf(ficheAutre)).with(user(interne("ROLE_ADMIN"))).with(csrf()))
+                .andReturn();
+
+        assertThat(res.getResponse().getStatus()).isEqualTo(404);
+        assertThat(userRepository.findByEmail("d-" + marque + "@exemple.org")).isEmpty();
+    }
+
+    @Test
+    void menuDuSelecteurNEstPlusExposeAuxPages() throws Exception {
+        MvcResult res = mockMvc.perform(get("/intra/customers").with(user(interne("ROLE_ADMIN")))).andReturn();
+
+        assertThat(res.getModelAndView().getModel()).doesNotContainKey("allClients");
     }
 
     // ---------- outils ----------
