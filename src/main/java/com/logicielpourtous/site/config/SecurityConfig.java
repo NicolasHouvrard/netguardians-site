@@ -396,7 +396,7 @@ public class SecurityConfig {
                 // Intranet : droits fixes du code (plus aucune table de modules). /intra seul
                 // renvoie a l'accueil ; avant la regle /{slug} (permitAll), qui l'ouvrirait aux anonymes.
                 .requestMatchers("/intra", "/intra/").hasAnyRole("ADMIN", "USER", "COMMERCIAL", "TECHNICIEN", "MARKETING", "COMPTABLE")
-                .requestMatchers("/intra/customers", "/intra/customers/**").hasAnyRole("ADMIN", "USER")
+                .requestMatchers("/intra/customers", "/intra/customers/**").hasAnyRole("ADMIN", "USER", "GESTIONNAIRE")
                 .requestMatchers("/intra/pages/**", "/intra/menu/**", "/intra/images/**").hasAnyRole("ADMIN", "MARKETING")
                 // Boite mail personnelle (raccordement OAuth depuis « Mon compte ») : tout role ESN.
                 .requestMatchers("/intra/mail/personal/**", "/intra/mail/oauth/**").hasAnyRole("ADMIN", "USER", "COMMERCIAL", "TECHNICIEN", "MARKETING", "COMPTABLE")

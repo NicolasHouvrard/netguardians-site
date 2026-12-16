@@ -308,7 +308,7 @@ class ContratsClientsTest {
     void autoriseDelegueAuServiceDeDroitsSansRaccourci() {
         DroitsService faux = mock(DroitsService.class);
         when(faux.autorise(1L, 2L, "clients.lire")).thenReturn(true);
-        AnnuaireClientsContrat contrat = new AnnuaireClientsContratImpl(liens, capacites, null, faux, null, null, null, null, null, null, null, null, null, null, null, null);
+        AnnuaireClientsContrat contrat = new AnnuaireClientsContratImpl(liens, capacites, null, faux, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
         assertThat(contrat.autorise(1L, 2L, "clients.lire")).isTrue();
         assertThat(contrat.autorise(1L, 2L, "clients.ecrire")).isFalse();
@@ -396,6 +396,54 @@ class ContratsClientsTest {
         assertThat(lien.getOrigine()).isEqualTo("PARTENAIRE");
         User cree = users.findByEmail(email).orElseThrow();
         assertThat(estManagerDe(cree.getId(), id)).isTrue();
+    }
+
+    @Autowired private com.logicielpourtous.site.features.identite.SocieteIdentiteRepository registreSocietes;
+
+    @Test
+    void creerUnClientCreeUneFicheVisibleDuPartenaire() {
+        Long p = partenaire();
+        String siren = sirenValide(48151624);
+
+        ResultatCreation r = annuaire.creerClient(new CreationClient(p, false, siren, null, false, emailNeuf(),
+                "Fiche Visible"));
+
+        Long ficheId = jdbc.queryForObject("SELECT fiche_id FROM societes_identites WHERE id = ? AND fiche_type = 'customers'",
+                Long.class, r.societeId());
+        assertThat(ficheId).isNotNull();
+        assertThat(jdbc.queryForObject("SELECT companyname FROM customers WHERE id = ?", String.class, ficheId))
+                .isEqualTo("Fiche Visible");
+        assertThat(jdbc.queryForObject("SELECT siren FROM customers WHERE id = ?", String.class, ficheId))
+                .isEqualTo(siren);
+        assertThat(registreSocietes.fichesDuPartenaire(p)).contains(ficheId);
+    }
+
+    @Test
+    void creerUnParticulierCreeAussiUneFicheVisibleDuPartenaire() {
+        Long p = partenaire();
+
+        ResultatCreation r = annuaire.creerClient(new CreationClient(p, true, null, null, false, emailNeuf(),
+                "Jean Fiche"));
+
+        Long ficheId = jdbc.queryForObject("SELECT fiche_id FROM societes_identites WHERE id = ?", Long.class,
+                r.societeId());
+        assertThat(ficheId).isNotNull();
+        assertThat(registreSocietes.fichesDuPartenaire(p)).contains(ficheId);
+    }
+
+    @Test
+    void uneSocieteDejaConnueNeCreeNiFicheNiLien() {
+        Long p = partenaire();
+        String siren = sirenValide(48151625);
+        Long existante = societe(siren, "FR" + siren);
+        long fiches = jdbc.queryForObject("SELECT count(*) FROM customers", Long.class);
+
+        ResultatCreation r = annuaire.creerClient(new CreationClient(p, false, siren, null, false, emailNeuf(),
+                "Deja Connue"));
+
+        assertThat(r.issue()).isEqualTo("DEJA_CONNUE");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM customers", Long.class)).isEqualTo(fiches);
+        assertThat(liens.findByClientSocieteId(existante)).isEmpty();
     }
 
     @Test

@@ -65,7 +65,7 @@ class AnnuaireClientsFicheContratTest {
         FicheAcces acces = new FicheAcces(identite, registre, liens, capacites, referent, trace);
         LecturesFicheSociete lectures = new LecturesFicheSociete(acces, registre, em);
         contrat = new AnnuaireClientsContratImpl(liens, capacites, registre, null, null, null, null, users, null, null,
-                null, null, identite, null, appartenances, lectures);
+                null, null, identite, null, appartenances, lectures, null);
         partenaire = societe(true, false);
         autrePartenaire = societe(true, false);
         client = societe(false, true);

@@ -149,6 +149,17 @@ class FicheAccesTest {
     }
 
     @Test
+    void gestionnaireDuPartenaireVoitSesFichesMaisNEstPasAdmin() {
+        agir(partenaire, "ROLE_GESTIONNAIRE");
+        assertThat(acces.peutLire(ficheClient)).isTrue();
+        acces.exigerModification(ficheClient);
+        assertThat(acces.peutLire(ficheAutre)).isFalse();
+        assertThat(acces.fichesVisibles()).contains(ficheClient).doesNotContain(ficheAutre);
+        assertThat(acces.estAdmin()).isFalse();
+        assertThat(acces.estAdminPrincipal()).isFalse();
+    }
+
+    @Test
     void identiteNulleOuAbsenteRefuse() {
         assertThat(acces.peutLire(null)).isFalse();
         when(identite.courante()).thenThrow(new IllegalStateException("pas d'identite"));

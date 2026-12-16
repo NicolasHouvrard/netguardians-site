@@ -19,7 +19,7 @@ import com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante;
  * de la requete.
  *
  * <p>Une fiche est accessible a la societe active S si : l'utilisateur a un role d'acces aux ecrans de gestion
- * ({@code ADMIN} ou {@code USER}) ; la fiche est portee par exactement une ligne du registre, dont la societe a la
+ * ({@code ADMIN}, {@code USER} ou {@code GESTIONNAIRE}, ce dernier etant le role des comptes des partenaires) ; la fiche est portee par exactement une ligne du registre, dont la societe a la
  * capacite CLIENT et pour partenaire referent S ; S a la capacite PARTENAIRE. L'{@code ADMIN} du partenaire principal voit en plus les
  * fiches sans ligne de registre. Echec ferme : meme refus, meme message, pour une fiche inconnue ou d'un autre
  * partenaire.</p>
@@ -30,6 +30,7 @@ public class FicheAcces {
     static final String FICHE_TYPE = "customers";
     private static final String ROLE_ADMIN = "ROLE_ADMIN";
     private static final String ROLE_USER = "ROLE_USER";
+    private static final String ROLE_GESTIONNAIRE = "ROLE_GESTIONNAIRE";
 
     private final IdentiteContrat identite;
     private final SocieteIdentiteRepository registre;
@@ -222,6 +223,7 @@ public class FicheAcces {
 
     /** Role d'acces aux ecrans de gestion. La societe active n'est pas exigee ici : voir les cas par methode. */
     private static boolean roleAutorise(IdentiteCourante moi) {
-        return moi.roles().contains(ROLE_ADMIN) || moi.roles().contains(ROLE_USER);
+        return moi.roles().contains(ROLE_ADMIN) || moi.roles().contains(ROLE_USER)
+                || moi.roles().contains(ROLE_GESTIONNAIRE);
     }
 }

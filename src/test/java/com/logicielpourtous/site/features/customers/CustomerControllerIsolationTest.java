@@ -130,6 +130,27 @@ class CustomerControllerIsolationTest {
     // ---------- detail et modification ----------
 
     @Test
+    void gestionnaireDuPartenaireAccedeAuxEcransDeSesFichesSeulement() throws Exception {
+        agir(partenaire, "ROLE_GESTIONNAIRE");
+
+        MvcResult liste = mockMvc.perform(get("/intra/customers").with(user(personnel("ROLE_GESTIONNAIRE"))))
+                .andReturn();
+        MvcResult sienne = mockMvc.perform(get("/intra/customers/{id}", ficheMienne)
+                .with(user(personnel("ROLE_GESTIONNAIRE")))).andReturn();
+        MvcResult autre = mockMvc.perform(get("/intra/customers/{id}", ficheAutre)
+                .with(user(personnel("ROLE_GESTIONNAIRE")))).andReturn();
+        MvcResult comptes = mockMvc.perform(post("/intra/customers/{id}/team/add", ficheMienne)
+                .param("fullName", "A B").param("email", "g-" + marque + "@exemple.org").param("password", "mot-de-passe")
+                .with(user(personnel("ROLE_GESTIONNAIRE"))).with(csrf())).andReturn();
+
+        assertThat(liste.getResponse().getStatus()).isEqualTo(200);
+        assertThat(sienne.getResponse().getStatus()).isEqualTo(200);
+        assertThat(autre.getResponse().getStatus()).isEqualTo(404);
+        assertThat(comptes.getResponse().getStatus()).isEqualTo(404);
+        assertThat(userRepository.findByEmail("g-" + marque + "@exemple.org")).isEmpty();
+    }
+
+    @Test
     void detailFicheDUnAutrePartenaire404() throws Exception {
         MvcResult inconnue = mockMvc.perform(get("/intra/customers/{id}", -1L).with(user(personnel("ROLE_USER"))))
                 .andReturn();
