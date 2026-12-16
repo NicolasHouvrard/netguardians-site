@@ -47,6 +47,7 @@ public class DataInitializer {
             jdbc.execute("ALTER TABLE IF EXISTS page_blocks DROP CONSTRAINT IF EXISTS page_blocks_block_type_check");
             // ── Rôles ────────────────────────────────────────────────────────
             seedRole(roleRepository, "ROLE_ADMIN",        "Administrateur",  "ESN");
+            seedRole(roleRepository, "ROLE_ADMIN_SERVEUR", "ADMIN Serveur", "ESN");
             seedRole(roleRepository, "ROLE_USER",         "Utilisateur",     "ESN");
             seedRole(roleRepository, "ROLE_TECHNICIEN",   "Technicien",      "ESN");
             seedRole(roleRepository, "ROLE_COMMERCIAL",   "Commercial",      "ESN");

@@ -112,6 +112,14 @@ public class LicenceServeur {
      * Headscale : sert a rediriger le navigateur d'un utilisateur vers le serveur de son tenant. */
     private String urlPublique;
 
+    /** SIREN (9 chiffres) du partenaire principal de ce serveur, designe depuis le Maitre ; {@code null} = aucun. */
+    @jakarta.persistence.Column(name = "partenaire_principal_siren", length = 9)
+    private String partenairePrincipalSiren;
+
+    /** Date a laquelle ce serveur a lu la valeur ci-dessus ; {@code null} = jamais lue. */
+    @jakarta.persistence.Column(name = "partenaire_principal_lu_a")
+    private Instant partenairePrincipalLuA;
+
     /** Identifiant de client OpenID Connect de ce serveur aupres d'Authelia : destinataire ({@code aud}) attendu
      * du jeton d'identite presente a {@code /api/licence/aiguillage}. {@code null} = aiguillage refuse. */
     @jakarta.persistence.Column(name = "oidc_client_id")
