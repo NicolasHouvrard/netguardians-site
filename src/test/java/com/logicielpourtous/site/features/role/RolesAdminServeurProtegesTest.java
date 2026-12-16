@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -43,7 +45,8 @@ class RolesAdminServeurProtegesTest {
         long avant = roleRepository.count();
 
         mockMvc.perform(post("/admin/settings/roles/add").with(user(appelant("ROLE_ADMIN"))).with(csrf())
-                .param("roleName", "admin_serveur"));
+                .param("roleName", "admin_serveur"))
+                .andExpect(status().isOk());
 
         assertThat(roleRepository.count()).isEqualTo(avant);
         assertThat(roleRepository.findByName("ADMIN_SERVEUR")).isEmpty();
@@ -54,7 +57,8 @@ class RolesAdminServeurProtegesTest {
         Role role = roleSansDetenteur();
 
         mockMvc.perform(post("/admin/settings/roles/delete/{id}", role.getId())
-                .with(user(appelant("ROLE_ADMIN"))).with(csrf()));
+                .with(user(appelant("ROLE_ADMIN"))).with(csrf()))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("errorMessage"));
 
         assertThat(roleRepository.findByName("ROLE_ADMIN_SERVEUR")).isPresent();
     }
@@ -64,19 +68,26 @@ class RolesAdminServeurProtegesTest {
         Role role = roleSansDetenteur();
 
         mockMvc.perform(post("/intra/roles/{id}/delete", role.getId())
-                .with(user(appelant("ROLE_ADMIN"))).with(csrf()));
+                .with(user(appelant("ROLE_ADMIN"))).with(csrf()))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("errorMessage"));
 
         assertThat(roleRepository.findByName("ROLE_ADMIN_SERVEUR")).isPresent();
     }
 
     @Test
     void ecranIntraNeCreePasUnRoleEquivalent() throws Exception {
+        // Role absent de la base : seule la garde de nom empeche la creation (la verification d'existence ne suffit pas).
+        Role role = roleSansDetenteur();
+        roleRepository.delete(role);
+        roleRepository.flush();
         long avant = roleRepository.count();
 
         mockMvc.perform(post("/intra/roles").with(user(appelant("ROLE_ADMIN"))).with(csrf())
-                .param("name", "admin_serveur").param("label", "x").param("type", "ESN"));
+                .param("name", "admin_serveur").param("label", "x").param("type", "ESN"))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("errorMessage"));
 
         assertThat(roleRepository.count()).isEqualTo(avant);
+        assertThat(roleRepository.findByName("ROLE_ADMIN_SERVEUR")).isEmpty();
     }
 
     @Test
@@ -84,7 +95,8 @@ class RolesAdminServeurProtegesTest {
         Role role = roleSansDetenteur();
 
         mockMvc.perform(post("/intra/roles/{id}/delete", role.getId())
-                .with(user(appelant("ROLE_ADMIN", "ROLE_ADMIN_SERVEUR"))).with(csrf()));
+                .with(user(appelant("ROLE_ADMIN", "ROLE_ADMIN_SERVEUR"))).with(csrf()))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("successMessage"));
 
         assertThat(roleRepository.findByName("ROLE_ADMIN_SERVEUR")).isEmpty();
     }
@@ -106,7 +118,8 @@ class RolesAdminServeurProtegesTest {
             jdbc.update("DELETE FROM appartenances_roles WHERE role_id = ?", role.getId());
 
             mockMvc.perform(post("/intra/roles/{id}/delete", role.getId())
-                    .with(user(appelantAvec(tenantRepository, "ROLE_ADMIN", "ROLE_ADMIN_SERVEUR"))).with(csrf()));
+                    .with(user(appelantAvec(tenantRepository, "ROLE_ADMIN", "ROLE_ADMIN_SERVEUR"))).with(csrf()))
+                    .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("errorMessage"));
 
             assertThat(roleRepository.findByName("ROLE_ADMIN_SERVEUR")).isPresent();
         }

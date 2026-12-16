@@ -18,6 +18,8 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import com.logicielpourtous.site.features.commun.ServerRoleProperties;
+import com.logicielpourtous.site.features.role.AdminServeur;
 import java.util.UUID;
 
 @Service
@@ -28,17 +30,20 @@ public class PortalUserService {
     private final TenantRepository  tenantRepository;
     private final PasswordEncoder   passwordEncoder;
     private final AppartenanceRepository appartenanceRepository;
+    private final ServerRoleProperties serverRoleProperties;
 
     public PortalUserService(UserRepository userRepository,
                              RoleRepository roleRepository,
                              TenantRepository tenantRepository,
                              PasswordEncoder passwordEncoder,
-                             AppartenanceRepository appartenanceRepository) {
+                             AppartenanceRepository appartenanceRepository,
+                             ServerRoleProperties serverRoleProperties) {
         this.userRepository   = userRepository;
         this.roleRepository   = roleRepository;
         this.tenantRepository = tenantRepository;
         this.passwordEncoder  = passwordEncoder;
         this.appartenanceRepository = appartenanceRepository;
+        this.serverRoleProperties = serverRoleProperties;
     }
 
     public record CreationResult(User user, String tempPassword) {}
@@ -96,6 +101,7 @@ public class PortalUserService {
      * </ul>
      */
     public boolean gerableDepuisLesEcransClients(User user, Long ficheDeLEcran) {
+        if (porteUnRoleProtege(user)) return false;
         if (utilisateurConnecteAdministrateur()) return true;
         if (!compteDePortail(user)) return false;
         if (user.getCustomerId() != null && !user.getCustomerId().equals(ficheDeLEcran)) return false;
@@ -103,6 +109,16 @@ public class PortalUserService {
             if (!rolesDePortail(a.getRoles()) || !appartenanceDeSaFiche(user, a)) return false;
         }
         return true;
+    }
+
+    /** Compte portant le role ADMIN Serveur (fiche ou appartenance) alors que l'appelant ne peut pas gerer ce role. */
+    private boolean porteUnRoleProtege(User user) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && AdminServeur.peutGerer(auth.getAuthorities(), serverRoleProperties.getRole())) {
+            return false;
+        }
+        return AdminServeur.porte(user.getRoles()) || appartenanceRepository.findByUserIdOrderById(user.getId())
+                .stream().anyMatch(a -> AdminServeur.porte(a.getRoles()));
     }
 
     private static boolean rolesDePortail(Set<Role> roles) {

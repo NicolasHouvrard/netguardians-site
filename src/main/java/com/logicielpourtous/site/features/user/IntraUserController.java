@@ -39,6 +39,7 @@ public class IntraUserController {
     private final PasswordEncoder    passwordEncoder;
     private final FicheAcces         ficheAcces;
     private final ServerRoleProperties serverRoleProperties;
+    private final AppartenanceRepository appartenanceRepository;
 
     public IntraUserController(UserRepository userRepository,
                                RoleRepository roleRepository,
@@ -48,7 +49,8 @@ public class IntraUserController {
                                TenantRepository tenantRepository,
                                PasswordEncoder passwordEncoder,
                                FicheAcces ficheAcces,
-                               ServerRoleProperties serverRoleProperties) {
+                               ServerRoleProperties serverRoleProperties,
+                               AppartenanceRepository appartenanceRepository) {
         this.userRepository     = userRepository;
         this.roleRepository     = roleRepository;
         this.customerRepository = customerRepository;
@@ -58,6 +60,7 @@ public class IntraUserController {
         this.passwordEncoder    = passwordEncoder;
         this.ficheAcces         = ficheAcces;
         this.serverRoleProperties = serverRoleProperties;
+        this.appartenanceRepository = appartenanceRepository;
     }
 
     /**
@@ -239,8 +242,10 @@ public class IntraUserController {
     // ── Activation / désactivation ────────────────────────────────────────────
 
     @PostMapping("/{id}/toggle-active")
-    public String toggleActive(@PathVariable Long id, RedirectAttributes ra) {
+    public String toggleActive(@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails current,
+                               RedirectAttributes ra) {
         userRepository.findById(id).ifPresent(user -> {
+            exigerGardeDeRole(user, current);
             user.setActive(!user.isActive());
             userRepository.save(user);
             ra.addFlashAttribute("successMessage",
@@ -252,7 +257,9 @@ public class IntraUserController {
     // ── Réinitialisation mot de passe ─────────────────────────────────────────
 
     @PostMapping("/{id}/reset-password")
-    public String resetPassword(@PathVariable Long id, RedirectAttributes ra) {
+    public String resetPassword(@PathVariable Long id, @AuthenticationPrincipal CustomUserDetails current,
+                                RedirectAttributes ra) {
+        userRepository.findById(id).ifPresent(user -> exigerGardeDeRole(user, current));
         // Compte ouvert seulement par la connexion unique : aucun mot de passe local.
         if (userRepository.findById(id).filter(User::isSsoSeulement).isPresent()) {
             ra.addFlashAttribute("errorMessage", "Action impossible pour ce compte.");
@@ -278,6 +285,7 @@ public class IntraUserController {
             return "redirect:/intra/users";
         }
         userRepository.findById(id).ifPresent(user -> {
+            exigerGardeDeRole(user, current);
             // Délier le contact avant suppression
             contactRepository.findByUserId(id).ifPresent(c -> {
                 c.setUserId(null);
@@ -305,6 +313,21 @@ public class IntraUserController {
     private boolean hasRole(CustomUserDetails user, String role) {
         return user != null && user.getAuthorities().stream()
                 .anyMatch(a -> a.getAuthority().equals(role));
+    }
+
+    /**
+     * Garde de role sur les actions de compte : un compte qui porte le role ADMIN Serveur (sur sa fiche ou sur une
+     * appartenance) ne se gere que par un appelant qui peut lui-meme gerer ce role. Meme refus que les autres gardes.
+     */
+    private void exigerGardeDeRole(User cible, CustomUserDetails current) {
+        if (peutGererAdminServeur(current)) {
+            return;
+        }
+        boolean porte = AdminServeur.porte(cible.getRoles()) || appartenanceRepository.findByUserIdOrderById(cible.getId())
+                .stream().anyMatch(a -> AdminServeur.porte(a.getRoles()));
+        if (porte) {
+            throw new AccesRefuseException();
+        }
     }
 
     /** Le role ADMIN Serveur n'est offert et accorde qu'a un detenteur du role, sur le Maitre. */

@@ -18,8 +18,7 @@ public final class AdminServeur {
     }
 
     /**
-     * Le nom designe-t-il ce role ? Compare le nom normalise (prefixe ROLE_ et casse), comme le fait l'attribution
-     * des droits : un role nomme « ADMIN_SERVEUR » confere la meme autorite que ROLE_ADMIN_SERVEUR.
+     * Le nom designe-t-il ce role ? Compare les noms normalises (prefixe ROLE_ et casse).
      */
     public static boolean designe(String nom) {
         if (nom == null) {
@@ -30,6 +29,11 @@ public final class AdminServeur {
             normalise = "ROLE_" + normalise;
         }
         return ROLE.equals(normalise);
+    }
+
+    /** L'un de ces roles est-il le role ADMIN Serveur ? */
+    public static boolean porte(Collection<Role> roles) {
+        return roles != null && roles.stream().anyMatch(r -> designe(r.getName()));
     }
 
     /** L'appelant detient-il le role, d'apres ses droits courants ? */

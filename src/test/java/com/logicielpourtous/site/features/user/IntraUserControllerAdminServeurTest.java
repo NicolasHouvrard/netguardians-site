@@ -159,6 +159,67 @@ class IntraUserControllerAdminServeurTest {
         }
     }
 
+    // ── Actions de compte sur un detenteur du role ───────────────────────────
+
+    @Autowired private AppartenanceRepository appartenanceRepository;
+
+    private User detenteur(boolean parAppartenance) {
+        Role roleServeur = roleRepository.findByName(ADMIN_SERVEUR).orElseThrow();
+        User u = compteEnBase(parAppartenance ? Set.of() : Set.of(roleServeur));
+        u.setPassword("empreinte-initiale");
+        u = userRepository.saveAndFlush(u);
+        if (parAppartenance) {
+            Appartenance a = new Appartenance();
+            a.setUserId(u.getId());
+            a.setTenant(u.getTenant());
+            a.getRoles().add(roleServeur);
+            appartenanceRepository.saveAndFlush(a);
+        }
+        return u;
+    }
+
+    private void actionsRefuseesAuSimpleAdmin(boolean parAppartenance) throws Exception {
+        User cible = detenteur(parAppartenance);
+        CustomUserDetails simpleAdmin = appelant("ROLE_ADMIN");
+
+        for (String action : new String[] {"reset-password", "toggle-active", "delete"}) {
+            mockMvc.perform(post("/intra/users/{id}/" + action, cible.getId()).with(user(simpleAdmin)).with(csrf()))
+                    .andExpect(status().isNotFound());
+        }
+
+        User relu = userRepository.findById(cible.getId()).orElseThrow();
+        assertThat(relu.getPassword()).isEqualTo("empreinte-initiale");
+        assertThat(relu.isActive()).isTrue();
+    }
+
+    @Test
+    void unSimpleAdminNeTouchePasAuCompteDUnDetenteur() throws Exception {
+        actionsRefuseesAuSimpleAdmin(false);
+    }
+
+    @Test
+    void unSimpleAdminNeTouchePasAuCompteDontLAppartenancePorteLeRole() throws Exception {
+        actionsRefuseesAuSimpleAdmin(true);
+    }
+
+    @Test
+    void unDetenteurSurLeMaitrePeutAgirSurLeCompteDUnDetenteur() throws Exception {
+        User cible = detenteur(false);
+        CustomUserDetails admin = appelant("ROLE_ADMIN", ADMIN_SERVEUR);
+
+        mockMvc.perform(post("/intra/users/{id}/reset-password", cible.getId()).with(user(admin)).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        mockMvc.perform(post("/intra/users/{id}/toggle-active", cible.getId()).with(user(admin)).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        User relu = userRepository.findById(cible.getId()).orElseThrow();
+        assertThat(relu.getPassword()).isNotEqualTo("empreinte-initiale");
+        assertThat(relu.isActive()).isFalse();
+
+        mockMvc.perform(post("/intra/users/{id}/delete", cible.getId()).with(user(admin)).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        assertThat(userRepository.findById(cible.getId())).isEmpty();
+    }
+
     // ── Aides ────────────────────────────────────────────────────────────────
 
     @SuppressWarnings("unchecked")

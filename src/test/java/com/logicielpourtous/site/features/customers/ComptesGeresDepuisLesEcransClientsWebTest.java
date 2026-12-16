@@ -289,6 +289,27 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
     }
 
     @Test
+    void un_administrateur_simple_ne_touche_pas_au_compte_d_un_detenteur_du_role_admin_serveur() {
+        Long id = societe.getId();
+        User cible = compte(id, "ROLE_ADMIN_SERVEUR");
+        Contact contact = contactLie(cible);
+        User membre = compte(id, "ROLE_ADMIN_SERVEUR");
+        contactLie(membre);
+
+        executer(post("/intra/customers/{id}/contacts/{cid}/reset-password", id, contact.getId())
+                .param("password", "mot-de-passe-pose").with(user(administrateur())).with(csrf()));
+        executer(post("/intra/customers/{id}/team/{uid}/edit", id, membre.getId()).param("fullName", "Autre")
+                .param("email", adresse()).param("password", "mot-de-passe-pose").param("role", "CLIENT")
+                .with(user(administrateur())).with(csrf()));
+        executer(post("/intra/customers/{id}/team/{uid}/delete", id, membre.getId())
+                .with(user(administrateur())).with(csrf()));
+
+        assertThat(relire(cible.getId()).getPassword()).isEqualTo(EMPREINTE);
+        assertThat(relire(membre.getId())).isNotNull();
+        assertThat(relire(membre.getId()).getPassword()).isEqualTo(EMPREINTE);
+    }
+
+    @Test
     void le_personnel_gere_les_acces_d_un_contact_client() {
         // Regle du chantier fiche-societe-coeur : tout ce qui touche aux comptes de connexion est reserve a l'ADMIN
         // (du partenaire proprietaire de la fiche) tant que les droits fins n'existent pas ; le personnel simple est refuse.
