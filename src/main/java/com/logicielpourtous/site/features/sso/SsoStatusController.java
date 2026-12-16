@@ -10,6 +10,8 @@ import com.logicielpourtous.site.features.mail.MailAccountRepository;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.logicielpourtous.site.features.role.AdminServeur;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.stereotype.Controller;
@@ -30,7 +32,8 @@ import java.util.Map;
  * Page « Authentification SSO » : etat de Google/Microsoft (lecture seule) et section « Compte unique (Authelia) » :
  * reglages en base, test de connexion, generation du secret client. Le secret n'est JAMAIS affiche ni renvoye ; le
  * seul affichage ponctuel est l'EMPREINTE a coller dans Authelia, dans la reponse du POST de generation.
- * Acces : {@code /admin/**} exige ROLE_ADMIN (SecurityConfig), CSRF actif sur tous les POST.
+ * Acces : {@code /admin/**} exige ROLE_ADMIN (SecurityConfig), CSRF actif sur tous les POST ; l'ecriture des reglages
+ * est reservee au role ADMIN Serveur sur le Maitre.
  */
 @Controller
 @RequestMapping("/admin/sso-config")
@@ -73,6 +76,7 @@ public class SsoStatusController {
                               @RequestParam(required = false) String maitreUrlPublique,
                               @RequestParam(required = false) String nouveauSecret,
                               Authentication auth, Model model, RedirectAttributes flash) {
+        exigerDroitEcriture(auth);
         boolean maitre = serverRole.getRole() == ServerRole.MASTER;
         ReglagesModifies saisie = new ReglagesModifies(rogne(issuerUri), rogne(clientId), nouveauSecret,
                 rogne(urlPublique), maitre ? rogne(maitreUrlPublique) : null, rogne(retourDeconnexion));
@@ -114,6 +118,7 @@ public class SsoStatusController {
 
     @PostMapping("/effacer-secret")
     public String effacerSecret(Authentication auth, RedirectAttributes flash) {
+        exigerDroitEcriture(auth);
         config.effacerSecret(auteur(auth));
         LOG.info("Compte unique : secret client efface par {}", auteur(auth));
         flash.addFlashAttribute("message", "Secret du client effacé.");
@@ -122,6 +127,7 @@ public class SsoStatusController {
 
     @PostMapping("/tester")
     public String tester(Authentication auth, RedirectAttributes flash) {
+        exigerDroitEcriture(auth);
         TestConnexionAuthelia.Resultat r = testeur.tester(config.issuerUri());
         String message = switch (r) {
             case JOIGNABLE -> "Authelia est joignable.";
@@ -139,6 +145,7 @@ public class SsoStatusController {
      */
     @PostMapping("/generer-secret")
     public String genererSecret(Authentication auth, RedirectAttributes flash) {
+        exigerDroitEcriture(auth);
         String clientId = config.clientId();
         String url = config.urlPublique();
         if (clientId.isBlank() || url.isBlank()) {
@@ -151,6 +158,13 @@ public class SsoStatusController {
         LOG.info("Compte unique : secret client genere par {}", auteur(auth));
         flash.addFlashAttribute("blocAuthelia", blocAuthelia(clientId, genere.empreinte(), url));
         return "redirect:/admin/sso-config";
+    }
+
+    /** Ecriture des reglages : ADMIN Serveur sur le Maitre, ROLE_ADMIN suffit sur les autres serveurs. */
+    private void exigerDroitEcriture(Authentication auth) {
+        if (auth == null || !AdminServeur.peutEcrireLesReglagesDeConnexion(auth.getAuthorities(), serverRole.getRole())) {
+            throw new AccessDeniedException("Reglages reserves au role ADMIN Serveur");
+        }
     }
 
     private static void interdireCache(HttpServletResponse reponse) {

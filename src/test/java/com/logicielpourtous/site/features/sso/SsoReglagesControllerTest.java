@@ -83,7 +83,10 @@ class SsoReglagesControllerTest {
         u.setFullName("Test " + role);
         u.setActive(true);
         u.setTenant(tenant);
-        u.setRoles(Set.of(new Role(role, role, "ESN")));
+        // L'administrateur qui ecrit les reglages detient aussi le role ADMIN Serveur (exige sur le Maitre).
+        u.setRoles("ADMIN".equals(role)
+                ? Set.of(new Role(role, role, "ESN"), new Role("ADMIN_SERVEUR", "ADMIN Serveur", "ESN"))
+                : Set.of(new Role(role, role, "ESN")));
         return new CustomUserDetails(u);
     }
 

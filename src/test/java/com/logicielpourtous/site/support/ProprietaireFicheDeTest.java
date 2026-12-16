@@ -42,7 +42,7 @@ public final class ProprietaireFicheDeTest {
     }
 
     /** Membre du personnel (role donne) de la societe partenaire, tel que la session le presente. */
-    public static CustomUserDetails personnelDuPartenaire(Tenant tenant, Long partenaireSocieteId, String role) {
+    public static CustomUserDetails personnelDuPartenaire(Tenant tenant, Long partenaireSocieteId, String... roles) {
         User p = new User();
         // Un acces du partenaire est trace sous l'identifiant de son auteur : un compte sans identifiant n'en a pas.
         ReflectionTestUtils.setField(p, "id", 960_000_000L + COMPTEUR.incrementAndGet());
@@ -51,7 +51,11 @@ public final class ProprietaireFicheDeTest {
         p.setFullName("Appelant");
         p.setActive(true);
         p.setTenant(tenant);
-        p.setRoles(Set.of(new Role(role, role, "ESN")));
+        java.util.Set<Role> ensemble = new java.util.HashSet<>();
+        for (String role : roles) {
+            ensemble.add(new Role(role, role, "ESN"));
+        }
+        p.setRoles(ensemble);
         Appartenance a = new Appartenance();
         a.setTenant(tenant);
         a.setSocieteId(partenaireSocieteId);

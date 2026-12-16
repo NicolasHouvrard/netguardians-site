@@ -92,7 +92,8 @@ public class PortalUserService {
     /**
      * Vrai si l'utilisateur connecté peut rattacher, modifier, réinitialiser, changer de rôle ou supprimer ce compte
      * depuis l'écran de la fiche client {@code ficheDeLEcran} (fiche client de l'intranet, équipe de l'espace client).
-     * Un administrateur le peut toujours. Sinon, il faut :
+     * Un administrateur le peut toujours, sauf pour un compte portant un rôle réservé (ADMIN Serveur, sur le Maître)
+     * que l'appelant ne peut pas gérer. Sinon, il faut :
      * <ul>
      *   <li>que le compte ne porte que des rôles de portail, sur sa fiche comme sur chacune de ses appartenances ;</li>
      *   <li>qu'il ne soit rattaché à aucune autre fiche que celle de l'écran ({@code customerId} nul ou égal) ;</li>
@@ -114,11 +115,9 @@ public class PortalUserService {
     /** Compte portant le role ADMIN Serveur (fiche ou appartenance) alors que l'appelant ne peut pas gerer ce role. */
     private boolean porteUnRoleProtege(User user) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && AdminServeur.peutGerer(auth.getAuthorities(), serverRoleProperties.getRole())) {
-            return false;
-        }
-        return AdminServeur.porte(user.getRoles()) || appartenanceRepository.findByUserIdOrderById(user.getId())
-                .stream().anyMatch(a -> AdminServeur.porte(a.getRoles()));
+        return AdminServeur.compteProtege(user.getRoles(),
+                appartenanceRepository.findByUserIdOrderById(user.getId()).stream().map(Appartenance::getRoles).toList(),
+                auth == null ? java.util.List.of() : auth.getAuthorities(), serverRoleProperties.getRole());
     }
 
     private static boolean rolesDePortail(Set<Role> roles) {

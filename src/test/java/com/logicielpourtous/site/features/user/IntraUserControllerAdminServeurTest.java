@@ -82,20 +82,6 @@ class IntraUserControllerAdminServeurTest {
     }
 
     @Test
-    void unCompteQuiADejaLeRoleNeLePerdPasParUnAppelantQuiNeLAPas() throws Exception {
-        Role roleServeur = roleRepository.findByName(ADMIN_SERVEUR).orElseThrow();
-        Role roleUser = roleRepository.findByName("ROLE_USER").orElseThrow();
-        User cible = compteEnBase(Set.of(roleServeur));
-
-        mockMvc.perform(post("/intra/users/{id}/roles", cible.getId())
-                        .with(user(appelant("ROLE_ADMIN"))).with(csrf())
-                        .param("roleIds", String.valueOf(roleUser.getId())))
-                .andExpect(status().is3xxRedirection());
-
-        assertThat(rolesDe(cible)).contains(ADMIN_SERVEUR, "ROLE_USER");
-    }
-
-    @Test
     void laListeNOffreLeRoleQuAUnDetenteur() throws Exception {
         assertThat(rolesOfferts(appelant("ROLE_ADMIN"))).doesNotContain(ADMIN_SERVEUR);
         assertThat(rolesOfferts(appelant("ROLE_ADMIN", ADMIN_SERVEUR))).contains(ADMIN_SERVEUR);
@@ -139,6 +125,32 @@ class IntraUserControllerAdminServeurTest {
         }
 
         @Test
+        void surUnServeurNonMaitreUnAdminGereLesComptesDesDetenteurs() throws Exception {
+            Role roleServeur = roleRepository.findByName(ADMIN_SERVEUR).orElseThrow();
+            User cible = new User();
+            cible.setEmail("cible-" + UUID.randomUUID() + "@logicielpourtous.com");
+            cible.setPassword("empreinte-initiale");
+            cible.setFullName("Cible");
+            cible.setActive(true);
+            cible.setTenant(tenantRepository.save(tenant()));
+            cible.setRoles(new HashSet<>(Set.of(roleServeur)));
+            cible = userRepository.saveAndFlush(cible);
+            CustomUserDetails admin = appelantAvec(tenantRepository, "ROLE_ADMIN");
+
+            mockMvc.perform(post("/intra/users/{id}/reset-password", cible.getId()).with(user(admin)).with(csrf()))
+                    .andExpect(status().is3xxRedirection());
+            mockMvc.perform(post("/intra/users/{id}/toggle-active", cible.getId()).with(user(admin)).with(csrf()))
+                    .andExpect(status().is3xxRedirection());
+            User relu = userRepository.findById(cible.getId()).orElseThrow();
+            assertThat(relu.getPassword()).isNotEqualTo("empreinte-initiale");
+            assertThat(relu.isActive()).isFalse();
+
+            mockMvc.perform(post("/intra/users/{id}/delete", cible.getId()).with(user(admin)).with(csrf()))
+                    .andExpect(status().is3xxRedirection());
+            assertThat(userRepository.findById(cible.getId())).isEmpty();
+        }
+
+        @Test
         void surUnServeurNonMaitreLeRoleExistantEstConserve() throws Exception {
             Role roleServeur = roleRepository.findByName(ADMIN_SERVEUR).orElseThrow();
             User cible = new User();
@@ -150,12 +162,14 @@ class IntraUserControllerAdminServeurTest {
             cible.setRoles(new HashSet<>(Set.of(roleServeur)));
             cible = userRepository.saveAndFlush(cible);
 
+            Role roleUser = roleRepository.findByName("ROLE_USER").orElseThrow();
             mockMvc.perform(post("/intra/users/{id}/roles", cible.getId())
-                            .with(user(appelantAvec(tenantRepository, "ROLE_ADMIN", ADMIN_SERVEUR))).with(csrf()))
+                            .with(user(appelantAvec(tenantRepository, "ROLE_ADMIN", ADMIN_SERVEUR))).with(csrf())
+                            .param("roleIds", String.valueOf(roleUser.getId())))
                     .andExpect(status().is3xxRedirection());
 
             User relu = userRepository.findById(cible.getId()).orElseThrow();
-            assertThat(relu.getRoles()).extracting(Role::getName).contains(ADMIN_SERVEUR);
+            assertThat(relu.getRoles()).extracting(Role::getName).contains(ADMIN_SERVEUR, "ROLE_USER");
         }
     }
 
@@ -200,6 +214,19 @@ class IntraUserControllerAdminServeurTest {
     @Test
     void unSimpleAdminNeTouchePasAuCompteDontLAppartenancePorteLeRole() throws Exception {
         actionsRefuseesAuSimpleAdmin(true);
+    }
+
+    @Test
+    void unSimpleAdminNeModifiePasLesRolesDUnDetenteur() throws Exception {
+        User cible = detenteur(false);
+        Role roleUser = roleRepository.findByName("ROLE_USER").orElseThrow();
+
+        mockMvc.perform(post("/intra/users/{id}/roles", cible.getId())
+                        .with(user(appelant("ROLE_ADMIN"))).with(csrf())
+                        .param("roleIds", String.valueOf(roleUser.getId())))
+                .andExpect(status().isNotFound());
+
+        assertThat(rolesDe(cible)).containsExactly(ADMIN_SERVEUR);
     }
 
     @Test

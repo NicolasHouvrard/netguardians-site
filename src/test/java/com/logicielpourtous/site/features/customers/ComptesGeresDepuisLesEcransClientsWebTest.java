@@ -310,6 +310,20 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
     }
 
     @Test
+    void un_detenteur_du_role_admin_serveur_agit_depuis_les_ecrans_de_fiche() {
+        Long id = societe.getId();
+        User cible = compte(id, "ROLE_ADMIN_SERVEUR");
+        Contact contact = contactLie(cible);
+        CustomUserDetails appelant = ProprietaireFicheDeTest.personnelDuPartenaire(
+                TenantsDeTest.premier(tenantRepository), partenaire, "ROLE_ADMIN", "ROLE_ADMIN_SERVEUR");
+
+        executer(post("/intra/customers/{id}/contacts/{cid}/reset-password", id, contact.getId())
+                .param("password", "mot-de-passe-pose").with(user(appelant)).with(csrf()));
+
+        assertThat(relire(cible.getId()).getPassword()).isNotEqualTo(EMPREINTE);
+    }
+
+    @Test
     void le_personnel_gere_les_acces_d_un_contact_client() {
         // Regle du chantier fiche-societe-coeur : tout ce qui touche aux comptes de connexion est reserve a l'ADMIN
         // (du partenaire proprietaire de la fiche) tant que les droits fins n'existent pas ; le personnel simple est refuse.

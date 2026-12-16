@@ -41,6 +41,25 @@ public final class AdminServeur {
         return droits != null && droits.stream().anyMatch(a -> ROLE.equals(a.getAuthority()));
     }
 
+    /**
+     * Garde des actions sur un compte : vrai si le compte porte ce role (sur sa fiche ou sur une appartenance) alors
+     * que l'appelant ne peut pas le gerer. Sur un serveur autre que le Maitre, le role est inerte : jamais de garde.
+     */
+    public static boolean compteProtege(Collection<Role> rolesDuCompte,
+            Collection<? extends Collection<Role>> rolesDesAppartenances,
+            Collection<? extends GrantedAuthority> droits, ServerRole roleServeur) {
+        if (roleServeur != ServerRole.MASTER || detient(droits)) {
+            return false;
+        }
+        return porte(rolesDuCompte) || rolesDesAppartenances.stream().anyMatch(AdminServeur::porte);
+    }
+
+    /** Ecriture des reglages de connexion unique : ADMIN Serveur sur le Maitre, ROLE_ADMIN suffit ailleurs. */
+    public static boolean peutEcrireLesReglagesDeConnexion(Collection<? extends GrantedAuthority> droits,
+            ServerRole roleServeur) {
+        return roleServeur != ServerRole.MASTER || detient(droits);
+    }
+
     /** L'appelant peut-il accorder, retirer ou supprimer ce role : detenteur, et serveur Maitre seulement. */
     public static boolean peutGerer(Collection<? extends GrantedAuthority> droits, ServerRole roleServeur) {
         return roleServeur == ServerRole.MASTER && detient(droits);

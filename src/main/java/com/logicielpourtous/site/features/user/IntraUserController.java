@@ -227,6 +227,7 @@ public class IntraUserController {
                               @AuthenticationPrincipal CustomUserDetails current,
                               RedirectAttributes ra) {
         userRepository.findById(id).ifPresent(user -> {
+            exigerGardeDeRole(user, current);
             Set<Role> nouveaux = resolveRoles(roleIds, current);
             // Sans le droit de le gerer, l'appelant ne retire pas ce role a un compte qui l'a deja.
             if (!peutGererAdminServeur(current)) {
@@ -320,12 +321,10 @@ public class IntraUserController {
      * appartenance) ne se gere que par un appelant qui peut lui-meme gerer ce role. Meme refus que les autres gardes.
      */
     private void exigerGardeDeRole(User cible, CustomUserDetails current) {
-        if (peutGererAdminServeur(current)) {
-            return;
-        }
-        boolean porte = AdminServeur.porte(cible.getRoles()) || appartenanceRepository.findByUserIdOrderById(cible.getId())
-                .stream().anyMatch(a -> AdminServeur.porte(a.getRoles()));
-        if (porte) {
+        List<Set<Role>> appartenances = appartenanceRepository.findByUserIdOrderById(cible.getId()).stream()
+                .map(Appartenance::getRoles).toList();
+        if (AdminServeur.compteProtege(cible.getRoles(), appartenances,
+                current == null ? List.of() : current.getAuthorities(), serverRoleProperties.getRole())) {
             throw new AccesRefuseException();
         }
     }
