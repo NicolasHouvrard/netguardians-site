@@ -135,7 +135,7 @@ public class FicheAcces {
         if (estAdmin(moi) && perimetreSupplementaire(moi).contains(clientId)) {
             return new Decision(true, true, clientId);
         }
-        Long societeId = moi.societeId();
+        Long societeId = societeEffective(moi);
         boolean ok = societeId != null && societeId.equals(lien.get().getPartenaireSocieteId())
                 && capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.PARTENAIRE)
                 && capacites.existsBySocieteIdAndCapacite(clientId, TypeCapacite.CLIENT);
@@ -150,7 +150,7 @@ public class FicheAcces {
             return List.of();
         }
         List<Long> visibles = new ArrayList<>();
-        Long societeId = moi.societeId();
+        Long societeId = societeEffective(moi);
         if (societeId != null && capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.PARTENAIRE)) {
             visibles.addAll(registre.fichesDuPartenaire(societeId));
         }
@@ -192,6 +192,23 @@ public class FicheAcces {
         }
         catch (PartenaireDefautAbsentException e) {
             return false;
+        }
+    }
+
+    /**
+     * Societe agissante : la societe active ; pour un ADMIN sans societe active (appartenance historique), le
+     * partenaire par defaut du serveur (meme regle que {@link #estAdminPrincipal()}), si le reglage existe.
+     */
+    private Long societeEffective(IdentiteCourante moi) {
+        Long societeId = moi.societeId();
+        if (societeId != null || !estAdmin(moi)) {
+            return societeId;
+        }
+        try {
+            return referent.partenaireDefaut();
+        }
+        catch (PartenaireDefautAbsentException e) {
+            return null;
         }
     }
 

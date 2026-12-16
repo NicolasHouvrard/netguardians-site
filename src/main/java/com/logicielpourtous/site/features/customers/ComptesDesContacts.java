@@ -7,6 +7,7 @@ import java.util.Optional;
 import org.springframework.stereotype.Component;
 
 import com.logicielpourtous.site.features.clients.AccesRefuseException;
+import com.logicielpourtous.site.features.clients.ComptesAutreSociete;
 import com.logicielpourtous.site.features.clients.FicheAcces;
 import com.logicielpourtous.site.features.portal.PortalUserService;
 import com.logicielpourtous.site.features.user.User;
@@ -27,11 +28,23 @@ public class ComptesDesContacts {
     private final FicheAcces ficheAcces;
     private final UserRepository userRepository;
     private final PortalUserService portalUserService;
+    private final ComptesAutreSociete autreSociete;
 
-    public ComptesDesContacts(FicheAcces ficheAcces, UserRepository userRepository, PortalUserService portalUserService) {
+    public ComptesDesContacts(FicheAcces ficheAcces, UserRepository userRepository, PortalUserService portalUserService,
+            ComptesAutreSociete autreSociete) {
+        this.autreSociete = autreSociete;
         this.ficheAcces = ficheAcces;
         this.userRepository = userRepository;
         this.portalUserService = portalUserService;
+    }
+
+    /**
+     * Compte gerable depuis les ecrans de la fiche : regle du portail, et compte non rattache a une autre societe que
+     * celle de la fiche (sauf ADMIN du partenaire principal).
+     */
+    public boolean gerable(User compte, Long customerId) {
+        return portalUserService.gerableDepuisLesEcransClients(compte, customerId)
+                && !autreSociete.rattacheAilleurs(compte.getId(), customerId);
     }
 
     /** Refus indiscernable de celui d'une fiche hors perimetre. */
@@ -54,7 +67,7 @@ public class ComptesDesContacts {
             exigerAdmin();
         }
         Optional<User> compte = userRepository.findById(contact.getUserId());
-        if (compte.filter(u -> !portalUserService.gerableDepuisLesEcransClients(u, customerId)).isPresent()) {
+        if (compte.filter(u -> !gerable(u, customerId)).isPresent()) {
             return Optional.of(ACTION_IMPOSSIBLE);
         }
         if (compte.filter(u -> u.changementEmailInterdit(nouvelEmail)).isPresent()) {
@@ -80,9 +93,8 @@ public class ComptesDesContacts {
     /**
      * Supprime les comptes de ces contacts avant leur suppression. Sans compte : rien a faire, aucun role exige.
      * Avec compte : ADMIN exige si {@code adminRequis} (ecrans de l'intranet ; l'espace client, lui, agit sur sa propre
-     * societe). Retourne faux, sans rien supprimer, si un compte n'est pas gerable depuis les ecrans de fiche
-     * ({@link PortalUserService#gerableDepuisLesEcransClients}) ; cette verification est toujours satisfaite pour un
-     * administrateur Spring, qui peut tout gerer : elle ne protege que les autres roles.
+     * societe). Retourne faux, sans rien supprimer, si un compte ne peut pas etre gere depuis les ecrans de fiche
+     * (voir {@link #gerable}).
      *
      * <p>A appeler dans la transaction qui supprime aussi les contacts (voir {@link SuppressionsClient}) : les comptes
      * ne doivent pas disparaitre si la suppression suivante echoue.</p>
@@ -96,7 +108,7 @@ public class ComptesDesContacts {
             exigerAdmin();
         }
         List<User> comptes = userIds.stream().map(userRepository::findById).flatMap(Optional::stream).toList();
-        if (comptes.stream().anyMatch(u -> !portalUserService.gerableDepuisLesEcransClients(u, customerId))) {
+        if (comptes.stream().anyMatch(u -> !gerable(u, customerId))) {
             return false;
         }
         comptes.forEach(userRepository::delete);

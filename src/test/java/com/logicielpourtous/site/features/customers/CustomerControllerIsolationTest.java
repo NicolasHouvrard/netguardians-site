@@ -422,6 +422,28 @@ class CustomerControllerIsolationTest {
     }
 
     @Test
+    void adminDUnPartenaireNeGerePasUnCompteRattacheAUneAutreSociete() throws Exception {
+        agir(partenaire, "ROLE_ADMIN");
+        Compte c = compte(ficheMienne);
+        jdbc.update("INSERT INTO appartenances (user_id, tenant_id, societe_id) VALUES (?, ?, ?)", c.userId(),
+                TenantsDeTest.premier(tenantRepository).getId(), autrePartenaire);
+        entityManager.clear();
+
+        MvcResult reinit = mockMvc.perform(post("/intra/customers/{id}/contacts/{cid}/reset-password", ficheMienne,
+                c.contactId()).param("password", "mot-de-passe-pose")
+                .with(user(personnel("ROLE_ADMIN"))).with(csrf())).andReturn();
+        MvcResult suppr = mockMvc.perform(post("/intra/customers/{id}/contacts/{cid}/delete", ficheMienne,
+                c.contactId()).with(user(personnel("ROLE_ADMIN"))).with(csrf())).andReturn();
+
+        assertThat(reinit.getResponse().getStatus()).isEqualTo(302);
+        assertThat(suppr.getResponse().getStatus()).isEqualTo(302);
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(userRepository.findById(c.userId()).orElseThrow().getPassword()).isEqualTo(c.empreinte());
+        assertThat(contactRepository.findById(c.contactId())).isPresent();
+    }
+
+    @Test
     void adminNeTouchePasLesComptesDUneFicheDUnAutrePartenaire() throws Exception {
         agir(partenaire, "ROLE_ADMIN");
         Compte c = compte(ficheAutre);

@@ -129,16 +129,27 @@ class FicheAccesTest {
     }
 
     @Test
-    void adminSansSocieteActiveNeVoitQueLesFichesSansProprietaire() {
+    void adminSansSocieteActiveEstAdminPrincipalPartout() {
+        // Societe nulle = partenaire par defaut : fiches sans proprietaire ET clients du partenaire par defaut.
         Long orpheline = fiche();
         Long sansLien = ficheRegistreSansLien();
         agir(null, "ROLE_ADMIN");
         assertThat(acces.peutLire(orpheline)).isTrue();
         assertThat(acces.peutLire(sansLien)).isTrue();
         acces.exigerModification(orpheline);
-        assertThat(acces.peutLire(ficheClient)).isFalse();
+        assertThat(acces.peutLire(ficheClient)).isTrue();
         assertThat(acces.peutLire(ficheAutre)).isFalse();
-        assertThat(acces.fichesVisibles()).contains(orpheline, sansLien).doesNotContain(ficheClient, ficheAutre);
+        assertThat(acces.fichesVisibles()).contains(orpheline, sansLien, ficheClient).doesNotContain(ficheAutre);
+    }
+
+    @Test
+    void adminSansSocieteNiPartenaireParDefautNeVoitQueLesFichesSansProprietaire() {
+        when(referent.partenaireDefaut()).thenThrow(new PartenaireDefautAbsentException("absent"));
+        Long orpheline = fiche();
+        agir(null, "ROLE_ADMIN");
+        assertThat(acces.peutLire(orpheline)).isTrue();
+        assertThat(acces.peutLire(ficheClient)).isFalse();
+        assertThat(acces.fichesVisibles()).contains(orpheline).doesNotContain(ficheClient, ficheAutre);
     }
 
     @Test

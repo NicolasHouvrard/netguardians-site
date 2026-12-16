@@ -302,6 +302,26 @@ class EspaceFichesIsolationTest {
     }
 
     @Test
+    void reglagesDeLEntrepriseEtGestionDesServeursReservesAAdminPrincipal() throws Exception {
+        agir("ROLE_ADMIN"); // admin d'un partenaire secondaire
+        for (String chemin : List.of("/intra/settings/company", "/intra/licence/serveurs")) {
+            MvcResult res = mockMvc.perform(get(chemin).with(user(interne("ROLE_ADMIN")))).andReturn();
+            assertThat(res.getResponse().getStatus()).as(chemin).isEqualTo(404);
+        }
+        MvcResult serveur = mockMvc.perform(post("/intra/licence/serveurs").param("name", "S")
+                .with(user(interne("ROLE_ADMIN"))).with(csrf())).andReturn();
+        MvcResult societe = mockMvc.perform(post("/intra/settings/company").param("name", "E")
+                .param("customerId", String.valueOf(ficheAutre)).with(user(interne("ROLE_ADMIN"))).with(csrf()))
+                .andReturn();
+        assertThat(serveur.getResponse().getStatus()).isEqualTo(404);
+        assertThat(societe.getResponse().getStatus()).isEqualTo(404);
+
+        agirPrincipal();
+        assertThat(mockMvc.perform(get("/intra/licence/serveurs").with(user(interne("ROLE_ADMIN")))).andReturn()
+                .getResponse().getStatus()).isNotEqualTo(404);
+    }
+
+    @Test
     void menuDuSelecteurNEstPlusExposeAuxPages() throws Exception {
         MvcResult res = mockMvc.perform(get("/intra/customers").with(user(interne("ROLE_ADMIN")))).andReturn();
 

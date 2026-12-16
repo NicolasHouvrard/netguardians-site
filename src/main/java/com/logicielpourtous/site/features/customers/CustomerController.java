@@ -35,6 +35,7 @@ public class CustomerController {
     private final SiteRepository            siteRepository;
     private final FicheAcces                ficheAcces;
     private final SuppressionsClient        suppressions;
+    private final ComptesDesContacts        comptes;
 
     public CustomerController(CustomerRepository customerRepository,
                               UserRepository userRepository,
@@ -43,7 +44,8 @@ public class CustomerController {
                               ContactRepository contactRepository,
                               SiteRepository siteRepository,
                               FicheAcces ficheAcces,
-                              SuppressionsClient suppressions) {
+                              SuppressionsClient suppressions,
+                              ComptesDesContacts comptes) {
         this.customerRepository     = customerRepository;
         this.userRepository         = userRepository;
         this.portalUserService      = portalUserService;
@@ -52,6 +54,7 @@ public class CustomerController {
         this.siteRepository         = siteRepository;
         this.ficheAcces             = ficheAcces;
         this.suppressions           = suppressions;
+        this.comptes                = comptes;
     }
 
     /** Reserve a l'ADMIN : refus indiscernable de celui d'une fiche hors perimetre. */
@@ -70,8 +73,8 @@ public class CustomerController {
 
     /** Routes qui touchent aux comptes de connexion : acces a la fiche ET role ADMIN. */
     private void exigerGestionDesComptes(Long id) {
+        exigerAdmin(); // avant la fiche : meme refus, sans tracer un acces qui n'aura pas lieu
         ficheAcces.exigerModification(id);
-        exigerAdmin();
     }
 
     @GetMapping
@@ -187,11 +190,11 @@ public class CustomerController {
                              @RequestParam(required = false) String password,
                              @RequestParam(defaultValue = "CLIENT") String role,
                              RedirectAttributes ra) {
-        ficheAcces.exigerModification(id);
         boolean avecCompte = email != null && !email.isBlank() && password != null && !password.isBlank();
         if (avecCompte) {
             exigerAdmin();
         }
+        ficheAcces.exigerModification(id);
         Customer customer = customerRepository.findById(id).orElseThrow(AccesRefuseException::new);
         Contact contact = new Contact();
         contact.setFirstName(firstName);
@@ -278,7 +281,7 @@ public class CustomerController {
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
         User user = userRepository.findById(contact.getUserId()).orElseThrow(AccesRefuseException::new);
-        if (user.isSsoSeulement() || !portalUserService.gerableDepuisLesEcransClients(user, id)) {
+        if (user.isSsoSeulement() || !comptes.gerable(user, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -300,7 +303,7 @@ public class CustomerController {
                 .filter(c -> id.equals(c.getCustomer().getId()))
                 .orElseThrow(AccesRefuseException::new);
         User user = userRepository.findById(contact.getUserId()).orElseThrow(AccesRefuseException::new);
-        if (!portalUserService.gerableDepuisLesEcransClients(user, id)) {
+        if (!comptes.gerable(user, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -317,7 +320,7 @@ public class CustomerController {
                 .filter(c -> id.equals(c.getCustomer().getId()))
                 .orElseThrow(AccesRefuseException::new);
         User user = userRepository.findById(contact.getUserId()).orElseThrow(AccesRefuseException::new);
-        if (!portalUserService.gerableDepuisLesEcransClients(user, id)) {
+        if (!comptes.gerable(user, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -375,7 +378,7 @@ public class CustomerController {
     public String promoteTeamMember(@PathVariable Long id, @PathVariable Long userId, RedirectAttributes ra) {
         exigerGestionDesComptes(id);
         User target = membreDeLEquipe(id, userId);
-        if (!portalUserService.gerableDepuisLesEcransClients(target, id)) {
+        if (!comptes.gerable(target, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -388,7 +391,7 @@ public class CustomerController {
     public String demoteTeamMember(@PathVariable Long id, @PathVariable Long userId, RedirectAttributes ra) {
         exigerGestionDesComptes(id);
         User target = membreDeLEquipe(id, userId);
-        if (!portalUserService.gerableDepuisLesEcransClients(target, id)) {
+        if (!comptes.gerable(target, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -405,7 +408,7 @@ public class CustomerController {
                                  RedirectAttributes ra) {
         exigerGestionDesComptes(id);
         User target = membreDeLEquipe(id, userId);
-        if (!portalUserService.gerableDepuisLesEcransClients(target, id)) {
+        if (!comptes.gerable(target, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -436,7 +439,7 @@ public class CustomerController {
     public String deleteTeamMember(@PathVariable Long id, @PathVariable Long userId, RedirectAttributes ra) {
         exigerGestionDesComptes(id);
         User target = membreDeLEquipe(id, userId);
-        if (!portalUserService.gerableDepuisLesEcransClients(target, id)) {
+        if (!comptes.gerable(target, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -448,7 +451,7 @@ public class CustomerController {
     /** Vrai si le compte lié existe et n'est pas gérable depuis la fiche client par l'utilisateur connecté. */
     private boolean compteNonGerable(Long userId, Long id) {
         return userRepository.findById(userId)
-                .filter(u -> !portalUserService.gerableDepuisLesEcransClients(u, id))
+                .filter(u -> !comptes.gerable(u, id))
                 .isPresent();
     }
 

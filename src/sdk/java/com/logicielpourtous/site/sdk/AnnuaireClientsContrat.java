@@ -41,9 +41,8 @@ public interface AnnuaireClientsContrat {
 	PorteeAcces entrerEspaceClient(Long userId, Long clientSocieteId);
 
 	/**
-	 * Fiche detaillee de la societe cliente (identite, fiscalite). Contrairement aux methodes ci-dessus, cette lecture
-	 * applique elle-meme la regle d'appartenance des fiches, a partir de l'identite courante (jamais d'une valeur de la
-	 * requete). Vide si la societe n'a pas de fiche lisible une fois l'acces accorde.
+	 * Fiche detaillee de la societe cliente (identite, fiscalite). Cette lecture applique la regle d'appartenance
+	 * des fiches, a partir de l'identite courante (jamais d'une valeur de la requete). Vide si la societe n'a pas de fiche lisible une fois l'acces accorde.
 	 *
 	 * <p>Par defaut (plugin qui implemente lui-meme ce contrat) : {@link UnsupportedOperationException}. Le noyau
 	 * l'implemente.</p>

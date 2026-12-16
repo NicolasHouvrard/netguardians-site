@@ -15,7 +15,7 @@
 - Dépôt PUBLIC : aucun secret, aucune description d'une faiblesse non corrigée dans commits, messages, commentaires, rapports versionnés. Ne jamais `git add -f` un rapport `.superpowers`.
 - Messages de commit terminés par `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
 - Tout ce que lit le propriétaire est en FRANÇAIS (rapports, commentaires, messages d'erreur).
-- Machine 8 Go : UNE commande Maven à la fois ; ne jamais tuer de processus `java`. Lancer les tests avec le script du contrôleur : `bash C:/Users/nicolas/AppData/Local/Temp/claude/df95b24992a8a743/8bd9262f-e4a1-42ce-8c85-806ff83f2ba4/scratchpad/run-correctif.sh <Classe[,Classe]>` (~2 min).
+- Machine 8 Go : UNE commande Maven à la fois ; ne jamais tuer de processus `java`. Lancer les tests avec le script du contrôleur : le script de lancement des tests du contrôleur (`run-correctif.sh <Classe[,Classe]>`) (~2 min).
 - Échec fermé : toute cause de refus (fiche inconnue, d'un autre partenaire, sans lien, sans société active, société non partenaire, plusieurs lignes de registre) donne la MÊME réponse (404 côté écrans, `SecurityException` côté SDK), sans révéler l'existence.
 - Pas de nouveaux droits fins (`DroitsService`) : la règle = rôle `ADMIN`/`USER` (inchangé dans `SecurityConfig`) + appartenance.
 - Le SDK change de façon compatible seulement (ajouts) ; la version du SDK ne change pas.
