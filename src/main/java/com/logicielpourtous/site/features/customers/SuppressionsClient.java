@@ -53,9 +53,12 @@ public class SuppressionsClient {
         return true;
     }
 
-    /** Faux (rien supprime) si un compte des contacts de la fiche n'est pas gerable. */
+    /** Faux (rien supprime) si un compte des contacts de la fiche n'est pas gerable, ou si la fiche est celle d'un partenaire. */
     @Transactional
     public boolean supprimerFiche(Long customerId, boolean adminRequis) {
+        if (estFicheDUnPartenaire(customerId)) {
+            return false; // garde-fou : la fiche d'un partenaire ne se supprime pas par cet ecran
+        }
         if (!comptes.supprimerLesComptes(contactRepository.findByCustomerId(customerId), customerId, adminRequis)) {
             return false;
         }
@@ -63,6 +66,14 @@ public class SuppressionsClient {
         customerRepository.flush();
         nettoyerLeRegistre(customerId);
         return true;
+    }
+
+    private boolean estFicheDUnPartenaire(Long customerId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM societes_identites s JOIN societe_capacites k ON k.societe_id = s.id "
+                        + "WHERE s.fiche_type = 'customers' AND s.fiche_id = ? AND k.capacite = 'PARTENAIRE'",
+                Integer.class, customerId);
+        return n == null || n > 0;
     }
 
     /** Tables dont une ligne peut referencer une societe cliente du registre (hors lien et capacites propres). */

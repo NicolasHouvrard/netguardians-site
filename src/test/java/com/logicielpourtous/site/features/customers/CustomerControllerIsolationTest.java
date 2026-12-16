@@ -316,6 +316,27 @@ class CustomerControllerIsolationTest {
     }
 
     @Test
+    void suppressionDeLaFicheDUnPartenaireRefusee404() throws Exception {
+        Long societe = jdbc.queryForObject("SELECT id FROM societes_identites WHERE fiche_type = 'customers' "
+                + "AND fiche_id = ?", Long.class, ficheMienne);
+        jdbc.update("INSERT INTO societe_capacites (societe_id, capacite) VALUES (?, 'PARTENAIRE')", societe);
+        Compte c = compte(ficheMienne);
+        agir(partenaire, "ROLE_ADMIN");
+
+        MvcResult res = mockMvc.perform(post("/intra/customers/delete/{id}", ficheMienne)
+                .with(user(personnel("ROLE_ADMIN"))).with(csrf())).andReturn();
+
+        assertThat(res.getResponse().getStatus()).isEqualTo(404);
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(customerRepository.findById(ficheMienne)).isPresent();
+        assertThat(contactRepository.findById(c.contactId())).isPresent();
+        assertThat(userRepository.findById(c.userId())).isPresent();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM societes_identites WHERE id = ? AND fiche_id = ?",
+                Integer.class, societe, ficheMienne)).isEqualTo(1);
+    }
+
+    @Test
     void suppressionDeFicheGardeLaSocieteSiDAutresDonneesLaReferencent() throws Exception {
         Long societe = jdbc.queryForObject("SELECT id FROM societes_identites WHERE fiche_type = 'customers' "
                 + "AND fiche_id = ?", Long.class, ficheMienne);
