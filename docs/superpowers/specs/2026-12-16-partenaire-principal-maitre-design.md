@@ -8,7 +8,7 @@ Aujourd'hui, le « partenaire principal » d'un serveur (la société qui béné
 
 ## Objectifs
 
-- Le Maître désigne, pour chaque serveur, le partenaire principal ; **par défaut c'est le partenaire du Maître lui-même (celui de l'utilisateur)**, remplaçable serveur par serveur depuis l'écran de fédération.
+- Le Maître désigne, pour chaque serveur, le partenaire principal, depuis l'écran de fédération. **Le Maître n'a pas de partenaire principal lui-même** (décision du propriétaire) et il n'y a pas de valeur par défaut : tant qu'aucun partenaire n'est désigné pour un serveur, celui-ci garde son comportement actuel (réglage local, sinon unique partenaire).
 - Le serveur apprend cette désignation tout seul, par son canal de licence habituel (il tire, le Maître ne pousse jamais), sans réglage manuel.
 - Aucune synchronisation d'identifiants locaux : les identifiants de tenant et de société sont propres à chaque base (constaté en lecture du code). Le partenaire est désigné par son **SIREN**, qui est unique par société et déjà porté par les tenants et par le registre des sociétés.
 
@@ -18,6 +18,7 @@ Aujourd'hui, le « partenaire principal » d'un serveur (la société qui béné
 - La distribution des réglages SSO par le Maître (autre chantier ; ce canal pourra plus tard être généralisé en « réglages versionnés »).
 - Les droits de gestion de la partie publique (pages web, rendez-vous publics) : le partenaire principal y aura droit, mais ce chantier ne les crée pas.
 - Séparation ADMIN/MANAGER, droits fins : chantier à part.
+- Le compte « ADMIN Serveur » (rôle distinct, sur le Maître, qui gérera l'affectation des partenaires aux serveurs) : chantier à part. Dans celui-ci, l'écran de fédération reste réservé comme aujourd'hui (ADMIN sur le Maître) avec un unique point de contrôle qu'on remplacera par ce rôle plus tard.
 
 ## Anti-objectifs (échec même si « ça marche »)
 
@@ -42,9 +43,8 @@ Aujourd'hui, le « partenaire principal » d'un serveur (la société qui béné
 ## Conception
 
 **Sur le Maître**
-- Nouvelle colonne nullable `licence_serveurs.partenaire_principal_siren` (9 chiffres). Absente = « le partenaire par défaut du Maître ».
-- Partenaire par défaut du Maître = la société que `PartenaireReferentService.partenaireDefaut()` désigne sur le Maître ; son SIREN est celui du registre des sociétés. Si le Maître n'en a pas (aucun SIREN) : aucune valeur n'est envoyée (échec fermé côté serveur).
-- Écran `FederationAdminController` (déjà réservé ADMIN et Maître seulement) : par serveur, choisir le partenaire principal parmi les partenaires connus du Maître ayant un SIREN, ou « par défaut » ; le changement est journalisé.
+- Nouvelle colonne nullable `licence_serveurs.partenaire_principal_siren` (9 chiffres). Absente = aucun partenaire principal désigné pour ce serveur (la route répond « pas de valeur »).
+- Écran `FederationAdminController` (déjà réservé ADMIN et Maître seulement) : par serveur, saisir ou choisir le SIREN du partenaire principal (liste des partenaires connus du Maître ayant un SIREN, ou saisie contrôlée à 9 chiffres), ou l'effacer ; le changement est journalisé.
 - Nouvelle route `GET /api/licence/partenaire-principal`, même modèle que `/api/licence/administrateurs` : principal = id du `LicenceServeur` déduit de la clé, `Cache-Control: no-store`, réponse `{ "siren": "123456789" }` (ou `{ "siren": null }`). Déclarée dans `SecurityConfig`.
 
 **Sur un serveur (non Maître)**
@@ -68,8 +68,7 @@ Aujourd'hui, le « partenaire principal » d'un serveur (la société qui béné
 
 - **Bascule d'un serveur qui marche déjà par le repli « unique partenaire »** : la bascule est stricte (échec fermé), mais jamais silencieuse : le serveur écrit un avertissement dans son journal et affiche sur l'écran des serveurs de l'admin principal « partenaire principal non résolu (SIREN attendu : …) ». Le Maître, lui, affiche pour chaque serveur le SIREN désigné et la date de la dernière lecture par le serveur. Ordre de déploiement : Maître, puis vérifier que la société du partenaire existe sur le serveur avec le même SIREN, puis seulement désigner.
 - **Fiabilité du SIREN** : la source qui fait foi est le registre des sociétés du serveur (unicité du SIREN imposée en base), pas le tenant. Le constructeur vérifie que la capacité PARTENAIRE ne s'obtient que par des chemins réservés à un administrateur ; sinon il l'ajoute au plan comme prérequis. Plusieurs correspondances : refus.
-- **Le Maître ne parvient pas à résoudre son partenaire par défaut** (aucun, plusieurs sans réglage explicite, pas de SIREN) : la route répond `{ "siren": null }` et le Maître journalise un avertissement ; les serveurs conservent leur dernière valeur. Un Maître qui héberge plusieurs partenaires doit avoir son réglage local explicite.
-- **« Par défaut » suit le Maître en continu** : si le partenaire du Maître change, tous les serveurs « par défaut » suivent à la prochaine lecture. Voulu. Le Maître affiche un avertissement si son propre défaut devient irrésolu.
+- **Pas de valeur par défaut** (le Maître n'a pas de partenaire principal) : un serveur sans désignation répond `{ "siren": null }` ; les serveurs conservent leur dernière valeur reçue. Le propriétaire peut toujours désigner son propre partenaire sur chaque serveur qu'il veut.
 - **Refus** : une exception de résolution devient un refus d'accès comme aujourd'hui (le comportement actuel de la règle d'appartenance reste). Délai maximal d'une redésignation : intervalle de lecture (10 min) plus un cache de 1 min au plus.
 - **Clé de licence** : une clé correspond à un seul serveur enrôlé ; deux serveurs distincts ont deux clés.
 - **Journal côté Maître** : journal applicatif (et le journal d'audit existant s'il y en a un sur cet écran) ; au choix du constructeur.
