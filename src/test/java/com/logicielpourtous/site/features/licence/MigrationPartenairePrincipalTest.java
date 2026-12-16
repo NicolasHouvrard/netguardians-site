@@ -47,6 +47,19 @@ class MigrationPartenairePrincipalTest {
         return id;
     }
 
+    /** Compte quelconque (actif ou non, role au choix) avec une appartenance portant le meme role. */
+    private long creerCompte(boolean actif, String role, long tenantId) {
+        long id = jdbc.queryForObject(
+                "INSERT INTO users (email, password, active, sso_seulement, tenant_id) VALUES (?, 'x', ?, FALSE, ?) RETURNING id",
+                Long.class, "c-" + UUID.randomUUID() + "@exemple.fr", actif, tenantId);
+        long roleId = jdbc.queryForObject("SELECT id FROM roles WHERE name = ?", Long.class, role);
+        jdbc.update("INSERT INTO users_roles (user_id, role_id) VALUES (?, ?)", id, roleId);
+        long app = jdbc.queryForObject(
+                "INSERT INTO appartenances (user_id, tenant_id) VALUES (?, ?) RETURNING id", Long.class, id, tenantId);
+        jdbc.update("INSERT INTO appartenances_roles (appartenance_id, role_id) VALUES (?, ?)", app, roleId);
+        return id;
+    }
+
     private int rolesUser(long userId) {
         return jdbc.queryForObject("SELECT count(*) FROM users_roles ur JOIN roles r ON r.id = ur.role_id "
                 + "WHERE ur.user_id = ? AND r.name = 'ROLE_ADMIN_SERVEUR'", Integer.class, userId);
@@ -80,6 +93,33 @@ class MigrationPartenairePrincipalTest {
         assertThat(rolesUser(local)).isEqualTo(1);
         assertThat(rolesAppartenance(local)).isEqualTo(1);
         assertThat(rolesUser(sso)).isZero();
+    }
+
+    @Test
+    void aucunAutreCompteNEstTouche() throws Exception {
+        long tenant = creerTenant();
+        long inactif = creerCompte(false, "ROLE_ADMIN", tenant);
+        long simpleUtilisateur = creerCompte(true, "ROLE_USER", tenant);
+
+        // Admin eligible avec une seconde appartenance (autre tenant) qui ne porte PAS ROLE_ADMIN.
+        long eligible = creerAdmin(false, tenant);
+        long autreTenant = creerTenant();
+        long roleUser = jdbc.queryForObject("SELECT id FROM roles WHERE name = 'ROLE_USER'", Long.class);
+        long appSansAdmin = jdbc.queryForObject(
+                "INSERT INTO appartenances (user_id, tenant_id) VALUES (?, ?) RETURNING id", Long.class, eligible, autreTenant);
+        jdbc.update("INSERT INTO appartenances_roles (appartenance_id, role_id) VALUES (?, ?)", appSansAdmin, roleUser);
+
+        rejouerMigration();
+
+        assertThat(rolesUser(inactif)).isZero();
+        assertThat(rolesAppartenance(inactif)).isZero();
+        assertThat(rolesUser(simpleUtilisateur)).isZero();
+        assertThat(rolesAppartenance(simpleUtilisateur)).isZero();
+
+        assertThat(rolesUser(eligible)).isEqualTo(1);
+        assertThat(rolesAppartenance(eligible)).isEqualTo(1); // seulement l'appartenance qui portait ROLE_ADMIN
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM appartenances_roles ar JOIN roles r ON r.id = ar.role_id "
+                + "WHERE ar.appartenance_id = ? AND r.name = 'ROLE_ADMIN_SERVEUR'", Integer.class, appSansAdmin)).isZero();
     }
 
     @Test
