@@ -82,6 +82,7 @@ class SuppressionAtomiqueTest {
 
     @AfterEach
     void nettoyer() {
+        jdbc.execute("DROP TABLE IF EXISTS zz_test_atomicite_contact");
         jdbc.execute("DROP TABLE IF EXISTS zz_test_atomicite");
         jdbc.update("DELETE FROM contacts WHERE customer_id = ?", fiche);
         jdbc.update("DELETE FROM users WHERE id = ?", userId);
@@ -98,20 +99,103 @@ class SuppressionAtomiqueTest {
         return new CustomUserDetails(p);
     }
 
-    @Test
-    void refusDeLaBaseALaSuppressionDeFicheConserveLesComptes() {
+    private Throwable supprimerLaFiche() {
         try {
             mockMvc.perform(post("/intra/customers/delete/{id}", fiche).with(user(admin())).with(csrf()));
         }
-        catch (Exception attendue) {
-            // la violation de cle etrangere remonte : c'est le refus de la base
+        catch (Exception e) {
+            return e;
         }
+        return null;
+    }
 
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM customers WHERE id = ?", Integer.class, fiche))
-                .isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM contacts WHERE id = ?", Integer.class, contactId))
-                .isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE id = ?", Integer.class, userId))
-                .isEqualTo(1);
+    private static boolean causeEstUneCleEtrangere(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof org.springframework.dao.DataIntegrityViolationException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int compter(String table, Long id) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE id = ?", Integer.class, id);
+    }
+
+    @Test
+    void refusDeLaBaseALaSuppressionDeFicheConserveLesComptes() {
+        Throwable erreur = supprimerLaFiche();
+
+        // Le refus vient bien de la cle etrangere, pas d'un refus d'acces en amont.
+        assertThat(erreur).isNotNull();
+        assertThat(causeEstUneCleEtrangere(erreur)).as(String.valueOf(erreur)).isTrue();
+        assertThat(compter("customers", fiche)).isEqualTo(1);
+        assertThat(compter("contacts", contactId)).isEqualTo(1);
+        assertThat(compter("users", userId)).isEqualTo(1);
+    }
+
+    @Test
+    void temoinSansCleEtrangereLaSuppressionReussit() {
+        jdbc.update("DELETE FROM zz_test_atomicite WHERE customer_id = ?", fiche);
+
+        Throwable erreur = supprimerLaFiche();
+
+        assertThat(erreur).isNull();
+        assertThat(compter("customers", fiche)).isZero();
+        assertThat(compter("contacts", contactId)).isZero();
+        assertThat(compter("users", userId)).isZero();
+    }
+
+    @Test
+    void refusDeLaBaseALaSuppressionDUnContactConserveLeCompte() {
+        jdbc.execute("CREATE TABLE IF NOT EXISTS zz_test_atomicite_contact (contact_id bigint REFERENCES contacts(id))");
+        jdbc.update("INSERT INTO zz_test_atomicite_contact (contact_id) VALUES (?)", contactId);
+        try {
+            Throwable erreur = null;
+            try {
+                mockMvc.perform(post("/intra/customers/{id}/contacts/{cid}/delete", fiche, contactId)
+                        .with(user(admin())).with(csrf()));
+            }
+            catch (Exception e) {
+                erreur = e;
+            }
+            assertThat(erreur).isNotNull();
+            assertThat(causeEstUneCleEtrangere(erreur)).as(String.valueOf(erreur)).isTrue();
+            assertThat(compter("contacts", contactId)).isEqualTo(1);
+            assertThat(compter("users", userId)).isEqualTo(1);
+        }
+        finally {
+            jdbc.execute("DROP TABLE IF EXISTS zz_test_atomicite_contact");
+        }
+    }
+
+    @Test
+    void refusDeLaBaseALaSuppressionDUnContactDeLEspaceConserveLeCompte() {
+        jdbc.execute("CREATE TABLE IF NOT EXISTS zz_test_atomicite_contact (contact_id bigint REFERENCES contacts(id))");
+        jdbc.update("INSERT INTO zz_test_atomicite_contact (contact_id) VALUES (?)", contactId);
+        User gestionnaire = new User();
+        gestionnaire.setEmail("gest-" + UUID.randomUUID() + "@exemple.org");
+        gestionnaire.setPassword("x");
+        gestionnaire.setFullName("Gestionnaire");
+        gestionnaire.setActive(true);
+        gestionnaire.setCustomerId(fiche);
+        gestionnaire.setRoles(new java.util.HashSet<>(Set.of(new Role("GESTIONNAIRE"))));
+        try {
+            Throwable erreur = null;
+            try {
+                mockMvc.perform(post("/espace/team/contacts/{cid}/delete", contactId)
+                        .with(user(new CustomUserDetails(gestionnaire))).with(csrf()));
+            }
+            catch (Exception e) {
+                erreur = e;
+            }
+            assertThat(erreur).isNotNull();
+            assertThat(causeEstUneCleEtrangere(erreur)).as(String.valueOf(erreur)).isTrue();
+            assertThat(compter("contacts", contactId)).isEqualTo(1);
+            assertThat(compter("users", userId)).isEqualTo(1);
+        }
+        finally {
+            jdbc.execute("DROP TABLE IF EXISTS zz_test_atomicite_contact");
+        }
     }
 }

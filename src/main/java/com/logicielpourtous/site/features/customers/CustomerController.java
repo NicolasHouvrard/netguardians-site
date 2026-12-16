@@ -333,16 +333,11 @@ public class CustomerController {
         Contact contact = contactRepository.findById(cid)
                 .filter(c -> id.equals(c.getCustomer().getId()))
                 .orElseThrow(AccesRefuseException::new);
-        if (contact.getUserId() != null) {
-            // Supprimer un contact qui a un compte supprime le compte : ADMIN seulement.
-            exigerAdmin();
-            if (compteNonGerable(contact.getUserId(), id)) {
-                ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
-                return "redirect:/intra/customers/" + id + "#tab-contacts";
-            }
-            userRepository.findById(contact.getUserId()).ifPresent(userRepository::delete);
+        // Compte lie : ADMIN seulement (verifie par le service), compte et contact supprimes en une transaction.
+        if (!suppressions.supprimerContact(contact.getId(), id, true)) {
+            ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
+            return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
-        contactRepository.delete(contact);
         ra.addFlashAttribute("successMessage", "Contact supprimé.");
         return "redirect:/intra/customers/" + id + "#tab-contacts";
     }
