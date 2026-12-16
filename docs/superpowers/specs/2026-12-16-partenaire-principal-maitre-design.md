@@ -18,7 +18,7 @@ Aujourd'hui, le « partenaire principal » d'un serveur (la société qui béné
 - La distribution des réglages SSO par le Maître (autre chantier ; ce canal pourra plus tard être généralisé en « réglages versionnés »).
 - Les droits de gestion de la partie publique (pages web, rendez-vous publics) : le partenaire principal y aura droit, mais ce chantier ne les crée pas.
 - Séparation ADMIN/MANAGER, droits fins : chantier à part.
-- Le compte « ADMIN Serveur » (rôle distinct, sur le Maître, qui gérera l'affectation des partenaires aux serveurs) : chantier à part. Dans celui-ci, l'écran de fédération reste réservé comme aujourd'hui (ADMIN sur le Maître) avec un unique point de contrôle qu'on remplacera par ce rôle plus tard.
+- Le transfert d'un partenaire d'un serveur à l'autre (chantier à part ; il pourra s'appuyer sur le rôle ADMIN Serveur créé ici).
 
 ## Anti-objectifs (échec même si « ça marche »)
 
@@ -46,6 +46,10 @@ Aujourd'hui, le « partenaire principal » d'un serveur (la société qui béné
 - Nouvelle colonne nullable `licence_serveurs.partenaire_principal_siren` (9 chiffres). Absente = aucun partenaire principal désigné pour ce serveur (la route répond « pas de valeur »).
 - Écran `FederationAdminController` (déjà réservé ADMIN et Maître seulement) : par serveur, saisir ou choisir le SIREN du partenaire principal (liste des partenaires connus du Maître ayant un SIREN, ou saisie contrôlée à 9 chiffres), ou l'effacer ; le changement est journalisé.
 - Nouvelle route `GET /api/licence/partenaire-principal`, même modèle que `/api/licence/administrateurs` : principal = id du `LicenceServeur` déduit de la clé, `Cache-Control: no-store`, réponse `{ "siren": "123456789" }` (ou `{ "siren": null }`). Déclarée dans `SecurityConfig`.
+
+**Rôle ADMIN Serveur (version minimale, décision du propriétaire)**
+- Nouveau rôle, valable uniquement sur le Maître, qui donne accès à l'écran de fédération (désignation du partenaire principal de chaque serveur) à la place du seul rôle ADMIN actuel. Un ADMIN du Maître sans ce rôle n'y accède plus ; le propriétaire (admin principal historique du Maître) reçoit le rôle par migration pour ne pas perdre l'accès. Le rôle est attribuable depuis l'écran de gestion des comptes existant, par un compte qui le possède ou par l'admin historique. Sur un serveur non Maître, ce rôle ne donne rien.
+- Le contrôle d'accès reste en un seul point (`requireMaster()` + autorisation), pour que le chantier de transfert de partenaires s'y appuie.
 
 **Sur un serveur (non Maître)**
 - Un planificateur, sur le modèle de `SynchronisationAdministrateursScheduler` (au démarrage puis toutes les 10 minutes, seulement hors Maître), tire la route. La valeur reçue est validée (9 chiffres), puis enregistrée dans une table locale à ligne unique `reglages_serveur` (`partenaire_principal_siren`, `maj_a`). Échec réseau ou réponse invalide : l'ancienne valeur reste. Une valeur `null` reçue ne vaut pas « effacer » : elle est ignorée tant que le Maître répond « pas de valeur » (la valeur déjà reçue reste ; la retirer demande une désignation explicite d'un autre partenaire).
