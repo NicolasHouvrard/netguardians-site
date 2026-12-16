@@ -15,7 +15,7 @@
 --      invisibles de tous : a corriger a la main avant le rattachement).
 --   B. RATTACHEMENT (dans une transaction ; le script s'arrete a la premiere erreur) :
 --        Seules les societes « clientes » sans lien sont rattachees. Sont EXCLUES : les societes ayant la capacite
---        PARTENAIRE (dont le partenaire cible), celles d'un autre tenant que le partenaire cible, les inscriptions
+--        PARTENAIRE (dont le partenaire cible), celles d'un autre tenant que le partenaire cible (societe ou fiche), celles de capacite FOURNISSEUR, les inscriptions
 --        autonomes non verifiees (origine INSCRIPTION_CLIENT sans compte a e-mail verifie).
 --        1. fiches deja reliees au registre par UNE ligne mais sans lien : ajout du lien vers le partenaire ;
 --        2. fiches sans ligne de registre, avec un SIREN a 9 chiffres et une TVA de 20 caracteres au plus, dont ni
@@ -88,8 +88,9 @@ WHERE s.fiche_type = 'customers'
   AND s.id <> p.id
   AND (SELECT count(*) FROM societes_identites t WHERE t.fiche_type = 'customers' AND t.fiche_id = s.fiche_id) = 1
   AND NOT EXISTS (SELECT 1 FROM liens_clients l WHERE l.client_societe_id = s.id)
-  AND NOT EXISTS (SELECT 1 FROM societe_capacites k WHERE k.societe_id = s.id AND k.capacite = 'PARTENAIRE')
+  AND NOT EXISTS (SELECT 1 FROM societe_capacites k WHERE k.societe_id = s.id AND k.capacite <> 'CLIENT')
   AND (s.proprietaire_tenant_id IS NULL OR s.proprietaire_tenant_id = p.tenant)
+  AND (c.tenant_id IS NULL OR c.tenant_id = p.tenant)
   AND NOT (COALESCE(s.origine, '') = 'INSCRIPTION_CLIENT'
            AND NOT EXISTS (SELECT 1 FROM users u WHERE u.customer_id = s.fiche_id AND u.email_verified_at IS NOT NULL));
 
@@ -140,18 +141,21 @@ SELECT c.id AS fiche_sans_proprietaire,
          WHEN EXISTS (SELECT 1 FROM societes_identites s JOIN societe_capacites k ON k.societe_id = s.id
                       WHERE s.fiche_type = 'customers' AND s.fiche_id = c.id AND k.capacite = 'PARTENAIRE')
               THEN 'societe ayant la capacite PARTENAIRE'
+         WHEN EXISTS (SELECT 1 FROM societes_identites s JOIN societe_capacites k ON k.societe_id = s.id
+                      WHERE s.fiche_type = 'customers' AND s.fiche_id = c.id AND k.capacite = 'FOURNISSEUR')
+              THEN 'societe ayant la capacite FOURNISSEUR'
          WHEN EXISTS (SELECT 1 FROM societes_identites s JOIN cible p ON TRUE
                       WHERE s.fiche_type = 'customers' AND s.fiche_id = c.id
-                        AND s.proprietaire_tenant_id IS NOT NULL AND s.proprietaire_tenant_id <> p.tenant)
+                        AND s.proprietaire_tenant_id IS NOT NULL AND s.proprietaire_tenant_id IS DISTINCT FROM p.tenant)
               THEN 'societe d''un autre tenant'
+         WHEN c.tenant_id IS NOT NULL AND c.tenant_id IS DISTINCT FROM (SELECT tenant FROM cible)
+              THEN 'fiche d''un autre tenant'
          WHEN EXISTS (SELECT 1 FROM societes_identites s
                       WHERE s.fiche_type = 'customers' AND s.fiche_id = c.id AND COALESCE(s.origine, '') = 'INSCRIPTION_CLIENT'
                         AND NOT EXISTS (SELECT 1 FROM users u WHERE u.customer_id = s.fiche_id AND u.email_verified_at IS NOT NULL))
               THEN 'inscription autonome non verifiee'
          WHEN EXISTS (SELECT 1 FROM societes_identites s WHERE s.fiche_type = 'customers' AND s.fiche_id = c.id)
               THEN 'autre (a examiner)'
-         WHEN c.tenant_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM cible p WHERE p.tenant = c.tenant_id)
-              THEN 'fiche d''un autre tenant'
          WHEN c.siren IS NULL OR c.siren !~ '^[0-9]{9}$' THEN 'SIREN absent ou invalide'
          WHEN c.vat_number IS NULL OR c.vat_number = '' THEN 'TVA absente'
          WHEN length(c.vat_number) > 20 THEN 'TVA de plus de 20 caracteres'
@@ -165,6 +169,9 @@ FROM customers c
 WHERE NOT EXISTS (SELECT 1 FROM societes_identites s JOIN liens_clients l ON l.client_societe_id = s.id
                   WHERE s.fiche_type = 'customers' AND s.fiche_id = c.id)
 ORDER BY c.id;
+
+-- Nettoyage explicite (la vue depend de la table temporaire : meme chemin pour ROLLBACK et COMMIT).
+DROP VIEW eligibles;
 
 -- C. Valeur par defaut : AUCUNE modification. Remplacer ROLLBACK par COMMIT une fois le compte rendu relu.
 ROLLBACK;
