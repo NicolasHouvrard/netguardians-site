@@ -7,8 +7,13 @@ import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
+import com.logicielpourtous.site.features.clients.AccesRefuseException;
+import com.logicielpourtous.site.features.clients.FicheAcces;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -54,10 +59,28 @@ public class GestionServeursController {
     private final ServerRoleProperties serverRoleProperties;
     private final Optional<LicenceClient> licenceClient;
 
+
+    private final FicheAcces ficheAcces;
+
+    /** Reglages du serveur : reserves a l'ADMIN du partenaire principal ; tout autre appelant recoit un 404. */
+    @ModelAttribute
+    void reserverALAdminPrincipal() {
+        if (!ficheAcces.estAdminPrincipal()) {
+            throw new AccesRefuseException();
+        }
+    }
+
+    @ExceptionHandler(AccesRefuseException.class)
+    void refuse(HttpServletResponse response) throws java.io.IOException {
+        response.sendError(HttpServletResponse.SC_NOT_FOUND);
+    }
+
     public GestionServeursController(SecondaryServerRepository secondaryServerRepository,
                                      CustomerRepository customerRepository,
                                      ServerRoleProperties serverRoleProperties,
-                                     Optional<LicenceClient> licenceClient) {
+                                     Optional<LicenceClient> licenceClient,
+                                     FicheAcces ficheAcces) {
+        this.ficheAcces = ficheAcces;
         this.secondaryServerRepository = secondaryServerRepository;
         this.customerRepository = customerRepository;
         this.serverRoleProperties = serverRoleProperties;
@@ -134,13 +157,10 @@ public class GestionServeursController {
      * pour {@code customerId}. Reservee aux instances {@code PARTNER} (404 sinon, meme choix que
      * {@link CompteLicenceAdminController#requireMaster}).
      *
-     * <p><b>Validation du {@code customerId}</b> : {@code Customer} n'a aucune notion de
-     * partenaire/tenant proprietaire (confirme Task 4) — n'importe quel client actif peut donc
-     * legitimement apparaitre ici, PAS de controle de perimetre additionnel a faire. On verifie
-     * neanmoins que le {@code Customer} existe et est actif AVANT d'appeler le maitre : un id
-     * invalide/perime ne doit pas generer un jeton inutilisable (le maitre, lui, ne valide pas
-     * l'existence du client — Task 4 — mais ce n'est pas une raison pour que CET ecran propage un id
-     * de toute facon invalide).
+     * <p><b>Validation du {@code customerId}</b> : l'ecran entier est reserve a l'ADMIN du partenaire principal
+     * (voir {@code reserverALAdminPrincipal}). On verifie que le {@code Customer} existe et est actif AVANT d'appeler
+     * le maitre : un id invalide ou perime ne doit pas generer un jeton inutilisable (le maitre ne valide pas
+     * l'existence du client).
      */
     @PostMapping("/serveurs/jetons")
     public String genererJeton(@RequestParam Long customerId, RedirectAttributes ra) {

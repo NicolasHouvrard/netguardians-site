@@ -27,7 +27,7 @@
         </form>
 
         <!-- Création -->
-        <a href="/intra/customers/new" class="btn btn-sm btn-primary">
+        <a th:if="${peutCreerFiche}" href="/intra/customers/new" class="btn btn-sm btn-primary">
             <i class="fas fa-plus me-1"></i>Nouveau client
         </a>
     </div>

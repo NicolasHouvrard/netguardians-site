@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.RequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +29,7 @@ import com.logicielpourtous.site.features.user.Appartenance;
 import com.logicielpourtous.site.features.user.AppartenanceRepository;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
+import com.logicielpourtous.site.support.ProprietaireFicheDeTest;
 import com.logicielpourtous.site.support.TenantsDeTest;
 
 import jakarta.persistence.EntityManager;
@@ -53,9 +55,12 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
     @Autowired private ContactRepository contactRepository;
     @Autowired private SiteRepository siteRepository;
     @Autowired private AppartenanceRepository appartenanceRepository;
+    @Autowired private JdbcTemplate jdbc;
     @PersistenceContext private EntityManager entityManager;
 
     private Customer societe;
+    /** Partenaire proprietaire des fiches de test : la regle d'appartenance ne laisse le personnel qu'a SES fiches. */
+    private Long partenaire;
 
     @BeforeEach
     void societeDeTest() {
@@ -63,6 +68,7 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
         Customer c = new Customer();
         c.setCompanyName("Societe comptes " + UUID.randomUUID());
         societe = customerRepository.saveAndFlush(c);
+        partenaire = ProprietaireFicheDeTest.donnerUnPartenaire(jdbc, societe.getId());
     }
 
     // ---------- Donnees ----------
@@ -111,7 +117,10 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
     private Customer autreSociete() {
         Customer c = new Customer();
         c.setCompanyName("Autre societe " + UUID.randomUUID());
-        return customerRepository.saveAndFlush(c);
+        Customer autre = customerRepository.saveAndFlush(c);
+        // Meme partenaire : ces tests verifient l'isolation entre fiches, pas celle entre partenaires.
+        ProprietaireFicheDeTest.rattacher(jdbc, autre.getId(), partenaire);
+        return autre;
     }
 
     private Site site(Customer c, String nom) {
@@ -141,19 +150,14 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
 
     // ---------- Appelants ----------
 
-    private static CustomUserDetails interne(String role) {
-        User p = new User();
-        p.setEmail("appelant-" + UUID.randomUUID() + "@exemple.org");
-        p.setPassword("x");
-        p.setFullName("Appelant");
-        p.setActive(true);
-        p.setRoles(Set.of(new Role(role, role, "ESN")));
-        return new CustomUserDetails(p);
+    /** Membre du personnel du partenaire proprietaire des fiches de test. */
+    private CustomUserDetails interne(String role) {
+        return ProprietaireFicheDeTest.personnelDuPartenaire(TenantsDeTest.premier(tenantRepository), partenaire, role);
     }
 
-    private static CustomUserDetails personnel() { return interne("ROLE_USER"); }
+    private CustomUserDetails personnel() { return interne("ROLE_USER"); }
 
-    private static CustomUserDetails administrateur() { return interne("ROLE_ADMIN"); }
+    private CustomUserDetails administrateur() { return interne("ROLE_ADMIN"); }
 
     private CustomUserDetails gestionnaire() {
         User u = new User();
@@ -256,6 +260,24 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
     }
 
     @Test
+    void le_personnel_simple_ne_gere_pas_les_comptes_de_connexion_d_un_contact_client() {
+        Long id = societe.getId();
+        User cible = compte(id, "CLIENT");
+        Contact contact = contactLie(cible);
+
+        executer(post("/intra/customers/{id}/contacts/{cid}/reset-password", id, contact.getId())
+                .param("password", "mot-de-passe-pose").with(user(personnel())).with(csrf()));
+        executer(post("/intra/customers/{id}/contacts/{cid}/promote", id, contact.getId())
+                .with(user(personnel())).with(csrf()));
+        executer(post("/intra/customers/{id}/team/{uid}/edit", id, cible.getId()).param("fullName", "Autre")
+                .param("email", adresse()).param("role", "GESTIONNAIRE").with(user(personnel())).with(csrf()));
+        executer(post("/intra/customers/{id}/contacts/{cid}/revoke-access", id, contact.getId())
+                .with(user(personnel())).with(csrf()));
+
+        inchange(cible);
+    }
+
+    @Test
     void un_administrateur_reinitialise_le_mot_de_passe_d_un_compte_interne_rattache() {
         User cible = compte(societe.getId(), "ROLE_USER");
         Contact contact = contactLie(cible);
@@ -268,17 +290,19 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
 
     @Test
     void le_personnel_gere_les_acces_d_un_contact_client() {
+        // Regle du chantier fiche-societe-coeur : tout ce qui touche aux comptes de connexion est reserve a l'ADMIN
+        // (du partenaire proprietaire de la fiche) tant que les droits fins n'existent pas ; le personnel simple est refuse.
         Long id = societe.getId();
         User cible = compte(id, "CLIENT");
         Contact contact = contactLie(cible);
         String nouvelle = adresse();
 
         executer(post("/intra/customers/{id}/contacts/{cid}/reset-password", id, contact.getId())
-                .param("password", "mot-de-passe-pose").with(user(personnel())).with(csrf()));
+                .param("password", "mot-de-passe-pose").with(user(administrateur())).with(csrf()));
         executer(post("/intra/customers/{id}/contacts/{cid}/promote", id, contact.getId())
-                .with(user(personnel())).with(csrf()));
+                .with(user(administrateur())).with(csrf()));
         executer(post("/intra/customers/{id}/team/{uid}/edit", id, cible.getId()).param("fullName", "Nouveau Nom")
-                .param("email", nouvelle).param("role", "GESTIONNAIRE").with(user(personnel())).with(csrf()));
+                .param("email", nouvelle).param("role", "GESTIONNAIRE").with(user(administrateur())).with(csrf()));
 
         User apres = relire(cible.getId());
         assertThat(apres.getPassword()).isNotEqualTo(EMPREINTE);
@@ -287,7 +311,7 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
         assertThat(apres.getFullName()).isEqualTo("Nouveau Nom");
 
         executer(post("/intra/customers/{id}/contacts/{cid}/revoke-access", id, contact.getId())
-                .with(user(personnel())).with(csrf()));
+                .with(user(administrateur())).with(csrf()));
 
         assertThat(relire(cible.getId())).isNull();
     }
@@ -322,13 +346,15 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
 
     @Test
     void la_modification_d_un_contact_par_son_formulaire_conserve_son_acces_portail() {
+        // Regle du chantier fiche-societe-coeur : tout ce qui touche aux comptes de connexion est reserve a l'ADMIN
+        // (du partenaire proprietaire de la fiche) tant que les droits fins n'existent pas ; le personnel simple est refuse.
         User client = compte(societe.getId(), "CLIENT");
         Contact contact = contactLie(client);
 
         executer(post("/intra/customers/{id}/contacts/save", societe.getId())
                 .param("id", contact.getId().toString()).param("firstName", "Jeanne").param("lastName", "Martin")
                 .param("email", client.getEmail()).param("phone", "0102030405")
-                .with(user(personnel())).with(csrf()));
+                .with(user(administrateur())).with(csrf()));
 
         entityManager.flush();
         entityManager.clear();
@@ -470,6 +496,8 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
 
     @Test
     void un_compte_client_avec_son_appartenance_d_origine_se_gere_par_le_personnel_et_le_gestionnaire() {
+        // Regle du chantier fiche-societe-coeur : tout ce qui touche aux comptes de connexion est reserve a l'ADMIN
+        // (du partenaire proprietaire de la fiche) tant que les droits fins n'existent pas ; le personnel simple est refuse.
         User parPersonnel = compte(societe.getId(), "CLIENT");
         appartenance(parPersonnel, TenantsDeTest.premier(tenantRepository), societe.getId(), "CLIENT");
         Contact c1 = contactLie(parPersonnel);
@@ -481,9 +509,9 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
 
         executer(post("/intra/customers/{id}/contacts/{cid}/update", societe.getId(), c1.getId())
                 .param("firstName", "Lea").param("lastName", "Petit").param("email", adresse1)
-                .with(user(personnel())).with(csrf()));
+                .with(user(administrateur())).with(csrf()));
         executer(post("/intra/customers/{id}/contacts/{cid}/reset-password", societe.getId(), c1.getId())
-                .param("password", "mot-de-passe-pose").with(user(personnel())).with(csrf()));
+                .param("password", "mot-de-passe-pose").with(user(administrateur())).with(csrf()));
         executer(post("/espace/team/contacts/{cid}/update", c2.getId()).param("firstName", "Marc")
                 .param("lastName", "Grand").param("email", adresse2).with(user(gestionnaire())).with(csrf()));
         executer(post("/espace/team/contacts/{cid}/promote", c2.getId())
@@ -558,6 +586,8 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
 
     @Test
     void les_actions_d_equipe_de_la_fiche_visent_les_comptes_lies_a_un_contact_de_cette_fiche() {
+        // Regle du chantier fiche-societe-coeur : tout ce qui touche aux comptes de connexion est reserve a l'ADMIN
+        // (du partenaire proprietaire de la fiche) tant que les droits fins n'existent pas ; le personnel simple est refuse.
         Long id = societe.getId();
         User sansContact = compte(id, "CLIENT");
         User avecContact = compte(id, "CLIENT");
@@ -565,7 +595,7 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
 
         for (User u : new User[] {sansContact, avecContact}) {
             executer(post("/intra/customers/{id}/team/{uid}/edit", id, u.getId()).param("fullName", "Nouveau Nom")
-                    .param("email", u.getEmail()).param("role", "CLIENT").with(user(personnel())).with(csrf()));
+                    .param("email", u.getEmail()).param("role", "CLIENT").with(user(administrateur())).with(csrf()));
         }
 
         assertThat(relire(sansContact.getId()).getFullName()).isEqualTo("Titulaire");

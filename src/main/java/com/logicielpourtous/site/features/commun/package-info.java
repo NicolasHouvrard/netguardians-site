@@ -3,7 +3,7 @@
  *
  * <p>Dependances externes declarees explicitement, verifiees par {@code ModularityTests}.
  */
-@ApplicationModule(allowedDependencies = { "auth", "customers", "user" })
+@ApplicationModule(allowedDependencies = { "auth", "clients", "customers", "user" })
 package com.logicielpourtous.site.features.commun;
 
 import org.springframework.modulith.ApplicationModule;

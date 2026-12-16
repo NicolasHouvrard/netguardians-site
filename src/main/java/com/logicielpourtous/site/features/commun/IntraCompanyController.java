@@ -3,6 +3,9 @@ package com.logicielpourtous.site.features.commun;
 import com.logicielpourtous.site.features.auth.CustomUserDetails;
 import com.logicielpourtous.site.features.customers.CustomerRepository;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.logicielpourtous.site.features.clients.AccesRefuseException;
+import com.logicielpourtous.site.features.clients.FicheAcces;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
@@ -15,8 +18,26 @@ public class IntraCompanyController {
     private final TenantRepository tenantRepository;
     private final CustomerRepository customerRepository;
 
+
+    private final FicheAcces ficheAcces;
+
+    /** Reglages du serveur : reserves a l'ADMIN du partenaire principal ; tout autre appelant recoit un 404. */
+    @ModelAttribute
+    void reserverALAdminPrincipal() {
+        if (!ficheAcces.estAdminPrincipal()) {
+            throw new AccesRefuseException();
+        }
+    }
+
+    @ExceptionHandler(AccesRefuseException.class)
+    void refuse(HttpServletResponse response) throws java.io.IOException {
+        response.sendError(HttpServletResponse.SC_NOT_FOUND);
+    }
+
     public IntraCompanyController(TenantRepository tenantRepository,
-                                  CustomerRepository customerRepository) {
+                                  CustomerRepository customerRepository,
+                                  FicheAcces ficheAcces) {
+        this.ficheAcces = ficheAcces;
         this.tenantRepository = tenantRepository;
         this.customerRepository = customerRepository;
     }

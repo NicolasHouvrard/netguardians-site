@@ -4,6 +4,7 @@ import com.logicielpourtous.site.features.auth.CustomUserDetails;
 import com.logicielpourtous.site.features.customers.Contact;
 import com.logicielpourtous.site.features.customers.ContactRepository;
 import com.logicielpourtous.site.features.customers.Customer;
+import com.logicielpourtous.site.features.customers.SuppressionsClient;
 import com.logicielpourtous.site.features.portal.PortalUserService;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
@@ -28,15 +29,18 @@ public class EspaceTeamController {
     private final ContactRepository    contactRepository;
     private final PortalUserService    portalUserService;
     private final EspaceContextService ctx;
+    private final SuppressionsClient   suppressions;
 
     public EspaceTeamController(UserRepository userRepository,
                                 ContactRepository contactRepository,
                                 PortalUserService portalUserService,
-                                EspaceContextService ctx) {
+                                EspaceContextService ctx,
+                                SuppressionsClient suppressions) {
         this.userRepository    = userRepository;
         this.contactRepository = contactRepository;
         this.portalUserService = portalUserService;
         this.ctx               = ctx;
+        this.suppressions      = suppressions;
     }
 
     /** Vrai si le contact est lié à un compte que l'utilisateur connecté ne peut pas gérer depuis cet écran. */
@@ -237,10 +241,13 @@ public class EspaceTeamController {
                 if (u.getEmail().equals(userDetails.getUsername())) {
                     throw new IllegalStateException("Vous ne pouvez pas supprimer votre propre compte.");
                 }
-                userRepository.delete(u);
             });
         }
-        contactRepository.delete(contact);
+        // Compte et contact supprimes en une seule transaction.
+        if (!suppressions.supprimerContact(contact.getId(), customer.getId(), false)) {
+            ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
+            return "redirect:/espace/team";
+        }
         ra.addFlashAttribute("successMessage", contact.getFullName() + " supprimé.");
         return "redirect:/espace/team";
     }

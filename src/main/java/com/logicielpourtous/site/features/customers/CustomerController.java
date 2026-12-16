@@ -1,5 +1,7 @@
 package com.logicielpourtous.site.features.customers;
 
+import com.logicielpourtous.site.features.clients.AccesRefuseException;
+import com.logicielpourtous.site.features.clients.FicheAcces;
 import com.logicielpourtous.site.features.portal.PortalUserService;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
@@ -9,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -30,34 +33,65 @@ public class CustomerController {
     private final PasswordEncoder           passwordEncoder;
     private final ContactRepository         contactRepository;
     private final SiteRepository            siteRepository;
+    private final FicheAcces                ficheAcces;
+    private final SuppressionsClient        suppressions;
+    private final ComptesDesContacts        comptes;
 
     public CustomerController(CustomerRepository customerRepository,
                               UserRepository userRepository,
                               PortalUserService portalUserService,
                               PasswordEncoder passwordEncoder,
                               ContactRepository contactRepository,
-                              SiteRepository siteRepository) {
+                              SiteRepository siteRepository,
+                              FicheAcces ficheAcces,
+                              SuppressionsClient suppressions,
+                              ComptesDesContacts comptes) {
         this.customerRepository     = customerRepository;
         this.userRepository         = userRepository;
         this.portalUserService      = portalUserService;
         this.passwordEncoder        = passwordEncoder;
         this.contactRepository      = contactRepository;
         this.siteRepository         = siteRepository;
+        this.ficheAcces             = ficheAcces;
+        this.suppressions           = suppressions;
+        this.comptes                = comptes;
+    }
+
+    /** Reserve a l'ADMIN : refus indiscernable de celui d'une fiche hors perimetre. */
+    private void exigerAdmin() {
+        if (!ficheAcces.estAdmin()) {
+            throw new AccesRefuseException();
+        }
+    }
+
+    /** Creation d'une fiche depuis l'ecran : fiche sans proprietaire, donc ADMIN du partenaire principal seul. */
+    private void exigerAdminPrincipal() {
+        if (!ficheAcces.estAdminPrincipal()) {
+            throw new AccesRefuseException();
+        }
+    }
+
+    /** Routes qui touchent aux comptes de connexion : acces a la fiche ET role ADMIN. */
+    private void exigerGestionDesComptes(Long id) {
+        exigerAdmin(); // avant la fiche : meme refus, sans tracer un acces qui n'aura pas lieu
+        ficheAcces.exigerModification(id);
     }
 
     @GetMapping
     public String list(@RequestParam(required = false) String q, Model model) {
-        List<Customer> all = (q != null && !q.isBlank())
-                ? customerRepository.searchAllContacts(q)
-                : customerRepository.findAllContacts();
+        // Perimetre et recherche se combinent en base : aucune fiche hors perimetre n'est jamais chargee.
+        List<Customer> all = customerRepository.rechercherParmi(
+                ficheAcces.fichesVisibles().toArray(Long[]::new), q != null ? q.trim() : "");
 
         model.addAttribute("customers", all);
         model.addAttribute("q", q != null ? q : "");
+        model.addAttribute("peutCreerFiche", ficheAcces.estAdminPrincipal());
         return "intra/customers/list";
     }
 
     @GetMapping("/new")
     public String newForm(@RequestParam(required = false) String email, Model model) {
+        exigerAdminPrincipal();
         model.addAttribute("prefillEmail", email);
         return "intra/customers/new";
     }
@@ -69,6 +103,9 @@ public class CustomerController {
                          @RequestParam(required = false) String phone,
                          @RequestParam(required = false) String website,
                          RedirectAttributes ra) {
+        // La fiche creee ici n'a pas de proprietaire (ligne de registre absente) : creation reservee a l'ADMIN du
+        // partenaire principal, seul a la voir ensuite.
+        exigerAdminPrincipal();
         Customer c = new Customer();
         c.setCompanyName(companyName);
         c.setContactName(contactName);
@@ -84,8 +121,8 @@ public class CustomerController {
     @GetMapping("/{id}")
     @Transactional(readOnly = true)
     public String detail(@PathVariable Long id, Model model) {
-        Customer customer = customerRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Client introuvable"));
+        ficheAcces.exigerLecture(id);
+        Customer customer = customerRepository.findById(id).orElseThrow(AccesRefuseException::new);
 
         customer.getContacts().size();
         customer.getSites().size();
@@ -122,7 +159,8 @@ public class CustomerController {
                        @RequestParam(required = false) String legalForm,
                        @RequestParam(required = false) String rcsCity,
                        RedirectAttributes ra) {
-        Customer customer = customerRepository.findById(id).orElseThrow();
+        ficheAcces.exigerModification(id);
+        Customer customer = customerRepository.findById(id).orElseThrow(AccesRefuseException::new);
         customer.setCompanyName(companyName);
         customer.setContactName(contactName);
         customer.setEmail(email);
@@ -152,7 +190,12 @@ public class CustomerController {
                              @RequestParam(required = false) String password,
                              @RequestParam(defaultValue = "CLIENT") String role,
                              RedirectAttributes ra) {
-        Customer customer = customerRepository.findById(id).orElseThrow();
+        boolean avecCompte = email != null && !email.isBlank() && password != null && !password.isBlank();
+        if (avecCompte) {
+            exigerAdmin();
+        }
+        ficheAcces.exigerModification(id);
+        Customer customer = customerRepository.findById(id).orElseThrow(AccesRefuseException::new);
         Contact contact = new Contact();
         contact.setFirstName(firstName);
         contact.setLastName(lastName);
@@ -183,9 +226,10 @@ public class CustomerController {
     public String createAccess(@PathVariable Long id, @PathVariable Long cid,
                                @RequestParam(defaultValue = "CLIENT") String role,
                                RedirectAttributes ra) {
+        exigerGestionDesComptes(id);
         Contact contact = contactRepository.findById(cid)
                 .filter(c -> id.equals(c.getCustomer().getId()))
-                .orElseThrow();
+                .orElseThrow(AccesRefuseException::new);
         if (contact.getEmail() == null || contact.getEmail().isBlank()) {
             ra.addFlashAttribute("errorMessage", "Ce contact n'a pas d'email — impossible de créer un accès portail.");
             return "redirect:/intra/customers/" + id + "#tab-contacts";
@@ -207,9 +251,10 @@ public class CustomerController {
 
     @PostMapping("/{id}/contacts/{cid}/revoke-access")
     public String revokeAccess(@PathVariable Long id, @PathVariable Long cid, RedirectAttributes ra) {
+        exigerGestionDesComptes(id);
         Contact contact = contactRepository.findById(cid)
                 .filter(c -> id.equals(c.getCustomer().getId()))
-                .orElseThrow();
+                .orElseThrow(AccesRefuseException::new);
         if (contact.getUserId() != null) {
             if (compteNonGerable(contact.getUserId(), id)) {
                 ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
@@ -227,15 +272,16 @@ public class CustomerController {
     public String resetPassword(@PathVariable Long id, @PathVariable Long cid,
                                 @RequestParam(required = false) String password,
                                 RedirectAttributes ra) {
+        exigerGestionDesComptes(id);
         Contact contact = contactRepository.findById(cid)
                 .filter(c -> id.equals(c.getCustomer().getId()))
-                .orElseThrow();
+                .orElseThrow(AccesRefuseException::new);
         if (contact.getUserId() == null) {
             ra.addFlashAttribute("errorMessage", "Ce contact n'a pas d'accès portail.");
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
-        User user = userRepository.findById(contact.getUserId()).orElseThrow();
-        if (user.isSsoSeulement() || !portalUserService.gerableDepuisLesEcransClients(user, id)) {
+        User user = userRepository.findById(contact.getUserId()).orElseThrow(AccesRefuseException::new);
+        if (user.isSsoSeulement() || !comptes.gerable(user, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -252,11 +298,12 @@ public class CustomerController {
 
     @PostMapping("/{id}/contacts/{cid}/promote")
     public String promoteContact(@PathVariable Long id, @PathVariable Long cid, RedirectAttributes ra) {
+        exigerGestionDesComptes(id);
         Contact contact = contactRepository.findById(cid)
                 .filter(c -> id.equals(c.getCustomer().getId()))
-                .orElseThrow();
-        User user = userRepository.findById(contact.getUserId()).orElseThrow();
-        if (!portalUserService.gerableDepuisLesEcransClients(user, id)) {
+                .orElseThrow(AccesRefuseException::new);
+        User user = userRepository.findById(contact.getUserId()).orElseThrow(AccesRefuseException::new);
+        if (!comptes.gerable(user, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -268,11 +315,12 @@ public class CustomerController {
 
     @PostMapping("/{id}/contacts/{cid}/demote")
     public String demoteContact(@PathVariable Long id, @PathVariable Long cid, RedirectAttributes ra) {
+        exigerGestionDesComptes(id);
         Contact contact = contactRepository.findById(cid)
                 .filter(c -> id.equals(c.getCustomer().getId()))
-                .orElseThrow();
-        User user = userRepository.findById(contact.getUserId()).orElseThrow();
-        if (!portalUserService.gerableDepuisLesEcransClients(user, id)) {
+                .orElseThrow(AccesRefuseException::new);
+        User user = userRepository.findById(contact.getUserId()).orElseThrow(AccesRefuseException::new);
+        if (!comptes.gerable(user, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -284,17 +332,15 @@ public class CustomerController {
 
     @PostMapping("/{id}/contacts/{cid}/delete")
     public String deleteContact(@PathVariable Long id, @PathVariable Long cid, RedirectAttributes ra) {
+        ficheAcces.exigerModification(id);
         Contact contact = contactRepository.findById(cid)
                 .filter(c -> id.equals(c.getCustomer().getId()))
-                .orElseThrow();
-        if (contact.getUserId() != null) {
-            if (compteNonGerable(contact.getUserId(), id)) {
-                ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
-                return "redirect:/intra/customers/" + id + "#tab-contacts";
-            }
-            userRepository.findById(contact.getUserId()).ifPresent(userRepository::delete);
+                .orElseThrow(AccesRefuseException::new);
+        // Compte lie : ADMIN seulement (verifie par le service), compte et contact supprimes en une transaction.
+        if (!suppressions.supprimerContact(contact.getId(), id, true)) {
+            ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
+            return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
-        contactRepository.delete(contact);
         ra.addFlashAttribute("successMessage", "Contact supprimé.");
         return "redirect:/intra/customers/" + id + "#tab-contacts";
     }
@@ -308,8 +354,8 @@ public class CustomerController {
                                 @RequestParam String password,
                                 @RequestParam(defaultValue = "CLIENT") String role,
                                 RedirectAttributes ra) {
-        Customer customer = customerRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Client introuvable"));
+        exigerGestionDesComptes(id);
+        Customer customer = customerRepository.findById(id).orElseThrow(AccesRefuseException::new);
         if (userRepository.findByEmail(email).isPresent()) {
             ra.addFlashAttribute("errorMessage", "Cet email est déjà utilisé.");
             return "redirect:/intra/customers/" + id + "#tab-contacts";
@@ -330,8 +376,9 @@ public class CustomerController {
 
     @PostMapping("/{id}/team/{userId}/promote")
     public String promoteTeamMember(@PathVariable Long id, @PathVariable Long userId, RedirectAttributes ra) {
+        exigerGestionDesComptes(id);
         User target = membreDeLEquipe(id, userId);
-        if (!portalUserService.gerableDepuisLesEcransClients(target, id)) {
+        if (!comptes.gerable(target, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -342,8 +389,9 @@ public class CustomerController {
 
     @PostMapping("/{id}/team/{userId}/demote")
     public String demoteTeamMember(@PathVariable Long id, @PathVariable Long userId, RedirectAttributes ra) {
+        exigerGestionDesComptes(id);
         User target = membreDeLEquipe(id, userId);
-        if (!portalUserService.gerableDepuisLesEcransClients(target, id)) {
+        if (!comptes.gerable(target, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -358,8 +406,9 @@ public class CustomerController {
                                  @RequestParam(required = false) String password,
                                  @RequestParam(defaultValue = "CLIENT") String role,
                                  RedirectAttributes ra) {
+        exigerGestionDesComptes(id);
         User target = membreDeLEquipe(id, userId);
-        if (!portalUserService.gerableDepuisLesEcransClients(target, id)) {
+        if (!comptes.gerable(target, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -388,8 +437,9 @@ public class CustomerController {
 
     @PostMapping("/{id}/team/{userId}/delete")
     public String deleteTeamMember(@PathVariable Long id, @PathVariable Long userId, RedirectAttributes ra) {
+        exigerGestionDesComptes(id);
         User target = membreDeLEquipe(id, userId);
-        if (!portalUserService.gerableDepuisLesEcransClients(target, id)) {
+        if (!comptes.gerable(target, id)) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
@@ -401,7 +451,7 @@ public class CustomerController {
     /** Vrai si le compte lié existe et n'est pas gérable depuis la fiche client par l'utilisateur connecté. */
     private boolean compteNonGerable(Long userId, Long id) {
         return userRepository.findById(userId)
-                .filter(u -> !portalUserService.gerableDepuisLesEcransClients(u, id))
+                .filter(u -> !comptes.gerable(u, id))
                 .isPresent();
     }
 
@@ -410,7 +460,7 @@ public class CustomerController {
         return userRepository.findById(userId)
                 .filter(u -> id.equals(u.getCustomerId()))
                 .filter(u -> contactRepository.existsByCustomerIdAndUserId(id, u.getId()))
-                .orElseThrow();
+                .orElseThrow(AccesRefuseException::new);
     }
 
     // ── Sites ─────────────────────────────────────────────────────────────
@@ -422,7 +472,8 @@ public class CustomerController {
                           @RequestParam(required = false) String city,
                           @RequestParam(required = false) String zipCode,
                           RedirectAttributes ra) {
-        Customer customer = customerRepository.findById(id).orElseThrow();
+        ficheAcces.exigerModification(id);
+        Customer customer = customerRepository.findById(id).orElseThrow(AccesRefuseException::new);
         Site site = new Site();
         site.setName(name);
         site.setAddress(address);
@@ -436,10 +487,15 @@ public class CustomerController {
 
     @PostMapping("/{id}/sites/{sid}/delete")
     public String deleteSite(@PathVariable Long id, @PathVariable Long sid, RedirectAttributes ra) {
-        Site site = siteRepository.findById(sid)
+        ficheAcces.exigerModification(id);
+        siteRepository.findById(sid)
                 .filter(s -> id.equals(s.getCustomer().getId()))
-                .orElseThrow();
-        siteRepository.delete(site);
+                .orElseThrow(AccesRefuseException::new);
+        // Supprimer un site supprime ses contacts : ceux qui ont un compte ne partent qu'avec leur compte, par l'ADMIN.
+        if (!suppressions.supprimerSite(sid, id, true)) {
+            ra.addFlashAttribute("errorMessage", ComptesDesContacts.ACTION_IMPOSSIBLE);
+            return "redirect:/intra/customers/" + id + "#tab-sites";
+        }
         ra.addFlashAttribute("successMessage", "Site supprimé.");
         return "redirect:/intra/customers/" + id + "#tab-sites";
     }

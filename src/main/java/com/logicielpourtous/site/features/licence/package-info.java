@@ -13,5 +13,5 @@
  * generation de jeton), {@code identite}, {@code mail} et {@code user}. Plus aucune dependance
  * vers {@code sync} ni {@code request}.
  */
-@org.springframework.modulith.ApplicationModule(allowedDependencies = {"commun", "customers", "identite", "mail", "user"})
+@org.springframework.modulith.ApplicationModule(allowedDependencies = {"clients", "commun", "customers", "identite", "mail", "user"})
 package com.logicielpourtous.site.features.licence;

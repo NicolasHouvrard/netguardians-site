@@ -1,6 +1,9 @@
 package com.logicielpourtous.site.features.user;
 
 import com.logicielpourtous.site.features.auth.CustomUserDetails;
+import com.logicielpourtous.site.features.clients.AccesRefuseException;
+import com.logicielpourtous.site.features.clients.FicheAcces;
+import jakarta.servlet.http.HttpServletResponse;
 import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.customers.Contact;
@@ -32,6 +35,7 @@ public class IntraUserController {
     private final TeamRepository     teamRepository;
     private final TenantRepository   tenantRepository;
     private final PasswordEncoder    passwordEncoder;
+    private final FicheAcces         ficheAcces;
 
     public IntraUserController(UserRepository userRepository,
                                RoleRepository roleRepository,
@@ -39,7 +43,8 @@ public class IntraUserController {
                                ContactRepository contactRepository,
                                TeamRepository teamRepository,
                                TenantRepository tenantRepository,
-                               PasswordEncoder passwordEncoder) {
+                               PasswordEncoder passwordEncoder,
+                               FicheAcces ficheAcces) {
         this.userRepository     = userRepository;
         this.roleRepository     = roleRepository;
         this.customerRepository = customerRepository;
@@ -47,6 +52,24 @@ public class IntraUserController {
         this.teamRepository     = teamRepository;
         this.tenantRepository   = tenantRepository;
         this.passwordEncoder    = passwordEncoder;
+        this.ficheAcces         = ficheAcces;
+    }
+
+    /**
+     * Gestion des comptes de l'intranet : reservee a l'ADMIN du partenaire principal. S'execute avant chaque route ;
+     * tout autre appelant recoit le meme 404 que pour une fiche hors perimetre.
+     */
+    @ModelAttribute
+    void reserverALAdminPrincipal() {
+        if (!ficheAcces.estAdminPrincipal()) {
+            throw new AccesRefuseException();
+        }
+    }
+
+    /** Fiche hors perimetre : meme 404 qu'une fiche inconnue. */
+    @ExceptionHandler(AccesRefuseException.class)
+    void ficheRefusee(HttpServletResponse response) throws java.io.IOException {
+        response.sendError(HttpServletResponse.SC_NOT_FOUND);
     }
 
     // ── Liste ────────────────────────────────────────────────────────────────
@@ -109,6 +132,9 @@ public class IntraUserController {
                          @RequestParam(required = false) Long customerId,
                          @AuthenticationPrincipal CustomUserDetails current,
                          RedirectAttributes ra) {
+        if (customerId != null) {
+            ficheAcces.exigerModification(customerId); // avant toute ecriture
+        }
         if (userRepository.findByEmail(email).isPresent()) {
             ra.addFlashAttribute("errorMessage", "Un utilisateur avec cet email existe déjà.");
             return "redirect:/intra/users";
@@ -143,8 +169,15 @@ public class IntraUserController {
     public String linkCustomer(@PathVariable Long id,
                                @RequestParam Long customerId,
                                RedirectAttributes ra) {
+        // Fiche cible, fiche d'origine du compte (sa fiche propre et celle de son contact) : toutes dans le perimetre.
+        ficheAcces.exigerModification(customerId);
+        contactRepository.findByUserId(id).map(Contact::getCustomer).map(Customer::getId)
+                .ifPresent(ficheAcces::exigerModification);
         User user = userRepository.findById(id).orElse(null);
         if (user == null) return "redirect:/intra/users";
+        if (user.getCustomerId() != null) {
+            ficheAcces.exigerModification(user.getCustomerId());
+        }
 
         Customer customer = customerRepository.findById(customerId).orElse(null);
         if (customer == null) return "redirect:/intra/users";

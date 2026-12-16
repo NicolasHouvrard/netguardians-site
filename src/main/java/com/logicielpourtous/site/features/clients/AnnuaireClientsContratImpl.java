@@ -73,12 +73,17 @@ class AnnuaireClientsContratImpl implements AnnuaireClientsContrat {
 
 	private final AppartenanceRepository appartenances;
 
+	private final LecturesFicheSociete lectures;
+
+	private final org.springframework.jdbc.core.JdbcTemplate jdbcFiches;
+
 	AnnuaireClientsContratImpl(LienClientRepository liens, CapaciteSocieteRepository capacites,
 			SocieteIdentiteRepository societes, DroitsService droits, RegistreSocietes registre,
 			PartenaireReferentService referents, ManagersService managers, UserRepository users, PremierManagerService premierManager,
 			TenantRepository tenants, EmailsUtilises emailsUtilises,
 			InscriptionSocieteService inscription, IdentiteContrat identite, AccesEspaceClientService acces,
-			AppartenanceRepository appartenances) {
+			AppartenanceRepository appartenances, LecturesFicheSociete lectures,
+			org.springframework.jdbc.core.JdbcTemplate jdbcFiches) {
 		this.liens = liens;
 		this.capacites = capacites;
 		this.societes = societes;
@@ -94,6 +99,8 @@ class AnnuaireClientsContratImpl implements AnnuaireClientsContrat {
 		this.identite = identite;
 		this.acces = acces;
 		this.appartenances = appartenances;
+		this.lectures = lectures;
+		this.jdbcFiches = jdbcFiches;
 	}
 
 	/**
@@ -177,6 +184,12 @@ class AnnuaireClientsContratImpl implements AnnuaireClientsContrat {
 			}
 		}
 		referents.rattacher(societe.getId(), partenaire, "PARTENAIRE");
+		// Fiche client du partenaire : creee dans la meme transaction, reliee au registre (visible ensuite du partenaire).
+		Long ficheId = jdbcFiches.queryForObject(
+				"INSERT INTO customers (active, is_customer, companyname, email, siren, vat_number) VALUES (true, true, ?, ?, ?, ?) RETURNING id",
+				Long.class, nom, email, societe.getSiren(), societe.getTva());
+		societe.setFicheType("customers");
+		societe.setFicheId(ficheId);
 		User premier = premierManager.creer(email, nom, proprietaireTenantId);
 		managers.ajouterUtilisateur(premier.getId(), societe.getId(), Set.of());
 		return new ResultatCreation(CREE, societe.getId());
@@ -265,6 +278,24 @@ class AnnuaireClientsContratImpl implements AnnuaireClientsContrat {
 		catch (AccesRefuseException e) {
 			throw new SecurityException("Accès refusé.");
 		}
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Optional<FicheDetaillee> ficheDetaillee(Long clientSocieteId) {
+		return lectures.ficheDetaillee(clientSocieteId);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<ContactFiche> contacts(Long clientSocieteId) {
+		return lectures.contacts(clientSocieteId);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<SiteFiche> sites(Long clientSocieteId) {
+		return lectures.sites(clientSocieteId);
 	}
 
 	private static ClientResume resume(SocieteIdentite s, LienClient lien, String nom) {

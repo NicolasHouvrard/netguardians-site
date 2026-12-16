@@ -1,6 +1,8 @@
 package com.logicielpourtous.site.features.customers;
 
-import java.util.ArrayList;
+
+import com.logicielpourtous.site.features.clients.AccesRefuseException;
+import com.logicielpourtous.site.features.clients.FicheAcces;
 
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -16,9 +18,15 @@ public class PublicCustomerController {
 
     private final CustomerRepository       customerRepository;
     private final SiteRepository           siteRepository;
+    private final FicheAcces               ficheAcces;
+    private final SuppressionsClient       suppressions;
 
     public PublicCustomerController(CustomerRepository customerRepository,
-                                    SiteRepository siteRepository) {
+                                    SiteRepository siteRepository,
+                                    FicheAcces ficheAcces,
+                                    SuppressionsClient suppressions) {
+        this.ficheAcces           = ficheAcces;
+        this.suppressions         = suppressions;
         this.customerRepository   = customerRepository;
         this.siteRepository       = siteRepository;
     }
@@ -31,6 +39,7 @@ public class PublicCustomerController {
 
     @GetMapping("/add")
     public String addForm(Model model) {
+        reserverALAdmin();
         model.addAttribute("customer", new Customer());
         return "feature/customers/form";
     }
@@ -40,16 +49,28 @@ public class PublicCustomerController {
                        BindingResult result,
                        RedirectAttributes redirectAttributes) {
 
+        if (customer.getId() == null) {
+            reserverALAdmin(); // fiche creee sans proprietaire : ADMIN du partenaire principal seulement
+        } else {
+            ficheAcces.exigerModification(customer.getId());
+        }
         if (result.hasErrors()) {
             return "feature/customers/form";
         }
 
         boolean isNew = customer.getId() == null;
 
-        // Évite que CascadeType.ALL tente de re-persister les enfants envoyés par erreur
+        // Fiche existante : seuls les champs du formulaire changent ; contacts et sites (cascade, orphanRemoval)
+        // ne sont jamais touches.
         if (!isNew) {
-            customer.setContacts(new ArrayList<>());
-            customer.setSites(new ArrayList<>());
+            Customer existante = customerRepository.findById(customer.getId()).orElseThrow(AccesRefuseException::new);
+            existante.setCompanyName(customer.getCompanyName());
+            existante.setContactName(customer.getContactName());
+            existante.setEmail(customer.getEmail());
+            existante.setPhone(customer.getPhone());
+            existante.setAddress(customer.getAddress());
+            existante.setActive(customer.isActive());
+            customer = existante;
         }
 
         try {
@@ -81,8 +102,22 @@ public class PublicCustomerController {
 
     @PostMapping("/delete/{id}")
     public String delete(@PathVariable Long id, RedirectAttributes redirectAttributes) {
-        customerRepository.deleteById(id);
+        // Suppression totale (fiche, contacts, comptes, registre) : reservee a l'ADMIN, en plus du controle de fiche.
+        if (!ficheAcces.estAdmin()) {
+            throw new AccesRefuseException();
+        }
+        ficheAcces.exigerModification(id);
+        // Supprimer une fiche supprime ses contacts : ceux qui ont un compte ne partent qu'avec leur compte, par l'ADMIN.
+        if (!suppressions.supprimerFiche(id, true)) {
+            throw new AccesRefuseException();
+        }
         redirectAttributes.addFlashAttribute("message", "Client supprimé.");
         return "redirect:/intra/customers";
+    }
+
+    private void reserverALAdmin() {
+        if (!ficheAcces.estAdminPrincipal()) {
+            throw new AccesRefuseException();
+        }
     }
 }

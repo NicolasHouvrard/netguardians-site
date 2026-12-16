@@ -126,8 +126,13 @@ class CsrfEcransGestionTest {
         CustomUserDetails admin = admin();
         Customer fiche = fiche();
         verifier(() -> post("/intra/customers").param("companyName", "Csrf " + UUID.randomUUID()).with(user(admin)));
-        // Suppression d'un site depuis la fiche : appel HTMX en DELETE (controleur SiteController).
-        verifier(() -> delete("/intra/customers/" + fiche.getId() + "/sites/delete/0").with(user(admin)));
+        // Suppression d'un site depuis la fiche : appel HTMX en DELETE (controleur SiteController), qui ne vise
+        // qu'un site de cette fiche : on en donne un (la premiere requete, sans jeton, est refusee avant tout effet).
+        Site site = new Site();
+        site.setName("Site csrf");
+        site.setCustomer(fiche);
+        Site cree = siteRepository.saveAndFlush(site);
+        verifier(() -> delete("/intra/customers/" + fiche.getId() + "/sites/delete/" + cree.getId()).with(user(admin)));
     }
 
     @Test
