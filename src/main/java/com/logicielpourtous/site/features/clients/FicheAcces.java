@@ -172,7 +172,8 @@ public class FicheAcces {
 
     /**
      * Role ADMIN du partenaire principal du serveur : societe active nulle (appartenance historique) ou societe
-     * par defaut ({@code app.clients.partenaire-defaut-societe-id}). Reglage absent ou invalide : seul le cas
+     * par defaut ({@code app.clients.partenaire-defaut-societe-id}, ou, reglage absent, l'unique societe
+     * PARTENAIRE du serveur). Reglage invalide, ou absent avec zero ou plusieurs partenaires : seul le cas
      * societe nulle. Les fiches sans proprietaire ne sont accessibles qu'a lui.
      */
     public boolean estAdminPrincipal() {
@@ -197,7 +198,7 @@ public class FicheAcces {
 
     /**
      * Societe agissante : la societe active ; pour un ADMIN sans societe active (appartenance historique), le
-     * partenaire par defaut du serveur (meme regle que {@link #estAdminPrincipal()}), si le reglage existe.
+     * partenaire par defaut du serveur (meme regle que {@link #estAdminPrincipal()}), si le partenaire par defaut existe (reglage, ou unique partenaire).
      */
     private Long societeEffective(IdentiteCourante moi) {
         Long societeId = moi.societeId();

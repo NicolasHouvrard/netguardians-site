@@ -263,6 +263,20 @@ class FicheAccesTest {
     }
 
     @Test
+    void sansReglageAdminDeLUniquePartenaireVoitLesFichesSansProprietaire() {
+        // Referent reel, reglage absent : le partenaire principal se deduit de l'unique societe PARTENAIRE.
+        jdbc.update("DELETE FROM societe_capacites WHERE capacite = 'PARTENAIRE' AND societe_id <> ?", partenaire);
+        acces = new FicheAcces(identite, registre, liens, capacites,
+                new PartenaireReferentService(liens, capacites, ""), trace);
+        Long orpheline = fiche();
+        agir(partenaire, "ROLE_ADMIN");
+        assertThat(acces.estAdminPrincipal()).isTrue();
+        assertThat(acces.peutLire(orpheline)).isTrue();
+        acces.exigerModification(orpheline);
+        assertThat(acces.fichesVisibles()).contains(orpheline, ficheClient);
+    }
+
+    @Test
     void partenaireSimpleNEstPasAdmin() {
         assertThat(acces.estAdmin()).isFalse();
     }
