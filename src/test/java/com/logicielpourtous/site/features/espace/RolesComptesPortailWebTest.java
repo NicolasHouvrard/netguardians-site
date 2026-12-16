@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.RequestBuilder;
@@ -31,6 +32,7 @@ import com.logicielpourtous.site.features.portal.PortalUserService;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
+import com.logicielpourtous.site.support.ProprietaireFicheDeTest;
 import com.logicielpourtous.site.support.TenantsDeTest;
 
 /**
@@ -51,8 +53,10 @@ class RolesComptesPortailWebTest {
     @Autowired private CustomerRepository customerRepository;
     @Autowired private ContactRepository contactRepository;
     @Autowired private PortalUserService portalUserService;
+    @Autowired private JdbcTemplate jdbc;
 
     private Customer societe;
+    private Long partenaire;
 
     @BeforeEach
     void societeDeTest() {
@@ -83,14 +87,17 @@ class RolesComptesPortailWebTest {
 
     private CustomUserDetails gestionnaire() { return membre("GESTIONNAIRE"); }
 
-    private CustomUserDetails personnelInterne() {
-        User u = new User();
-        u.setEmail(adresse());
-        u.setPassword("x");
-        u.setFullName("Interne");
-        u.setActive(true);
-        u.setRoles(Set.of(new Role("ROLE_USER", "ROLE_USER", "ESN")));
-        return new CustomUserDetails(u);
+    /** Personnel du partenaire proprietaire de la fiche : la regle d'appartenance ne l'ouvre qu'a SES fiches. */
+    private CustomUserDetails administrateurInterne() {
+        return interne("ROLE_ADMIN");
+    }
+
+    private CustomUserDetails interne(String role) {
+        if (partenaire == null) {
+            partenaire = ProprietaireFicheDeTest.donnerUnPartenaire(jdbc, societe.getId());
+        }
+        return ProprietaireFicheDeTest.personnelDuPartenaire(TenantsDeTest.premier(tenantRepository), partenaire,
+                role);
     }
 
     private Contact contactSansCompte() {
@@ -249,15 +256,17 @@ class RolesComptesPortailWebTest {
 
     @Test
     void le_personnel_cree_des_acces_portail_mais_pas_de_compte_interne_depuis_la_fiche_client() {
+        // Creer un acces portail (compte de connexion) est reserve a l'ADMIN du partenaire proprietaire de la fiche
+        // (spec fiche-societe-coeur) ; un role interne reste refuse quel que soit l'appelant.
         String utilisateur = adresse();
         String interne = adresse();
 
         executer(post("/intra/customers/{id}/contacts", societe.getId()).param("firstName", "U")
                 .param("lastName", "Un").param("email", utilisateur).param("password", "mot-de-passe")
-                .param("role", "GESTIONNAIRE").with(user(personnelInterne())).with(csrf()));
+                .param("role", "GESTIONNAIRE").with(user(administrateurInterne())).with(csrf()));
         executer(post("/intra/customers/{id}/contacts", societe.getId()).param("firstName", "I")
                 .param("lastName", "Deux").param("email", interne).param("password", "mot-de-passe")
-                .param("role", "ROLE_ADMIN").with(user(personnelInterne())).with(csrf()));
+                .param("role", "ROLE_ADMIN").with(user(administrateurInterne())).with(csrf()));
 
         assertThat(rolesDe(utilisateur)).containsExactly("GESTIONNAIRE");
         assertThat(rolesDe(interne)).isSubsetOf("CLIENT", "GESTIONNAIRE");
