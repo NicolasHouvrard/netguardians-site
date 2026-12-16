@@ -259,10 +259,12 @@ class CustomerControllerIsolationTest {
 
     @Test
     void suppressionDeFicheDUnAutrePartenaire404() throws Exception {
+        // ADMIN : le refus vient du controle de fiche, pas du role.
+        agir(partenaire, "ROLE_ADMIN");
         MvcResult inconnue = mockMvc.perform(post("/intra/customers/delete/{id}", -1L)
-                .with(user(personnel("ROLE_USER"))).with(csrf())).andReturn();
+                .with(user(personnel("ROLE_ADMIN"))).with(csrf())).andReturn();
         MvcResult autre = mockMvc.perform(post("/intra/customers/delete/{id}", ficheAutre)
-                .with(user(personnel("ROLE_USER"))).with(csrf())).andReturn();
+                .with(user(personnel("ROLE_ADMIN"))).with(csrf())).andReturn();
 
         assertThat(autre.getResponse().getStatus()).isEqualTo(404);
         assertIdentiques(inconnue, autre);
@@ -271,14 +273,63 @@ class CustomerControllerIsolationTest {
     }
 
     @Test
-    void suppressionDeSaFicheAutorisee() throws Exception {
+    void suppressionDeSaFicheAutoriseeALAdminSeulement() throws Exception {
+        for (String role : new String[] {"ROLE_USER", "ROLE_GESTIONNAIRE"}) {
+            agir(partenaire, role);
+            MvcResult refus = mockMvc.perform(post("/intra/customers/delete/{id}", ficheMienne)
+                    .with(user(personnel(role))).with(csrf())).andReturn();
+            assertThat(refus.getResponse().getStatus()).as(role).isEqualTo(404);
+        }
+        entityManager.flush();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM customers WHERE id = ?", Integer.class, ficheMienne))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM societes_identites WHERE fiche_id = ?", Integer.class,
+                ficheMienne)).isEqualTo(1);
+
+        agir(partenaire, "ROLE_ADMIN");
         MvcResult res = mockMvc.perform(post("/intra/customers/delete/{id}", ficheMienne)
-                .with(user(personnel("ROLE_USER"))).with(csrf())).andReturn();
+                .with(user(personnel("ROLE_ADMIN"))).with(csrf())).andReturn();
 
         assertThat(res.getResponse().getStatus()).isEqualTo(302);
         entityManager.flush();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM customers WHERE id = ?", Integer.class, ficheMienne))
                 .isZero();
+    }
+
+    @Test
+    void suppressionDeFicheRetireLaLigneDeRegistreSonLienEtSesCapacites() throws Exception {
+        Long societe = jdbc.queryForObject("SELECT id FROM societes_identites WHERE fiche_type = 'customers' "
+                + "AND fiche_id = ?", Long.class, ficheMienne);
+        agir(partenaire, "ROLE_ADMIN");
+
+        MvcResult res = mockMvc.perform(post("/intra/customers/delete/{id}", ficheMienne)
+                .with(user(personnel("ROLE_ADMIN"))).with(csrf())).andReturn();
+
+        assertThat(res.getResponse().getStatus()).isEqualTo(302);
+        entityManager.flush();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM societes_identites WHERE id = ?", Integer.class,
+                societe)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM liens_clients WHERE client_societe_id = ?",
+                Integer.class, societe)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM societe_capacites WHERE societe_id = ?",
+                Integer.class, societe)).isZero();
+    }
+
+    @Test
+    void suppressionDeFicheGardeLaSocieteSiDAutresDonneesLaReferencent() throws Exception {
+        Long societe = jdbc.queryForObject("SELECT id FROM societes_identites WHERE fiche_type = 'customers' "
+                + "AND fiche_id = ?", Long.class, ficheMienne);
+        jdbc.update("INSERT INTO plafonds_client (client_societe_id, droit) VALUES (?, 'clients.lire')", societe);
+        agir(partenaire, "ROLE_ADMIN");
+
+        MvcResult res = mockMvc.perform(post("/intra/customers/delete/{id}", ficheMienne)
+                .with(user(personnel("ROLE_ADMIN"))).with(csrf())).andReturn();
+
+        assertThat(res.getResponse().getStatus()).isEqualTo(302);
+        entityManager.flush();
+        // La societe reste (elle est referencee ailleurs) mais ne designe plus une fiche disparue.
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM societes_identites WHERE id = ? AND fiche_id IS NULL "
+                + "AND fiche_type IS NULL", Integer.class, societe)).isEqualTo(1);
     }
 
     @Test

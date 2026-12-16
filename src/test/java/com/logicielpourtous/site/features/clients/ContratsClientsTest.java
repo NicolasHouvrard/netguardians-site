@@ -416,6 +416,9 @@ class ContratsClientsTest {
         assertThat(jdbc.queryForObject("SELECT siren FROM customers WHERE id = ?", String.class, ficheId))
                 .isEqualTo(siren);
         assertThat(registreSocietes.fichesDuPartenaire(p)).contains(ficheId);
+        // Marquee « client » : sans cela, la liste des clients (is_customer = true) l'ignorerait.
+        assertThat(jdbc.queryForObject("SELECT is_customer FROM customers WHERE id = ?", Boolean.class, ficheId))
+                .isTrue();
     }
 
     @Test

@@ -102,6 +102,10 @@ public class PublicCustomerController {
 
     @PostMapping("/delete/{id}")
     public String delete(@PathVariable Long id, RedirectAttributes redirectAttributes) {
+        // Suppression totale (fiche, contacts, comptes, registre) : reservee a l'ADMIN, en plus du controle de fiche.
+        if (!ficheAcces.estAdmin()) {
+            throw new AccesRefuseException();
+        }
         ficheAcces.exigerModification(id);
         // Supprimer une fiche supprime ses contacts : ceux qui ont un compte ne partent qu'avec leur compte, par l'ADMIN.
         if (!suppressions.supprimerFiche(id, true)) {

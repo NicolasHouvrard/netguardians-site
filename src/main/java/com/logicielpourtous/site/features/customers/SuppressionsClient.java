@@ -2,6 +2,7 @@ package com.logicielpourtous.site.features.customers;
 
 import java.util.List;
 
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,13 +18,15 @@ public class SuppressionsClient {
     private final ContactRepository contactRepository;
     private final SiteRepository siteRepository;
     private final CustomerRepository customerRepository;
+    private final JdbcTemplate jdbc;
 
     SuppressionsClient(ComptesDesContacts comptes, ContactRepository contactRepository,
-            SiteRepository siteRepository, CustomerRepository customerRepository) {
+            SiteRepository siteRepository, CustomerRepository customerRepository, JdbcTemplate jdbc) {
         this.comptes = comptes;
         this.contactRepository = contactRepository;
         this.siteRepository = siteRepository;
         this.customerRepository = customerRepository;
+        this.jdbc = jdbc;
     }
 
     /** Faux (rien supprime) si un compte du contact n'est pas gerable. */
@@ -58,6 +61,56 @@ public class SuppressionsClient {
         }
         customerRepository.deleteById(customerId);
         customerRepository.flush();
+        nettoyerLeRegistre(customerId);
+        return true;
+    }
+
+    /** Tables dont une ligne peut referencer une societe cliente du registre (hors lien et capacites propres). */
+    private static final List<String> REFERENCES_SOCIETE = List.of(
+            "SELECT COUNT(*) FROM demandes_changement_partenaire WHERE client_societe_id = ? OR nouveau_partenaire_societe_id = ?",
+            "SELECT COUNT(*) FROM plafonds_client WHERE client_societe_id = ?",
+            "SELECT COUNT(*) FROM reglages_manager WHERE client_societe_id = ?",
+            "SELECT COUNT(*) FROM appartenances WHERE societe_id = ?",
+            "SELECT COUNT(*) FROM demandes_societe_connue WHERE societe_identite_id = ?",
+            "SELECT COUNT(*) FROM partenaires_etat WHERE societe_id = ?",
+            "SELECT COUNT(*) FROM liens_clients WHERE partenaire_societe_id = ?");
+
+    /**
+     * Le registre ne doit pas garder de reference vers une fiche disparue. Pour chaque ligne qui la designait : si la
+     * societe n'est pas un partenaire et que rien d'autre ne la reference, on la retire avec son lien client et ses
+     * capacites ; sinon on garde la societe mais on efface seulement son pointeur vers la fiche. Meme transaction.
+     */
+    private void nettoyerLeRegistre(Long customerId) {
+        List<Long> lignes = jdbc.queryForList(
+                "SELECT id FROM societes_identites WHERE fiche_type = 'customers' AND fiche_id = ?", Long.class,
+                customerId);
+        for (Long societeId : lignes) {
+            if (peutEtreRetiree(societeId)) {
+                jdbc.update("DELETE FROM liens_clients WHERE client_societe_id = ?", societeId);
+                jdbc.update("DELETE FROM societe_capacites WHERE societe_id = ?", societeId);
+                jdbc.update("DELETE FROM societes_identites WHERE id = ?", societeId);
+            }
+            else {
+                jdbc.update("UPDATE societes_identites SET fiche_type = NULL, fiche_id = NULL WHERE id = ?", societeId);
+            }
+        }
+    }
+
+    private boolean peutEtreRetiree(Long societeId) {
+        Integer partenaire = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM societe_capacites WHERE societe_id = ? AND capacite <> 'CLIENT'", Integer.class,
+                societeId);
+        if (partenaire == null || partenaire > 0) {
+            return false;
+        }
+        for (String requete : REFERENCES_SOCIETE) {
+            Object[] args = requete.contains("OR nouveau") ? new Object[] {societeId, societeId}
+                    : new Object[] {societeId};
+            Integer n = jdbc.queryForObject(requete, Integer.class, args);
+            if (n == null || n > 0) {
+                return false;
+            }
+        }
         return true;
     }
 }

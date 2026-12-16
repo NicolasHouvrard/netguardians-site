@@ -186,7 +186,7 @@ class AnnuaireClientsContratImpl implements AnnuaireClientsContrat {
 		referents.rattacher(societe.getId(), partenaire, "PARTENAIRE");
 		// Fiche client du partenaire : creee dans la meme transaction, reliee au registre (visible ensuite du partenaire).
 		Long ficheId = jdbcFiches.queryForObject(
-				"INSERT INTO customers (active, companyname, email, siren, vat_number) VALUES (true, ?, ?, ?, ?) RETURNING id",
+				"INSERT INTO customers (active, is_customer, companyname, email, siren, vat_number) VALUES (true, true, ?, ?, ?, ?) RETURNING id",
 				Long.class, nom, email, societe.getSiren(), societe.getTva());
 		societe.setFicheType("customers");
 		societe.setFicheId(ficheId);
