@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import com.logicielpourtous.site.features.clients.AccesRefuseException;
 import com.logicielpourtous.site.features.clients.FicheAcces;
+import com.logicielpourtous.site.features.clients.PartenaireReferentService;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -58,6 +59,7 @@ public class GestionServeursController {
     private final CustomerRepository customerRepository;
     private final ServerRoleProperties serverRoleProperties;
     private final Optional<LicenceClient> licenceClient;
+    private final PartenaireReferentService partenaireReferent;
 
 
     private final FicheAcces ficheAcces;
@@ -79,8 +81,10 @@ public class GestionServeursController {
                                      CustomerRepository customerRepository,
                                      ServerRoleProperties serverRoleProperties,
                                      Optional<LicenceClient> licenceClient,
-                                     FicheAcces ficheAcces) {
+                                     FicheAcces ficheAcces,
+                                     PartenaireReferentService partenaireReferent) {
         this.ficheAcces = ficheAcces;
+        this.partenaireReferent = partenaireReferent;
         this.secondaryServerRepository = secondaryServerRepository;
         this.customerRepository = customerRepository;
         this.serverRoleProperties = serverRoleProperties;
@@ -94,6 +98,7 @@ public class GestionServeursController {
         model.addAttribute("serveurs", secondaryServerRepository.findAll());
         model.addAttribute("customers", customerRepository.findCustomers());
         model.addAttribute("estPartner", serverRoleProperties.getRole() == ServerRole.PARTNER);
+        model.addAttribute("partenairePrincipalNonResolu", partenaireReferent.sirenAttenduNonResolu().orElse(null));
         return "feature/licence/serveurs";
     }
 

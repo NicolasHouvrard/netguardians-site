@@ -18,6 +18,9 @@
         <span th:text="${errorMessage}"></span>
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     </div>
+    <div th:if="${partenairePrincipalNonResolu != null}" class="alert alert-warning">
+        Partenaire principal non résolu (SIREN attendu : <span th:text="${partenairePrincipalNonResolu}"></span>).
+    </div>
 
     <div class="row g-4">
         <div class="col-lg-8">

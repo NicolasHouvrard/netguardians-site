@@ -16,6 +16,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.logicielpourtous.site.features.identite.SocieteIdentiteRepository;
+import com.logicielpourtous.site.features.licence.ReglageServeurRepository;
 import com.logicielpourtous.site.sdk.IdentiteContrat;
 import com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante;
 
@@ -26,6 +27,7 @@ class FicheAccesTest {
 
     @Autowired private SocieteIdentiteRepository registre;
     @Autowired private LienClientRepository liens;
+    @Autowired private ReglageServeurRepository reglages;
     @Autowired private CapaciteSocieteRepository capacites;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TraceAccesFiche trace;
@@ -263,11 +265,26 @@ class FicheAccesTest {
     }
 
     @Test
+    void adminDeLaSocieteDesigneeParLeSirenRecuEstAdminPrincipal() {
+        // Referent reel, deux partenaires : seul le SIREN recu du Maitre designe le partenaire principal.
+        String siren = jdbc.queryForObject("SELECT siren FROM societes_identites WHERE id = ?", String.class, autrePartenaire);
+        com.logicielpourtous.site.features.licence.ReglageServeur r = new com.logicielpourtous.site.features.licence.ReglageServeur();
+        r.setPartenairePrincipalSiren(siren);
+        reglages.saveAndFlush(r);
+        acces = new FicheAcces(identite, registre, liens, capacites,
+                new PartenaireReferentService(liens, capacites, registre, reglages, ""), trace);
+        agir(autrePartenaire, "ROLE_ADMIN");
+        assertThat(acces.estAdminPrincipal()).isTrue();
+        agir(partenaire, "ROLE_ADMIN");
+        assertThat(acces.estAdminPrincipal()).isFalse();
+    }
+
+    @Test
     void sansReglageAdminDeLUniquePartenaireVoitLesFichesSansProprietaire() {
         // Referent reel, reglage absent : le partenaire principal se deduit de l'unique societe PARTENAIRE.
         jdbc.update("DELETE FROM societe_capacites WHERE capacite = 'PARTENAIRE' AND societe_id <> ?", partenaire);
         acces = new FicheAcces(identite, registre, liens, capacites,
-                new PartenaireReferentService(liens, capacites, ""), trace);
+                new PartenaireReferentService(liens, capacites, registre, reglages, ""), trace);
         Long orpheline = fiche();
         agir(partenaire, "ROLE_ADMIN");
         assertThat(acces.estAdminPrincipal()).isTrue();

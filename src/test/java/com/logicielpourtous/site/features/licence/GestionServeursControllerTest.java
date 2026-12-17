@@ -29,6 +29,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.jdbc.core.JdbcTemplate;
 import com.logicielpourtous.site.features.auth.CustomUserDetails;
 import com.logicielpourtous.site.features.commun.ServerRole;
 import com.logicielpourtous.site.features.commun.Tenant;
@@ -59,6 +60,30 @@ class GestionServeursControllerTest {
     @Autowired private SecondaryServerRepository secondaryServerRepository;
     @Autowired private CustomerRepository customerRepository;
     @Autowired private TenantRepository tenantRepository;
+    @Autowired private ReglageServeurRepository reglages;
+    @Autowired private JdbcTemplate jdbcTemplate;
+
+    @Test
+    void avertissementAffichePartenairePrincipalNonResoluQuandLeSirenRecuNeSResoutPas() throws Exception {
+        jdbcTemplate.update("DELETE FROM reglages_serveur");
+        ReglageServeur r = new ReglageServeur();
+        r.setPartenairePrincipalSiren("877665544");
+        reglages.saveAndFlush(r);
+
+        mockMvc.perform(get("/intra/licence/serveurs").with(user(adminPrincipal(tenantRepository))).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Partenaire principal non résolu")))
+                .andExpect(content().string(containsString("877665544")));
+    }
+
+    @Test
+    void avertissementAbsentQuandAucunSirenNEstRecu() throws Exception {
+        jdbcTemplate.update("DELETE FROM reglages_serveur");
+
+        mockMvc.perform(get("/intra/licence/serveurs").with(user(adminPrincipal(tenantRepository))).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Partenaire principal non résolu"))));
+    }
 
     // ── Step 1 : écran serveurs ────────────────────────────────────────────────
 

@@ -16,6 +16,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.logicielpourtous.site.features.identite.SocieteIdentiteRepository;
+import com.logicielpourtous.site.features.licence.ReglageServeurRepository;
+
 /** Changement de partenaire : un par annee civile, au-dela validation de l'admin. */
 @SpringBootTest
 @Transactional
@@ -24,6 +27,8 @@ class ChangementPartenaireServiceTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private CapaciteSocieteRepository capacites;
     @Autowired private LienClientRepository liens;
+    @Autowired private SocieteIdentiteRepository registre;
+    @Autowired private ReglageServeurRepository reglages;
     @Autowired private DemandeChangementPartenaireRepository demandes;
 
     private final List<Object> evenements = new ArrayList<>();
@@ -47,7 +52,7 @@ class ChangementPartenaireServiceTest {
             capacites.save(c);
         }
         evenements.clear();
-        new PartenaireReferentService(liens, capacites, "").rattacher(client, p1, "PARTENAIRE");
+        new PartenaireReferentService(liens, capacites, registre, reglages, "").rattacher(client, p1, "PARTENAIRE");
     }
 
     private ChangementPartenaireService service(int annee) {

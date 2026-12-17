@@ -1,8 +1,19 @@
 package com.logicielpourtous.site.features.clients;
 
+import java.time.Duration;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import com.logicielpourtous.site.features.identite.SocieteIdentite;
+import com.logicielpourtous.site.features.identite.SocieteIdentiteRepository;
+import com.logicielpourtous.site.features.licence.ReglageServeur;
+import com.logicielpourtous.site.features.licence.ReglageServeurRepository;
 
 /** Rattache une societe cliente a son unique partenaire referent, et porte le partenaire par defaut du serveur. */
 @Service
@@ -11,14 +22,23 @@ public class PartenaireReferentService {
     static final String ORIGINE_PARTENAIRE = "PARTENAIRE";
     static final String ORIGINE_INSCRIPTION = "INSCRIPTION";
 
+    private static final Logger log = LoggerFactory.getLogger(PartenaireReferentService.class);
+    private static final long INTERVALLE_AVERTISSEMENT_MS = Duration.ofMinutes(1).toMillis();
+
     private final LienClientRepository liens;
     private final CapaciteSocieteRepository capacites;
+    private final SocieteIdentiteRepository registre;
+    private final ReglageServeurRepository reglages;
     private final String partenaireDefautConfigure;
+    private final AtomicLong dernierAvertissement = new AtomicLong(0);
 
     public PartenaireReferentService(LienClientRepository liens, CapaciteSocieteRepository capacites,
+            SocieteIdentiteRepository registre, ReglageServeurRepository reglages,
             @Value("${app.clients.partenaire-defaut-societe-id:}") String partenaireDefautConfigure) {
         this.liens = liens;
         this.capacites = capacites;
+        this.registre = registre;
+        this.reglages = reglages;
         this.partenaireDefautConfigure = partenaireDefautConfigure;
     }
 
@@ -61,13 +81,21 @@ public class PartenaireReferentService {
     /**
      * Societe partenaire par defaut. Reglage {@code app.clients.partenaire-defaut-societe-id} present : il est
      * prioritaire et doit designer une societe PARTENAIRE (sinon erreur de configuration). Reglage absent ou vide :
-     * repli sur l'unique societe portant la capacite PARTENAIRE ; zero ou plusieurs partenaires leve
+     * SIREN recu du Maitre (societe du registre avec capacite PARTENAIRE, sans repli si non resolu) ; sinon repli sur l'unique societe portant la capacite PARTENAIRE ; zero ou plusieurs partenaires leve
      * {@link PartenaireDefautAbsentException}.
      */
     @Transactional(readOnly = true)
     public Long partenaireDefaut() {
         String brut = partenaireDefautConfigure == null ? "" : partenaireDefautConfigure.trim();
         if (brut.isEmpty()) {
+            Optional<String> siren = sirenRecu();
+            if (siren.isPresent()) {
+                return resoudreSiren(siren.get()).orElseThrow(() -> {
+                    avertirUneFoisParMinute();
+                    return new PartenaireDefautAbsentException("Le partenaire principal designe par le Maitre (SIREN "
+                            + siren.get() + ") n'existe pas sur ce serveur ou n'a pas la capacite PARTENAIRE.");
+                });
+            }
             return uniquePartenaire();
         }
         Long id;
@@ -81,6 +109,40 @@ public class PartenaireReferentService {
                     + " designee comme partenaire par defaut n'a pas la capacite PARTENAIRE.");
         }
         return id;
+    }
+
+    /**
+     * SIREN du partenaire principal recu du Maitre quand il ne designe aucun partenaire utilisable sur ce serveur
+     * (et qu'aucun reglage local ne prime) ; vide sinon.
+     */
+    @Transactional(readOnly = true)
+    public Optional<String> sirenAttenduNonResolu() {
+        String brut = partenaireDefautConfigure == null ? "" : partenaireDefautConfigure.trim();
+        if (!brut.isEmpty()) {
+            return Optional.empty();
+        }
+        return sirenRecu().filter(siren -> resoudreSiren(siren).isEmpty());
+    }
+
+    private Optional<String> sirenRecu() {
+        return reglages.findById(ReglageServeur.ID_UNIQUE)
+                .map(ReglageServeur::getPartenairePrincipalSiren)
+                .map(String::trim)
+                .filter(s -> !s.isEmpty());
+    }
+
+    private Optional<Long> resoudreSiren(String siren) {
+        return registre.findBySiren(siren).map(SocieteIdentite::getId)
+                .filter(id -> capacites.existsBySocieteIdAndCapacite(id, TypeCapacite.PARTENAIRE));
+    }
+
+    private void avertirUneFoisParMinute() {
+        long maintenant = System.currentTimeMillis();
+        long dernier = dernierAvertissement.get();
+        if (maintenant - dernier >= INTERVALLE_AVERTISSEMENT_MS && dernierAvertissement.compareAndSet(dernier, maintenant)) {
+            log.warn("Le partenaire principal designe par le Maitre n'est pas resolu sur ce serveur"
+                    + " (societe absente ou sans capacite PARTENAIRE).");
+        }
     }
 
     private Long uniquePartenaire() {

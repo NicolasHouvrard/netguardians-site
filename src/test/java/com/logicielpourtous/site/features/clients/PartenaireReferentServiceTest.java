@@ -10,6 +10,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.logicielpourtous.site.features.identite.SocieteIdentiteRepository;
+import com.logicielpourtous.site.features.licence.ReglageServeurRepository;
+
 /** Rattachement d'un client a son partenaire referent et partenaire par defaut du serveur. */
 @SpringBootTest
 @Transactional
@@ -18,6 +21,8 @@ class PartenaireReferentServiceTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private CapaciteSocieteRepository capacites;
     @Autowired private LienClientRepository liens;
+    @Autowired private SocieteIdentiteRepository registre;
+    @Autowired private ReglageServeurRepository reglages;
 
     private Long partenaire;
     private Long client;
@@ -32,7 +37,7 @@ class PartenaireReferentServiceTest {
     }
 
     private PartenaireReferentService service(String propriete) {
-        return new PartenaireReferentService(liens, capacites, propriete);
+        return new PartenaireReferentService(liens, capacites, registre, reglages, propriete);
     }
 
     private Long societe(String siren, String tva) {
