@@ -84,7 +84,7 @@ public class PartenaireReferentService {
      * SIREN recu du Maitre (societe du registre avec capacite PARTENAIRE, sans repli si non resolu) ; sinon repli sur l'unique societe portant la capacite PARTENAIRE ; zero ou plusieurs partenaires leve
      * {@link PartenaireDefautAbsentException}.
      */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, noRollbackFor = PartenaireDefautAbsentException.class)
     public Long partenaireDefaut() {
         String brut = partenaireDefautConfigure == null ? "" : partenaireDefautConfigure.trim();
         if (brut.isEmpty()) {
