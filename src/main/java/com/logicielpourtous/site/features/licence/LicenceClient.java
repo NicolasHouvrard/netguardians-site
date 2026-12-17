@@ -56,6 +56,7 @@ public class LicenceClient implements com.logicielpourtous.site.features.commun.
     private static final String AIGUILLAGE_PATH = "/api/licence/aiguillage";
     private static final String ADMINISTRATEURS_PATH = "/api/licence/administrateurs";
     private static final String COMPTES_PATH = "/api/licence/comptes";
+    private static final String PARTENAIRE_PRINCIPAL_PATH = "/api/licence/partenaire-principal";
 
     private static final Logger log = LoggerFactory.getLogger(LicenceClient.class);
 
@@ -215,6 +216,41 @@ public class LicenceClient implements com.logicielpourtous.site.features.commun.
             return lus;
         } catch (RuntimeException e) {
             log.warn("Administrateurs fédérés : lecture impossible auprès du Maître ({})", e.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
+
+    /** SIREN du partenaire principal lu sur le Maitre ({@code null} = aucun designe) ; contenu brut, valide ensuite par l'appelant. */
+    public record PartenairePrincipalLu(String siren) {}
+
+    /**
+     * Lit le partenaire principal designe par le Maitre pour CE serveur ({@code GET /api/licence/partenaire-principal},
+     * meme client HTTP et meme cle API que {@link #lireAdministrateurs}). Echec ferme : vide pour tout echec (pas de cle,
+     * Maitre injoignable, statut autre que 200, contenu qui n'est pas exactement un objet avec une cle {@code siren}
+     * texte ou {@code null}). Ni la cle ni le contenu ne sont journalises.
+     */
+    public Optional<PartenairePrincipalLu> lirePartenairePrincipal() {
+        try {
+            String cle = requireCleApi();
+            ResponseEntity<String> reponse = reessai.executer(() -> restClient.get()
+                    .uri(PARTENAIRE_PRINCIPAL_PATH)
+                    .header(LicenceApiKeyAuthFilter.HEADER, cle)
+                    .retrieve()
+                    .toEntity(String.class));
+            if (reponse == null || reponse.getStatusCode().value() != 200) {
+                log.warn("Partenaire principal : réponse inattendue du Maître ({})",
+                        reponse == null ? "aucune" : reponse.getStatusCode().value());
+                return Optional.empty();
+            }
+            JsonNode racine = objet(reponse.getBody());
+            JsonNode siren = racine == null ? null : racine.get("siren");
+            if (siren == null || !(siren.isNull() || siren.isTextual())) {
+                log.warn("Partenaire principal : contenu invalide reçu du Maître");
+                return Optional.empty();
+            }
+            return Optional.of(new PartenairePrincipalLu(siren.isNull() ? null : siren.textValue()));
+        } catch (RuntimeException e) {
+            log.warn("Partenaire principal : lecture impossible auprès du Maître ({})", e.getClass().getSimpleName());
             return Optional.empty();
         }
     }
