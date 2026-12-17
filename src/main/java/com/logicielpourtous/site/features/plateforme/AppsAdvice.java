@@ -101,10 +101,13 @@ public class AppsAdvice {
 		 * Écrans du noyau de gestion des serveurs et de la fédération (pages sous {@code /intra/licence} et
 		 * {@code /intra/societes}, réservées à ROLE_ADMIN par leurs contrôleurs) : sans ces tuiles, aucun menu n'y mène.
 		 */
+		private static final TuileApp TUILE_FEDERATION = new TuileApp("Fédération", "bi-diagram-3", "primaire",
+				"/intra/licence/federation");
+
 		private static final List<TuileApp> TUILES_SERVEURS = List.of(
 				new TuileApp("Serveurs", "bi-hdd-network", "primaire", "/intra/licence/serveurs"),
 				new TuileApp("Comptes licence", "bi-key", "primaire", "/intra/licence/comptes"),
-				new TuileApp("Fédération", "bi-diagram-3", "primaire", "/intra/licence/federation"),
+				TUILE_FEDERATION,
 				new TuileApp("Doublons sociétés", "bi-files", "primaire", "/intra/societes/doublons"));
 
 		/** Tuile d'un écran du socle, réservée aux autorités listées. */
@@ -178,7 +181,10 @@ public class AppsAdvice {
 						if (navigation != null) {
 							liste.add(TUILE_PLUGINS);
 						}
-						liste.addAll(TUILES_SERVEURS);
+						boolean adminServeur = rolesCourants().contains("ROLE_ADMIN_SERVEUR");
+							// La fédération est réservée au rôle ADMIN Serveur : pas de tuile menant à un refus.
+							TUILES_SERVEURS.stream().filter(t -> adminServeur || !TUILE_FEDERATION.equals(t))
+									.forEach(liste::add);
 					}
 				}
 				Set<String> roles = rolesCourants();

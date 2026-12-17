@@ -62,7 +62,7 @@ class AppsAdviceTest {
 		NavigationService navigation = mock(NavigationService.class);
 		when(navigation.tuilesAutorisees(null)).thenReturn(
 				List.of(new Tuile("clients", "Clients", "people", "/liste", ZoneNavigation.PARTENAIRE, "1.0.0")));
-		connecte("ROLE_ADMIN");
+		connecte("ROLE_ADMIN", "ROLE_ADMIN_SERVEUR");
 
 		List<TuileApp> tuiles = apps(navigation).tuiles();
 
@@ -100,11 +100,19 @@ class AppsAdviceTest {
 	void la_tuile_apparence_reste_pour_l_admin_si_la_lecture_des_plugins_echoue() {
 		NavigationService navigation = mock(NavigationService.class);
 		when(navigation.tuilesAutorisees(null)).thenThrow(new IllegalStateException("panne"));
-		connecte("ROLE_ADMIN");
+		connecte("ROLE_ADMIN", "ROLE_ADMIN_SERVEUR");
 
 		assertThat(apps(navigation).tuiles()).extracting(TuileApp::libelle).containsExactlyElementsOf(concat(
 				List.of("Apparence", "Plugins", "Serveurs", "Comptes licence", "Fédération", "Doublons sociétés"),
 				TUILES_INTRA));
+	}
+
+	@Test
+	void sans_le_role_admin_serveur_pas_de_tuile_federation_mais_les_autres_tuiles_serveurs() {
+		connecte("ROLE_ADMIN");
+
+		assertThat(apps(navigationVide()).tuiles()).extracting(TuileApp::libelle)
+			.contains("Serveurs", "Comptes licence", "Doublons sociétés").doesNotContain("Fédération");
 	}
 
 	@Test
@@ -128,7 +136,7 @@ class AppsAdviceTest {
 
 	@Test
 	void les_tuiles_de_gestion_des_serveurs_pointent_vers_les_pages_existantes_et_restent_au_maitre() {
-		connecte("ROLE_ADMIN");
+		connecte("ROLE_ADMIN", "ROLE_ADMIN_SERVEUR");
 
 		List<TuileApp> tuiles = apps(navigationVide()).tuiles();
 		assertThat(tuiles).extracting(TuileApp::url).contains("/intra/licence/serveurs", "/intra/licence/comptes",
@@ -189,7 +197,7 @@ class AppsAdviceTest {
 
 	@Test
 	void sans_plateforme_l_admin_du_maitre_recoit_les_tuiles_du_noyau_sans_plugins() {
-		connecte("ROLE_ADMIN");
+		connecte("ROLE_ADMIN", "ROLE_ADMIN_SERVEUR");
 
 		List<TuileApp> tuiles = new AppsAdvice((NavigationService) null, new MockEnvironment()).apps().tuiles();
 
