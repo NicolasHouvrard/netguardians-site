@@ -10,6 +10,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import com.logicielpourtous.site.features.clients.AccesRefuseException;
 import com.logicielpourtous.site.features.clients.FicheAcces;
 import com.logicielpourtous.site.features.clients.PartenaireReferentService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -66,10 +67,20 @@ public class GestionServeursController {
 
     /** Reglages du serveur : reserves a l'ADMIN du partenaire principal ; tout autre appelant recoit un 404. */
     @ModelAttribute
-    void reserverALAdminPrincipal() {
-        if (!ficheAcces.estAdminPrincipal()) {
+    void reserverALAdminPrincipal(HttpServletRequest requete) {
+        if (!ficheAcces.estAdminPrincipal() && !ecranAvertissementPourAdmin(requete)) {
             throw new AccesRefuseException();
         }
+    }
+
+    /**
+     * Quand le partenaire principal recu du Maitre n'est pas resolu, aucun ADMIN rattache a une societe n'est
+     * principal : l'ecran (lecture seule) reste ouvert a tout ADMIN pour qu'il y voie l'avertissement, sans rien
+     * d'autre que cet avertissement.
+     */
+    private boolean ecranAvertissementPourAdmin(HttpServletRequest requete) {
+        return "GET".equals(requete.getMethod()) && requete.getRequestURI().endsWith("/serveurs")
+                && ficheAcces.estAdmin() && partenaireReferent.sirenAttenduNonResolu().isPresent();
     }
 
     @ExceptionHandler(AccesRefuseException.class)
@@ -95,8 +106,9 @@ public class GestionServeursController {
 
     @GetMapping("/serveurs")
     public String serveurs(Model model) {
-        model.addAttribute("serveurs", secondaryServerRepository.findAll());
-        model.addAttribute("customers", customerRepository.findCustomers());
+        boolean principal = ficheAcces.estAdminPrincipal();
+        model.addAttribute("serveurs", principal ? secondaryServerRepository.findAll() : java.util.List.of());
+        model.addAttribute("customers", principal ? customerRepository.findCustomers() : java.util.List.of());
         model.addAttribute("estPartner", serverRoleProperties.getRole() == ServerRole.PARTNER);
         model.addAttribute("partenairePrincipalNonResolu", partenaireReferent.sirenAttenduNonResolu().orElse(null));
         return "feature/licence/serveurs";
