@@ -48,10 +48,12 @@ public class PartenairePrincipalController {
             log.warn("Appel licence refuse : appelant {} n'est pas un serveur actif", serveurId);
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
-        serveur.setPartenairePrincipalLuA(Instant.now());
-        licenceServeurRepository.save(serveur);
+        // Ecriture de la seule colonne de date, puis lecture du SIREN en base : la valeur renvoyee est
+        // celle de la base apres l'ecriture, jamais celle d'une entite chargee plus tot.
+        licenceServeurRepository.marquerPartenairePrincipalLu(serveurId, Instant.now());
+        String siren = licenceServeurRepository.findPartenairePrincipalSirenById(serveurId).orElse(null);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(Collections.singletonMap("siren", serveur.getPartenairePrincipalSiren()));
+                .body(Collections.singletonMap("siren", siren));
     }
 }

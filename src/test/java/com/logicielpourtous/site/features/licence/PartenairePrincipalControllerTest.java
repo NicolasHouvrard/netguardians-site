@@ -3,6 +3,8 @@ package com.logicielpourtous.site.features.licence;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -35,6 +37,8 @@ class PartenairePrincipalControllerTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private CompteLicenceRepository compteLicenceRepository;
     @Autowired private LicenceServeurRepository licenceServeurRepository;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @Autowired private jakarta.persistence.EntityManager entityManager;
 
     private final ObjectMapper json = new ObjectMapper();
 
@@ -56,10 +60,52 @@ class PartenairePrincipalControllerTest {
     @Test
     void enregistreLaDateDeLecture() throws Exception {
         LicenceServeur s = serveur(LicenceServeur.LicenceServeurStatut.ACTIF, "732829320");
-        assertThat(s.getPartenairePrincipalLuA()).isNull();
+        assertThat(dateEnBase(s.getId())).isNull();
         appeler(s.getId());
-        LicenceServeur relu = licenceServeurRepository.findById(s.getId()).orElseThrow();
-        assertThat(relu.getPartenairePrincipalLuA()).isNotNull();
+        assertThat(dateEnBase(s.getId())).isNotNull();
+    }
+
+    @Test
+    void laDateDeLectureNeReecritQueSaColonne() throws Exception {
+        LicenceServeur s = serveur(LicenceServeur.LicenceServeurStatut.ACTIF, "732829320");
+        entityManager.flush();
+        // L'entite est deja chargee (ancienne valeur) quand le Maitre designe un autre SIREN en base.
+        jdbc.update("update licence_serveurs set partenaire_principal_siren = ? where id = ?", "552100554", s.getId());
+
+        JsonNode corps = appeler(s.getId());
+
+        entityManager.flush();
+        assertThat(sirenEnBase(s.getId())).isEqualTo("552100554");
+        assertThat(corps.path("siren").asText()).isEqualTo("552100554");
+        assertThat(dateEnBase(s.getId())).isNotNull();
+    }
+
+    @Test
+    void principalNonLong403SansToucherLaDate() throws Exception {
+        LicenceServeur s = serveur(LicenceServeur.LicenceServeurStatut.ACTIF, "732829320");
+        var autre = UsernamePasswordAuthenticationToken.authenticated(
+                "pas-un-long", null, List.of(new SimpleGrantedAuthority(LicenceApiKeyAuthFilter.AUTHORITY)));
+        mockMvc.perform(get(ROUTE).with(authentication(autre))).andExpect(status().isForbidden());
+        assertThat(dateEnBase(s.getId())).isNull();
+    }
+
+    @Test
+    void autresMethodesRefuseesSansToucherLaDate() throws Exception {
+        LicenceServeur s = serveur(LicenceServeur.LicenceServeurStatut.ACTIF, "732829320");
+        int post = mockMvc.perform(post(ROUTE).with(authentication(principal(s.getId()))))
+                .andReturn().getResponse().getStatus();
+        int put = mockMvc.perform(put(ROUTE).with(authentication(principal(s.getId()))))
+                .andReturn().getResponse().getStatus();
+        assertThat(post).isNotEqualTo(200).isGreaterThanOrEqualTo(400);
+        assertThat(put).isNotEqualTo(200).isGreaterThanOrEqualTo(400);
+        assertThat(dateEnBase(s.getId())).isNull();
+    }
+
+    @Test
+    void appelRefuseNeModifiePasLaDate() throws Exception {
+        LicenceServeur s = serveur(LicenceServeur.LicenceServeurStatut.REVOQUE, "732829320");
+        mockMvc.perform(get(ROUTE).with(authentication(principal(s.getId())))).andExpect(status().isForbidden());
+        assertThat(dateEnBase(s.getId())).isNull();
     }
 
     @Test
@@ -97,6 +143,17 @@ class PartenairePrincipalControllerTest {
     }
 
     // ── utilitaires ──────────────────────────────────────────────────────────
+
+    private Object dateEnBase(Long id) {
+        entityManager.flush();
+        return jdbc.queryForList("select partenaire_principal_lu_a from licence_serveurs where id = ?", id)
+                .get(0).get("partenaire_principal_lu_a");
+    }
+
+    private String sirenEnBase(Long id) {
+        return jdbc.queryForObject("select partenaire_principal_siren from licence_serveurs where id = ?",
+                String.class, id);
+    }
 
     private static UsernamePasswordAuthenticationToken principal(Long id) {
         return UsernamePasswordAuthenticationToken.authenticated(

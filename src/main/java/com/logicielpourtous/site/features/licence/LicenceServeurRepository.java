@@ -5,6 +5,9 @@ import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import com.logicielpourtous.site.features.commun.ServerRole;
 
@@ -44,4 +47,16 @@ public interface LicenceServeurRepository extends JpaRepository<LicenceServeur, 
     Optional<LicenceServeur> findByCleApiHash(String cleApiHash);
 
     boolean existsByOidcClientIdAndIdNot(String oidcClientId, Long id);
+
+    /**
+     * Enregistre la date de lecture du partenaire principal en ne touchant QUE cette colonne : une
+     * designation faite entre-temps n'est pas ecrasee par une ancienne valeur chargee en memoire.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update LicenceServeur s set s.partenairePrincipalLuA = :quand where s.id = :id")
+    int marquerPartenairePrincipalLu(@Param("id") Long id, @Param("quand") java.time.Instant quand);
+
+    /** Lecture directe de la colonne (jamais depuis une entite eventuellement perimee). */
+    @Query("select s.partenairePrincipalSiren from LicenceServeur s where s.id = :id")
+    Optional<String> findPartenairePrincipalSirenById(@Param("id") Long id);
 }
