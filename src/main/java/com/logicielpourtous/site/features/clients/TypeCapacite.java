@@ -4,5 +4,7 @@ package com.logicielpourtous.site.features.clients;
 public enum TypeCapacite {
     CLIENT,
     PARTENAIRE,
-    FOURNISSEUR
+    FOURNISSEUR,
+    /** Societe globale du Maitre : une seule, ni client ni partenaire. */
+    GLOBALE
 }

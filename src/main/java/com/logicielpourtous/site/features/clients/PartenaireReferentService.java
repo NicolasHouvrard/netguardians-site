@@ -6,6 +6,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,11 +31,22 @@ public class PartenaireReferentService {
     private final SocieteIdentiteRepository registre;
     private final ReglageServeurRepository reglages;
     private final String partenaireDefautConfigure;
+    private final SocieteGlobaleService societeGlobale;
     private final AtomicLong dernierAvertissement = new AtomicLong(0);
 
+    /** Sans societe globale (usage hors Spring et tests) : la regle du partenaire par defaut reste celle d'avant. */
+    PartenaireReferentService(LienClientRepository liens, CapaciteSocieteRepository capacites,
+            SocieteIdentiteRepository registre, ReglageServeurRepository reglages, String partenaireDefautConfigure) {
+        this(liens, capacites, registre, reglages, partenaireDefautConfigure,
+                new SocieteGlobaleService(capacites, registre, new com.logicielpourtous.site.features.commun.ServerRoleProperties()));
+    }
+
+    @Autowired
     public PartenaireReferentService(LienClientRepository liens, CapaciteSocieteRepository capacites,
             SocieteIdentiteRepository registre, ReglageServeurRepository reglages,
-            @Value("${app.clients.partenaire-defaut-societe-id:}") String partenaireDefautConfigure) {
+            @Value("${app.clients.partenaire-defaut-societe-id:}") String partenaireDefautConfigure,
+            SocieteGlobaleService societeGlobale) {
+        this.societeGlobale = societeGlobale;
         this.liens = liens;
         this.capacites = capacites;
         this.registre = registre;
@@ -79,13 +91,18 @@ public class PartenaireReferentService {
     }
 
     /**
-     * Societe partenaire par defaut. Reglage {@code app.clients.partenaire-defaut-societe-id} present : il est
+     * Societe partenaire par defaut. Sur le Maitre, la societe globale designee l'emporte ; sinon, reglage {@code app.clients.partenaire-defaut-societe-id} present : il est
      * prioritaire et doit designer une societe PARTENAIRE (sinon erreur de configuration). Reglage absent ou vide :
      * SIREN recu du Maitre (societe du registre avec capacite PARTENAIRE, sans repli si non resolu) ; sinon repli sur l'unique societe portant la capacite PARTENAIRE ; zero ou plusieurs partenaires leve
      * {@link PartenaireDefautAbsentException}.
      */
     @Transactional(readOnly = true, noRollbackFor = PartenaireDefautAbsentException.class)
     public Long partenaireDefaut() {
+        // Sur le Maitre, la societe globale designee est le partenaire par defaut.
+        Optional<Long> globale = societeGlobale.societeGlobaleSurMaitre();
+        if (globale.isPresent()) {
+            return globale.get();
+        }
         String brut = partenaireDefautConfigure == null ? "" : partenaireDefautConfigure.trim();
         if (brut.isEmpty()) {
             Optional<String> siren = sirenRecu();

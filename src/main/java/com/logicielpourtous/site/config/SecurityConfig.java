@@ -409,6 +409,8 @@ public class SecurityConfig {
                 .requestMatchers("/p/**").authenticated()
                 // Ecran de federation (Maitre) : reserve au role ADMIN Serveur, un ROLE_ADMIN seul n'y suffit pas.
                 .requestMatchers("/intra/licence/federation", "/intra/licence/federation/**").hasRole("ADMIN_SERVEUR")
+                // Societe globale du Maitre : meme reserve (ADMIN Serveur).
+                .requestMatchers("/intra/licence/societe-globale", "/intra/licence/societe-globale/**").hasRole("ADMIN_SERVEUR")
                 // Tout autre ecran de l'intranet : administrateurs seulement.
                 .requestMatchers("/intra/**").hasRole("ADMIN")
                 .requestMatchers("/espace", "/espace/**").hasAnyRole("ADMIN", "CLIENT", "GESTIONNAIRE")
