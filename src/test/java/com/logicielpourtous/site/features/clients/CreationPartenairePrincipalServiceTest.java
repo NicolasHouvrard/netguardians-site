@@ -283,6 +283,21 @@ class CreationPartenairePrincipalServiceTest {
         assertThat(referent.sirenAttenduNonResolu()).isEmpty();
     }
 
+    @Test
+    void lePremierManagerDuPrincipalRecoitLeRoleGestionnairePrincipal() {
+        String siren = siren();
+        String email = email();
+        jdbc.update("INSERT INTO reglages_serveur (id, partenaire_principal_siren, recu_a) VALUES (1, ?, now())", siren);
+
+        service.creerSiAbsent(siren, "Maison Principale Roles SARL", email);
+
+        Long id = jdbc.queryForObject("SELECT id FROM societes_identites WHERE siren = ?", Long.class, siren);
+        assertThat(jdbc.queryForList("SELECT r.name FROM appartenances a JOIN users u ON u.id = a.user_id "
+                + "JOIN appartenances_roles ar ON ar.appartenance_id = a.id JOIN roles r ON r.id = ar.role_id "
+                + "WHERE u.email = ? AND a.societe_id = ?", String.class, email, id))
+                .containsExactlyInAnyOrder("ROLE_GESTIONNAIRE", "ROLE_GESTIONNAIRE_PRINCIPAL");
+    }
+
     private Long compteExistant(String email, boolean actif, boolean avecAppartenance) {
         Long tenant = TenantsDeTest.premier(jdbc, tenantsCrees);
         Long user = jdbc.queryForObject("INSERT INTO users (email, full_name, password, active, must_change_password, tenant_id) "

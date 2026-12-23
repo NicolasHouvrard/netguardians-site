@@ -16,13 +16,13 @@ import com.logicielpourtous.site.sdk.IdentiteContrat;
 
 /**
  * Écran {@code /intra/demandes-partenariat} : demandes de partenariat en attente, saisie d'une demande par le
- * partenaire principal, acceptation et refus. Réservé à l'administrateur du partenaire principal (403 pour tout autre
- * compte). L'auteur d'une décision vient de la session, jamais de la requête. Les règles sont dans
+ * partenaire principal, acceptation et refus. Réservé à l'administrateur du partenaire principal ou au porteur du rôle dédié dans la société
+ * principale (403 pour tout autre compte). L'auteur d'une décision vient de la session, jamais de la requête. Les règles sont dans
  * {@link DemandePartenariatService}.
  */
 @Controller
 @RequestMapping("/intra/demandes-partenariat")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyRole('ADMIN', 'GESTIONNAIRE_PRINCIPAL')")
 public class DemandesPartenariatPrincipalController {
 
     private static final String PAGE = "redirect:/intra/demandes-partenariat";
@@ -98,7 +98,7 @@ public class DemandesPartenariatPrincipalController {
      */
     private String exigerPrincipal() {
         try {
-            if (ficheAcces.estAdminPrincipal()) {
+            if (ficheAcces.peutGererEcransPrincipal()) {
                 Long userId = identite.courante().userId();
                 if (userId != null) {
                     return "utilisateur #" + userId;

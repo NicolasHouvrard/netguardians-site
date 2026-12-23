@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.logicielpourtous.site.features.commun.Tenant;
@@ -35,6 +36,7 @@ class ManagersServiceTest {
     @Autowired private UserRepository users;
     @Autowired private RoleRepository roles;
     @Autowired private JdbcTemplate jdbc;
+    @MockitoSpyBean private PartenaireReferentService referent;
 
     private Long societe;
     private Tenant tenant;
@@ -278,5 +280,68 @@ class ManagersServiceTest {
         Appartenance a = managers.ajouterUtilisateur(u2.getId(), s, Set.of());
 
         assertThat(a.getTenant().getId()).isEqualTo(proprio.getId());
+    }
+
+    private static final String ROLE_PRINCIPAL = "ROLE_GESTIONNAIRE_PRINCIPAL";
+
+    private boolean aLeRole(User u, Long societeId, String nomRole) {
+        return appartenances.findByUserIdAndSocieteId(u.getId(), societeId).stream()
+                .anyMatch(a -> a.getRoles().stream().anyMatch(r -> nomRole.equals(r.getName())));
+    }
+
+    @Test
+    void leRoleGestionnairePrincipalExisteEtEstDeTypePartenaire() {
+        assertThat(ManagersService.ROLE_MANAGER_PRINCIPAL).isEqualTo(ROLE_PRINCIPAL);
+        assertThat(roles.findByName(ROLE_PRINCIPAL)).get().extracting(Role::getType).isEqualTo("PARTENAIRE");
+    }
+
+    @Test
+    void laMigrationDuRoleNeToucheAucuneAutreDonneeEtEstRejouable() throws Exception {
+        long rolesAvant = jdbc.queryForObject("SELECT count(*) FROM roles", Long.class);
+        long liensAvant = jdbc.queryForObject("SELECT count(*) FROM appartenances_roles", Long.class);
+        long utilisateursAvant = jdbc.queryForObject("SELECT count(*) FROM users", Long.class);
+        String sql = new String(new org.springframework.core.io.ClassPathResource(
+                "db/migration/V35__role_gestionnaire_principal.sql").getInputStream().readAllBytes(),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(sql.toUpperCase()).doesNotContain("UPDATE ").doesNotContain("DELETE ").doesNotContain("ALTER ");
+        jdbc.execute(sql);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM roles", Long.class)).isEqualTo(rolesAvant);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM appartenances_roles", Long.class)).isEqualTo(liensAvant);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Long.class)).isEqualTo(utilisateursAvant);
+    }
+
+    @Test
+    void lePremierGestionnaireDuPrincipalRecoitLeRoleDedie() {
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        managers.ajouterUtilisateur(u2.getId(), societe, Set.of());
+        assertThat(aLeRole(u1, societe, ROLE_PRINCIPAL)).isTrue();
+        assertThat(estManager(u1)).isTrue();
+        assertThat(aLeRole(u2, societe, ROLE_PRINCIPAL)).isFalse();
+    }
+
+    @Test
+    void lePremierGestionnaireDUneAutreSocieteNeRecoitPasLeRole() {
+        Long autre = societe("MG2", "FRMG2", null);
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+        managers.ajouterUtilisateur(u1.getId(), autre, Set.of());
+        assertThat(aLeRole(u1, autre, ROLE_PRINCIPAL)).isFalse();
+    }
+
+    @Test
+    void sansPartenairePrincipalDesigneLePremierGestionnaireNeRecoitPasLeRole() {
+        org.mockito.Mockito.doThrow(new PartenaireDefautAbsentException("absent")).when(referent).partenaireDefaut();
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        assertThat(aLeRole(u1, societe, ROLE_PRINCIPAL)).isFalse();
+        assertThat(estManager(u1)).isTrue();
+    }
+
+    @Test
+    void unManagerClientNePeutPasAttribuerLeRoleDuPrincipal() {
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        assertThatThrownBy(() -> managers.ajouterUtilisateur(u2.getId(), societe, Set.of(ROLE_PRINCIPAL)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(aLeRole(u2, societe, ROLE_PRINCIPAL)).isFalse();
     }
 }

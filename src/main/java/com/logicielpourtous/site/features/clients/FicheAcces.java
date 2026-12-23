@@ -31,6 +31,7 @@ public class FicheAcces implements com.logicielpourtous.site.features.commun.Adm
     private static final String ROLE_ADMIN = "ROLE_ADMIN";
     private static final String ROLE_USER = "ROLE_USER";
     private static final String ROLE_GESTIONNAIRE = "ROLE_GESTIONNAIRE";
+    private static final String ROLE_GESTIONNAIRE_PRINCIPAL = ManagersService.ROLE_MANAGER_PRINCIPAL;
 
     private final IdentiteContrat identite;
     private final SocieteIdentiteRepository registre;
@@ -179,6 +180,28 @@ public class FicheAcces implements com.logicielpourtous.site.features.commun.Adm
     @Override
     public boolean estAdminPrincipal() {
         return estAdminPrincipal(identiteOuRefus());
+    }
+
+    /**
+     * Ecrans reserves au partenaire principal : (ADMIN ou ROLE_GESTIONNAIRE_PRINCIPAL) ET societe principale. Le role
+     * dedie ne suffit jamais seul : sa societe active doit etre le partenaire principal du serveur (sans societe active,
+     * il est refuse ; seul l'ADMIN a l'acces historique sans societe active).
+     */
+    @Override
+    public boolean peutGererEcransPrincipal() {
+        IdentiteCourante moi = identiteOuRefus();
+        if (estAdmin(moi)) {
+            return estAdminPrincipal(moi);
+        }
+        if (!moi.roles().contains(ROLE_GESTIONNAIRE_PRINCIPAL) || moi.societeId() == null) {
+            return false;
+        }
+        try {
+            return moi.societeId().equals(referent.partenaireDefaut());
+        }
+        catch (PartenaireDefautAbsentException e) {
+            return false;
+        }
     }
 
     private boolean estAdminPrincipal(IdentiteCourante moi) {

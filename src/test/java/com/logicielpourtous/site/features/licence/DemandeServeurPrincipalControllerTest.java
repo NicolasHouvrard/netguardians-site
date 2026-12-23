@@ -79,6 +79,45 @@ class DemandeServeurPrincipalControllerTest {
         return ComptesDeTest.compte(users, roles, appartenances, tenant, autre, "ROLE_ADMIN");
     }
 
+    private CustomUserDetails gestionnairePrincipal(Long societeActive) {
+        return ComptesDeTest.compte(users, roles, appartenances, tenant, societeActive,
+                "ROLE_GESTIONNAIRE", "ROLE_GESTIONNAIRE_PRINCIPAL");
+    }
+
+    @Test
+    void unGestionnairePrincipalDansLaSocietePrincipalEnvoieLaDemande() throws Exception {
+        when(licenceClient.envoyerDemandeServeur(anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(LicenceClient.ResultatDemandeServeur.ENVOYEE);
+        CustomUserDetails g = gestionnairePrincipal(principal);
+        mockMvc.perform(get(PAGE).with(user(g))).andExpect(status().isOk());
+        mockMvc.perform(post(PAGE).with(user(g)).with(csrf())
+                        .param("siren", "732829320").param("raisonSociale", "Acme").param("email", "a@exemple.test")
+                        .param("motif", "un serveur"))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("successMessage"));
+        verify(licenceClient).envoyerDemandeServeur("732829320", "Acme", "a@exemple.test", "un serveur");
+    }
+
+    @Test
+    void unPorteurDuRoleDansUneAutreSocieteOuSansSocieteRecoitUn403() throws Exception {
+        for (CustomUserDetails g : new CustomUserDetails[] { gestionnairePrincipal(autre), gestionnairePrincipal(null) }) {
+            mockMvc.perform(get(PAGE).with(user(g))).andExpect(status().isForbidden());
+            mockMvc.perform(post(PAGE).with(user(g)).with(csrf())
+                            .param("siren", "732829320").param("raisonSociale", "Acme").param("email", "a@exemple.test")
+                            .param("motif", "m"))
+                    .andExpect(status().isForbidden());
+        }
+        verify(licenceClient, never()).envoyerDemandeServeur(any(), any(), any(), any());
+    }
+
+    @Test
+    void sansJetonCsrfUnGestionnairePrincipalEstRefuse() throws Exception {
+        mockMvc.perform(post(PAGE).with(user(gestionnairePrincipal(principal)))
+                        .param("siren", "732829320").param("raisonSociale", "Acme").param("email", "a@exemple.test")
+                        .param("motif", "m"))
+                .andExpect(status().isForbidden());
+        verify(licenceClient, never()).envoyerDemandeServeur(any(), any(), any(), any());
+    }
+
     @Test
     void lAdminPrincipalEnvoieLaDemandeAuMaitre() throws Exception {
         when(licenceClient.envoyerDemandeServeur(anyString(), anyString(), anyString(), anyString()))

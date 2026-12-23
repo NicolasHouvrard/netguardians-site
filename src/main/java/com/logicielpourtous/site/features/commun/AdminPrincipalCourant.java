@@ -13,4 +13,15 @@ public interface AdminPrincipalCourant {
 	 */
 	boolean estAdminPrincipal();
 
+	/**
+	 * Droit d'acces aux ecrans reserves au partenaire principal (demandes de partenariat, demande de nouveau serveur) :
+	 * administrateur du partenaire principal, ou porteur du role dedie dans la societe principale. Par defaut, la regle
+	 * de {@link #estAdminPrincipal()}.
+	 *
+	 * @throws RuntimeException si l'identite n'est pas disponible (l'appelant doit alors considerer : non)
+	 */
+	default boolean peutGererEcransPrincipal() {
+		return estAdminPrincipal();
+	}
+
 }

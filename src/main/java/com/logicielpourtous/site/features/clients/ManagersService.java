@@ -36,6 +36,12 @@ public class ManagersService {
     /** Role du manager d'une societe convertie en partenaire (V33) : porte les droits de depart du partenaire. */
     public static final String ROLE_MANAGER_PARTENAIRE = "ROLE_GESTIONNAIRE_PARTENAIRE";
 
+    /**
+     * Role dedie aux ecrans du partenaire principal (V35), donne d'office au premier gestionnaire du principal. Ne
+     * suffit jamais seul (FicheAcces.peutGererEcransPrincipal exige aussi la societe principale).
+     */
+    public static final String ROLE_MANAGER_PRINCIPAL = "ROLE_GESTIONNAIRE_PRINCIPAL";
+
     /** Seul type de role attribuable via ce service (Role.type). */
     private static final String TYPE_ROLE_CLIENT = "CLIENT";
 
@@ -44,9 +50,11 @@ public class ManagersService {
     private final RoleRepository roles;
     private final TenantRepository tenants;
     private final JdbcTemplate jdbc;
+    private final PartenaireReferentService referent;
 
     public ManagersService(AppartenanceRepository appartenances, UserRepository users, RoleRepository roles,
-            TenantRepository tenants, JdbcTemplate jdbc) {
+            TenantRepository tenants, JdbcTemplate jdbc, PartenaireReferentService referent) {
+        this.referent = referent;
         this.appartenances = appartenances;
         this.users = users;
         this.roles = roles;
@@ -88,6 +96,12 @@ public class ManagersService {
         }
         if (membres.isEmpty()) {
             rolesAAttribuer.add(roleManager());
+            if (estPartenairePrincipal(societeId)) {
+                // Le premier gestionnaire du principal recoit le role dedie (jamais demande par l'appelant : la garde
+                // ci-dessus refuse tout role d'un type autre que CLIENT).
+                rolesAAttribuer.add(roles.findByName(ROLE_MANAGER_PRINCIPAL).orElseThrow(() -> new IllegalStateException(
+                        "Le role " + ROLE_MANAGER_PRINCIPAL + " n'existe pas : migration V35 non appliquee.")));
+            }
         }
         Appartenance a = new Appartenance();
         a.setUserId(userId);
@@ -218,6 +232,16 @@ public class ManagersService {
     private static long nombreManagers(List<Appartenance> membres) {
         return membres.stream().filter(ManagersService::estManager).map(Appartenance::getUserId)
                 .collect(Collectors.toSet()).size();
+    }
+
+    /** Societe du partenaire principal du serveur ; faux si le principal n'est pas determinable. */
+    private boolean estPartenairePrincipal(Long societeId) {
+        try {
+            return societeId.equals(referent.partenaireDefaut());
+        }
+        catch (PartenaireDefautAbsentException e) {
+            return false;
+        }
     }
 
     private Role roleManager() {

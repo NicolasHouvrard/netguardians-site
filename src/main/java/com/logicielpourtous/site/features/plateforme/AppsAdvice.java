@@ -120,7 +120,7 @@ public class AppsAdvice {
 				TUILE_FEDERATION,
 				new TuileApp("Doublons sociétés", "bi-files", "primaire", "/intra/societes/doublons"));
 
-		/** Écran des demandes de partenariat : réservé à l'administrateur du partenaire principal. */
+		/** Écran des demandes de partenariat : administrateur ou gestionnaire du partenaire principal. */
 		private static final TuileApp TUILE_DEMANDES_PARTENARIAT = new TuileApp("Demandes de partenariat",
 				"bi-person-plus", "primaire", "/intra/demandes-partenariat");
 
@@ -213,7 +213,7 @@ public class AppsAdvice {
 						.filter(t -> t.roles().stream().anyMatch(roles::contains))
 						.forEach(t -> liste.add(t.tuile()));
 				}
-				if (rolesCourants().contains("ROLE_ADMIN") && estAdminPrincipal()) {
+				if ((roles.contains("ROLE_ADMIN") || roles.contains("ROLE_GESTIONNAIRE_PRINCIPAL")) && peutGererEcransPrincipal()) {
 					// L'écran refuse (403) tout autre administrateur : pas de tuile qui mène à un refus.
 					liste.add(TUILE_DEMANDES_PARTENARIAT);
 				}
@@ -223,12 +223,12 @@ public class AppsAdvice {
 		}
 
 		/** Échec fermé : sans vérificateur, ou si la vérification échoue, la réponse est non. */
-		private boolean estAdminPrincipal() {
+		private boolean peutGererEcransPrincipal() {
 			if (adminPrincipal == null) {
 				return false;
 			}
 			try {
-				return adminPrincipal.estAdminPrincipal();
+				return adminPrincipal.peutGererEcransPrincipal();
 			}
 			catch (RuntimeException e) {
 				return false;

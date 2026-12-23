@@ -15,12 +15,12 @@ import com.logicielpourtous.site.features.clients.FicheAcces;
 
 /**
  * Action « demander un nouveau serveur » du partenaire principal ({@code /intra/licence/nouveau-serveur}) : transmet un
- * simple signal au Maitre (SIREN, raison sociale, e-mail, motif). Reservee a l'administrateur du partenaire principal
+ * simple signal au Maitre (SIREN, raison sociale, e-mail, motif). Reservee a l'administrateur du partenaire principal ou au porteur du role dedie dans la societe principale
  * (403 pour tout autre compte) ; le serveur demandeur est celui de la cle de licence, jamais un champ du formulaire.
  */
 @Controller
 @RequestMapping("/intra/licence/nouveau-serveur")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyRole('ADMIN', 'GESTIONNAIRE_PRINCIPAL')")
 public class DemandeServeurPrincipalController {
 
     private static final String PAGE = "redirect:/intra/licence/nouveau-serveur";
@@ -82,7 +82,7 @@ public class DemandeServeurPrincipalController {
 
     private void exigerPrincipal() {
         try {
-            if (ficheAcces.estAdminPrincipal()) {
+            if (ficheAcces.peutGererEcransPrincipal()) {
                 return;
             }
         } catch (RuntimeException e) {

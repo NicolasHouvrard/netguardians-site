@@ -239,6 +239,15 @@ class AppsAdviceTest {
 	}
 
 	@Test
+	void latuileDemandesDePartenariatApparaitPourLeGestionnairePrincipalSiLeVerificateurDitOui() {
+		connecte("ROLE_GESTIONNAIRE", "ROLE_GESTIONNAIRE_PRINCIPAL");
+		assertThat(new AppsAdvice(navigationVide(), new MockEnvironment(), () -> true).apps().tuiles())
+			.extracting(TuileApp::url).contains("/intra/demandes-partenariat");
+		assertThat(new AppsAdvice(navigationVide(), new MockEnvironment(), () -> false).apps().tuiles())
+			.extracting(TuileApp::url).doesNotContain("/intra/demandes-partenariat");
+	}
+
+	@Test
 	void latuileDemandesDePartenariatNEstJamaisPourUnNonAdminMemeSiLeVerificateurDitOui() {
 		connecte("ROLE_USER");
 		assertThat(new AppsAdvice(navigationVide(), new MockEnvironment(), () -> true).apps().tuiles())

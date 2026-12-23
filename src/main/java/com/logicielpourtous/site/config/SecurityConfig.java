@@ -418,6 +418,11 @@ public class SecurityConfig {
                 .requestMatchers("/intra/licence/societe-globale", "/intra/licence/societe-globale/**").hasRole("ADMIN_SERVEUR")
                 // Demandes de nouveau serveur recues par le Maitre : meme reserve (ADMIN Serveur).
                 .requestMatchers("/intra/licence/demandes-serveur", "/intra/licence/demandes-serveur/**").hasRole("ADMIN_SERVEUR")
+                // Ecrans du partenaire principal : ADMIN ou gestionnaire du principal (role dedie) ; les controleurs
+                // exigent en plus la societe principale (le role seul ne suffit jamais).
+                .requestMatchers("/intra/demandes-partenariat", "/intra/demandes-partenariat/**",
+                        "/intra/licence/nouveau-serveur", "/intra/licence/nouveau-serveur/**")
+                    .hasAnyRole("ADMIN", "GESTIONNAIRE_PRINCIPAL")
                 // Tout autre ecran de l'intranet : administrateurs seulement.
                 .requestMatchers("/intra/**").hasRole("ADMIN")
                 .requestMatchers("/espace", "/espace/**").hasAnyRole("ADMIN", "CLIENT", "GESTIONNAIRE")

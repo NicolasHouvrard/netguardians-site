@@ -119,6 +119,55 @@ class DemandesPartenariatPrincipalControllerTest {
         assertThat(demandes.findById(d.getId()).orElseThrow().getStatut()).isEqualTo("EN_ATTENTE");
     }
 
+    private CustomUserDetails gestionnairePrincipal(Long societeActive) {
+        return ComptesDeTest.compte(users, roles, appartenances, tenantPrincipal, societeActive,
+                "ROLE_GESTIONNAIRE", "ROLE_GESTIONNAIRE_PRINCIPAL");
+    }
+
+    @Test
+    void unGestionnairePrincipalDansLaSocietePrincipalVoitEtDecide() throws Exception {
+        DemandePartenariat d = demandeEnAttente("Société Gestion");
+        CustomUserDetails g = gestionnairePrincipal(principal);
+        mockMvc.perform(get(PAGE).with(user(g))).andExpect(status().isOk());
+        mockMvc.perform(post(PAGE + "/" + d.getId() + "/refuser").with(user(g)).with(csrf()).param("motif", "non"))
+                .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl(PAGE));
+        DemandePartenariat refusee = demandes.findById(d.getId()).orElseThrow();
+        assertThat(refusee.getStatut()).isEqualTo("REFUSEE");
+        assertThat(refusee.getTranchePar()).isEqualTo("utilisateur #" + g.getUserId());
+        mockMvc.perform(post(PAGE).with(user(g)).with(csrf()).param("siren", sirenNeuf())
+                .param("raisonSociale", "Saisie").param("email", "saisie@example.test").param("nom", "S"))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("successMessage"));
+    }
+
+    @Test
+    void unPorteurDuRoleDansUneAutreSocieteRecoitUn403() throws Exception {
+        DemandePartenariat d = demandeEnAttente("Société Autre");
+        CustomUserDetails g = gestionnairePrincipal(autreSociete);
+        mockMvc.perform(get(PAGE).with(user(g))).andExpect(status().isForbidden());
+        mockMvc.perform(post(PAGE + "/" + d.getId() + "/accepter").with(user(g)).with(csrf()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post(PAGE + "/" + d.getId() + "/refuser").with(user(g)).with(csrf()).param("motif", "non"))
+                .andExpect(status().isForbidden());
+        assertThat(demandes.findById(d.getId()).orElseThrow().getStatut()).isEqualTo("EN_ATTENTE");
+    }
+
+    @Test
+    void unPorteurDuRoleSansSocieteActiveRecoitUn403() throws Exception {
+        CustomUserDetails g = gestionnairePrincipal(null);
+        mockMvc.perform(get(PAGE).with(user(g))).andExpect(status().isForbidden());
+        mockMvc.perform(post(PAGE).with(user(g)).with(csrf()).param("siren", sirenNeuf())
+                .param("raisonSociale", "X").param("email", "x@example.test").param("nom", "X"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void sansJetonCsrfUnGestionnairePrincipalEstRefuse() throws Exception {
+        DemandePartenariat d = demandeEnAttente("Société Csrf");
+        mockMvc.perform(post(PAGE + "/" + d.getId() + "/refuser").with(user(gestionnairePrincipal(principal)))
+                .param("motif", "non")).andExpect(status().isForbidden());
+        assertThat(demandes.findById(d.getId()).orElseThrow().getStatut()).isEqualTo("EN_ATTENTE");
+    }
+
     @Test
     void unCompteSansRoleAdminRecoitUn403() throws Exception {
         CustomUserDetails gestionnaire = ComptesDeTest.compte(users, roles, appartenances, tenantPrincipal, autreSociete,

@@ -108,10 +108,12 @@ l'administrateur, sans notion de demande.
 - **Qui traite les demandes** : l'« admin principal » existant (`FicheAcces.estAdminPrincipal` : ROLE_ADMIN de la société
   principale du serveur, ou ADMIN sans société active au titre de l'accès historique). Sur le Maître, la société globale joue
   ce rôle pour ses propres écrans ; les écrans de gestion des serveurs gardent ROLE_ADMIN_SERVEUR (v1.40).
-- **Droits des écrans du principal (décision utilisateur du 2026-12-23)** : les écrans « demandes de partenariat » et
-  « demander un nouveau serveur » exigent ROLE_ADMIN en plus de la qualité d'admin principal. Le premier gestionnaire créé à
-  l'enrôlement n'a que le rôle gestionnaire : il ne les voit pas ; seuls les ADMIN du serveur (installateur, admins venus du
-  Maître) les utilisent. C'est voulu ; un rôle dédié pourra être ajouté plus tard.
+- **Droits des écrans du principal (décision utilisateur du 2026-12-23, rôle dédié)** : les écrans « demandes de partenariat »
+  et « demander un nouveau serveur » exigent (ROLE_ADMIN **ou** ROLE_GESTIONNAIRE_PRINCIPAL) **et** la qualité de principal
+  (société active = société principale du serveur ; l'ADMIN sans société active garde l'accès historique, le porteur du
+  rôle dédié sans société active est refusé). Le rôle dédié (migration V35, type PARTENAIRE : un manager client ne peut pas
+  l'attribuer) est donné d'office au premier gestionnaire créé pour la société principale ; il ne suffit jamais seul : un
+  porteur dans une autre société reçoit 403. La tuile et les contrôleurs suivent la même règle.
 - **La société GLOBALE** porte uniquement la capacité GLOBALE : pas de tenant, jamais listée comme client ni comme partenaire.
 - **La garde de validation est synchrone** : elle répond tout de suite « acceptable / à valider ». Un paiement asynchrone
   ajoutera plus tard un statut intermédiaire ; le contrat de la garde ne le prévoit pas aujourd'hui.
