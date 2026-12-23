@@ -16,6 +16,10 @@ class AttributionCapacitesClients implements AttributionCapacites {
 
     @Override
     public void accorderClient(Long societeId) {
+        // La société globale n'est jamais cliente.
+        if (capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.GLOBALE)) {
+            return;
+        }
         if (!capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.CLIENT)) {
             CapaciteSociete ligne = new CapaciteSociete();
             ligne.setSocieteId(societeId);

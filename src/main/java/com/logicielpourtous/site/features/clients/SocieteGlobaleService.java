@@ -18,12 +18,14 @@ import com.logicielpourtous.site.features.identite.SocieteIdentiteRepository;
 public class SocieteGlobaleService {
 
     private final CapaciteSocieteRepository capacites;
+    private final LienClientRepository liens;
     private final SocieteIdentiteRepository registre;
     private final ServerRoleProperties role;
 
-    public SocieteGlobaleService(CapaciteSocieteRepository capacites, SocieteIdentiteRepository registre,
-            ServerRoleProperties role) {
+    public SocieteGlobaleService(CapaciteSocieteRepository capacites, LienClientRepository liens,
+            SocieteIdentiteRepository registre, ServerRoleProperties role) {
         this.capacites = capacites;
+        this.liens = liens;
         this.registre = registre;
         this.role = role;
     }
@@ -48,21 +50,42 @@ public class SocieteGlobaleService {
     @Transactional
     public void designer(Long societeId) {
         if (role.getRole() != ServerRole.MASTER) {
-            throw new IllegalStateException("La societe globale ne se designe que sur le Maitre.");
+            throw new IllegalStateException("La société globale ne se désigne que sur le Maître.");
         }
         if (societeId == null || !registre.existsById(societeId)) {
-            throw new IllegalArgumentException("Societe introuvable dans le registre.");
+            throw new IllegalArgumentException("Société introuvable dans le registre.");
         }
         Optional<Long> actuelle = societeGlobaleId();
         if (actuelle.isPresent()) {
             if (actuelle.get().equals(societeId)) {
                 return;
             }
-            throw new IllegalStateException("Une autre societe est deja designee comme societe globale.");
+            throw new IllegalStateException("Une autre société est déjà désignée comme société globale.");
+        }
+        if (!estEligible(societeId)) {
+            throw new IllegalStateException("Cette société ne peut pas devenir la société globale : elle porte déjà "
+                    + "une capacité, un lien client ou partenaire, ou un tenant.");
         }
         CapaciteSociete ligne = new CapaciteSociete();
         ligne.setSocieteId(societeId);
         ligne.setCapacite(TypeCapacite.GLOBALE);
         capacites.saveAndFlush(ligne);
+    }
+
+    /**
+     * Une société peut devenir globale si elle est « vierge » : présente au registre, sans aucune capacité, sans
+     * lien client ni partenaire, sans tenant propriétaire.
+     */
+    @Transactional(readOnly = true)
+    public boolean estEligible(Long societeId) {
+        if (societeId == null) {
+            return false;
+        }
+        return registre.findById(societeId)
+                .filter(s -> s.getProprietaireTenantId() == null)
+                .filter(s -> capacites.findBySocieteId(societeId).isEmpty())
+                .filter(s -> liens.findByClientSocieteId(societeId).isEmpty())
+                .filter(s -> liens.findByPartenaireSocieteId(societeId).isEmpty())
+                .isPresent();
     }
 }

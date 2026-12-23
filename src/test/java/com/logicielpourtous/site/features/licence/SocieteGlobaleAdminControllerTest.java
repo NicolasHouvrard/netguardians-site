@@ -97,6 +97,32 @@ class SocieteGlobaleAdminControllerTest {
         assertThat(service.societeGlobaleId()).isEmpty();
     }
 
+    @Test
+    void laListeNOffreQueLesSocietesEligibles() throws Exception {
+        societe("834567893");
+        societe("834567894");
+        jdbc.update("INSERT INTO societe_capacites (societe_id, capacite) SELECT id, 'PARTENAIRE' FROM societes_identites WHERE siren = '834567894'");
+        String html = mockMvc.perform(get(PAGE).with(user(principal("ADMIN", "ADMIN_SERVEUR"))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("value=\"834567893\"").doesNotContain("value=\"834567894\"");
+    }
+
+    @Test
+    void uneSocieteDejaPartenaireEstRefuseeAvecMessage() throws Exception {
+        societe("834567895");
+        jdbc.update("INSERT INTO societe_capacites (societe_id, capacite) SELECT id, 'CLIENT' FROM societes_identites WHERE siren = '834567895'");
+        mockMvc.perform(post(PAGE).with(user(principal("ADMIN", "ADMIN_SERVEUR"))).with(csrf()).param("siren", "834567895"))
+                .andExpect(flash().attributeExists("errorMessage"));
+        assertThat(service.societeGlobaleId()).isEmpty();
+    }
+
+    @Test
+    void laPageAfficheLAvertissementSurLAdminPrincipal() throws Exception {
+        mockMvc.perform(get(PAGE).with(user(principal("ADMIN", "ADMIN_SERVEUR"))))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string(org.hamcrest.Matchers.containsString("admin principal")));
+    }
+
     private CustomUserDetails principal(String... roles) {
         Tenant tenant = new Tenant();
         tenant.setName("Test Tenant");

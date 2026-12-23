@@ -45,6 +45,12 @@
             <h6 class="fw-bold mb-0">Désigner la société globale</h6>
         </div>
         <div class="card-body">
+            <div class="alert alert-warning small">
+                <strong>Attention.</strong> Sur le Maître, désigner la société globale change qui est « admin principal » :
+                les administrateurs de l'ancien partenaire par défaut perdent ce statut, et les écrans qui lui sont
+                réservés leur sont fermés. Seules les sociétés vierges (sans capacité, lien client ou partenaire, ni
+                tenant) sont proposées. La désignation ne peut pas être annulée depuis cet écran.
+            </div>
             <form th:action="@{/intra/licence/societe-globale}" method="post" class="row g-2 align-items-end">
                 <div class="col-md-8">
                     <select name="siren" class="form-select form-select-sm" required>

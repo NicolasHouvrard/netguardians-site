@@ -12,6 +12,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.logicielpourtous.site.features.commun.Tenant;
+import com.logicielpourtous.site.features.commun.TenantRepository;
+import com.logicielpourtous.site.features.identite.AttributionCapacites;
 import com.logicielpourtous.site.features.licence.PartenairePrincipalMaitreService;
 
 /** Societe globale du Maitre : capacite GLOBALE unique, reservee au Maitre, hors listes clients/partenaires. */
@@ -23,6 +26,8 @@ class SocieteGlobaleServiceTest {
         @Autowired CapaciteSocieteRepository capacites;
         @Autowired PartenaireReferentService referent;
         @Autowired PartenairePrincipalMaitreService principal;
+        @Autowired TenantRepository tenants;
+        @Autowired AttributionCapacites attribution;
 
         Long globaleExistante;
 
@@ -81,6 +86,74 @@ class SocieteGlobaleServiceTest {
             assertThat(capacites.existsBySocieteIdAndCapacite(id, TypeCapacite.CLIENT)).isFalse();
             assertThat(capacites.existsBySocieteIdAndCapacite(id, TypeCapacite.PARTENAIRE)).isFalse();
             assertThat(principal.partenairesConnus()).noneMatch(p -> "823456784".equals(p.siren()));
+        }
+
+        @Test
+        void designerUneSocieteDejaClienteEstRefuse() {
+            Long id = societe("823456791");
+            capacite(id, TypeCapacite.CLIENT);
+            assertThatThrownBy(() -> service.designer(id)).isInstanceOf(IllegalStateException.class);
+            assertThat(capacites.existsBySocieteIdAndCapacite(id, TypeCapacite.GLOBALE)).isFalse();
+            assertThat(service.estEligible(id)).isFalse();
+        }
+
+        @Test
+        void designerUnPartenaireEstRefuse() {
+            Long id = societe("823456792");
+            capacite(id, TypeCapacite.PARTENAIRE);
+            assertThatThrownBy(() -> service.designer(id)).isInstanceOf(IllegalStateException.class);
+            assertThat(service.societeGlobaleId()).isEmpty();
+        }
+
+        @Test
+        void designerUneSocieteAvecTenantEstRefuse() {
+            Long id = societe("823456793");
+            Tenant t = new Tenant();
+            t.setName("Tenant global");
+            t.setSchemaName("tenant_global_" + java.util.UUID.randomUUID());
+            t = tenants.save(t);
+            jdbc.update("UPDATE societes_identites SET proprietaire_tenant_id = ? WHERE id = ?", t.getId(), id);
+            assertThatThrownBy(() -> service.designer(id)).isInstanceOf(IllegalStateException.class);
+            assertThat(service.estEligible(id)).isFalse();
+        }
+
+        @Test
+        void designerUneSocieteLieeCommeClienteOuPartenaireEstRefuse() {
+            Long client = societe("823456794");
+            Long partenaire = societe("823456795");
+            jdbc.update("INSERT INTO liens_clients (client_societe_id, partenaire_societe_id, origine) VALUES (?, ?, 'PARTENAIRE')",
+                    client, partenaire);
+            assertThat(service.estEligible(client)).isFalse();
+            assertThat(service.estEligible(partenaire)).isFalse();
+            assertThatThrownBy(() -> service.designer(partenaire)).isInstanceOf(IllegalStateException.class);
+        }
+
+        @Test
+        void uneSocieteViergeEstEligible() {
+            Long id = societe("823456790");
+            assertThat(service.estEligible(id)).isTrue();
+        }
+
+        @Test
+        void rattacherLaSocieteGlobaleEstRefuse() {
+            Long globale = societe("823456796");
+            service.designer(globale);
+            Long autre = societe("823456797");
+            capacite(autre, TypeCapacite.PARTENAIRE);
+            assertThatThrownBy(() -> referent.rattacher(globale, autre, "PARTENAIRE"))
+                    .isInstanceOf(IllegalArgumentException.class);
+            Long client = societe("823456798");
+            assertThatThrownBy(() -> referent.rattacher(client, globale, "PARTENAIRE"))
+                    .isInstanceOf(IllegalArgumentException.class);
+            assertThat(capacites.existsBySocieteIdAndCapacite(globale, TypeCapacite.CLIENT)).isFalse();
+        }
+
+        @Test
+        void accorderClientNeTouchePasLaSocieteGlobale() {
+            Long globale = societe("823456799");
+            service.designer(globale);
+            attribution.accorderClient(globale);
+            assertThat(capacites.existsBySocieteIdAndCapacite(globale, TypeCapacite.CLIENT)).isFalse();
         }
 
         @Test

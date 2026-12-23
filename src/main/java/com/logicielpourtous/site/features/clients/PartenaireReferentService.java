@@ -34,11 +34,14 @@ public class PartenaireReferentService {
     private final SocieteGlobaleService societeGlobale;
     private final AtomicLong dernierAvertissement = new AtomicLong(0);
 
-    /** Sans societe globale (usage hors Spring et tests) : la regle du partenaire par defaut reste celle d'avant. */
+    /**
+     * Usage hors Spring et tests : le role de serveur est celui par defaut (MASTER), donc une societe globale
+     * eventuelle serait prise en compte comme sur le Maitre.
+     */
     PartenaireReferentService(LienClientRepository liens, CapaciteSocieteRepository capacites,
             SocieteIdentiteRepository registre, ReglageServeurRepository reglages, String partenaireDefautConfigure) {
         this(liens, capacites, registre, reglages, partenaireDefautConfigure,
-                new SocieteGlobaleService(capacites, registre, new com.logicielpourtous.site.features.commun.ServerRoleProperties()));
+                new SocieteGlobaleService(capacites, liens, registre, new com.logicielpourtous.site.features.commun.ServerRoleProperties()));
     }
 
     @Autowired
@@ -66,6 +69,10 @@ public class PartenaireReferentService {
         if (!ORIGINE_PARTENAIRE.equals(origine) && !ORIGINE_INSCRIPTION.equals(origine)) {
             throw new IllegalArgumentException("Origine invalide : " + origine + " (valeurs permises : "
                     + ORIGINE_PARTENAIRE + ", " + ORIGINE_INSCRIPTION + ").");
+        }
+        if (capacites.existsBySocieteIdAndCapacite(clientSocieteId, TypeCapacite.GLOBALE)
+                || capacites.existsBySocieteIdAndCapacite(partenaireSocieteId, TypeCapacite.GLOBALE)) {
+            throw new IllegalArgumentException("La société globale ne peut être ni cliente ni partenaire référent.");
         }
         if (clientSocieteId.equals(partenaireSocieteId)) {
             throw new IllegalArgumentException("Un partenaire ne peut pas etre son propre referent.");

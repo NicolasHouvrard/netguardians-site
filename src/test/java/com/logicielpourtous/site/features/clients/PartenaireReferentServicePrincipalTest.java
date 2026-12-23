@@ -39,7 +39,7 @@ class PartenaireReferentServicePrincipalTest {
 
     private PartenaireReferentService service(String propriete) {
         return new PartenaireReferentService(liens, capacites, registre, reglages, propriete,
-                new SocieteGlobaleService(capacites, registre, new com.logicielpourtous.site.features.commun.ServerRoleProperties()));
+                new SocieteGlobaleService(capacites, liens, registre, new com.logicielpourtous.site.features.commun.ServerRoleProperties()));
     }
 
     private Long societe(String siren) {

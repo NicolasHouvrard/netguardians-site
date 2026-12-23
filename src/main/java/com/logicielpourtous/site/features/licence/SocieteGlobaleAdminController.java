@@ -50,7 +50,8 @@ public class SocieteGlobaleAdminController {
                 .flatMap(registre::findById).orElse(null);
         model.addAttribute("societeGlobale", actuelle);
         model.addAttribute("societes", registre.findAll(Sort.by("siren")).stream()
-                .filter(s -> s.getSiren() != null && !s.getSiren().isBlank()).toList());
+                .filter(s -> s.getSiren() != null && !s.getSiren().isBlank())
+                .filter(s -> societeGlobaleService.estEligible(s.getId())).toList());
         return "feature/licence/societe-globale";
     }
 
@@ -67,6 +68,9 @@ public class SocieteGlobaleAdminController {
             ra.addFlashAttribute("successMessage", "Société globale désignée.");
         } catch (IllegalArgumentException | IllegalStateException e) {
             ra.addFlashAttribute("errorMessage", e.getMessage());
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            // Deux désignations simultanées : l'unicité en base a tranché.
+            ra.addFlashAttribute("errorMessage", "Une société globale vient d'être désignée ; actualisez la page.");
         }
         return PAGE;
     }
