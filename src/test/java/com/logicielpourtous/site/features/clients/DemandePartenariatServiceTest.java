@@ -298,7 +298,7 @@ class DemandePartenariatServiceTest {
     }
 
     @Test
-    void seulesLesCinqOperationsPubliquesExistentEtAucuneNeChoisitLaSource() {
+    void seulesLesSixOperationsPubliquesExistentEtAucuneNeChoisitLaSource() {
         java.util.Set<String> noms = new java.util.TreeSet<>();
         for (Method m : DemandePartenariatService.class.getDeclaredMethods()) {
             if (java.lang.reflect.Modifier.isPublic(m.getModifiers())) {
@@ -309,8 +309,9 @@ class DemandePartenariatServiceTest {
             }
         }
         // Toute nouvelle méthode publique (donc tout nouveau moyen de créer une demande) doit être relue ici.
-        assertThat(noms).containsExactlyInAnyOrder("deposerParClient", "saisirParPrincipal", "refuser", "enAttente",
-                "deLaSociete");
+        // « accepter » ne crée aucune demande : elle tranche une demande existante.
+        assertThat(noms).containsExactlyInAnyOrder("deposerParClient", "saisirParPrincipal", "refuser", "accepter",
+                "enAttente", "deLaSociete");
         for (Method m : DemandePartenariatRepository.class.getDeclaredMethods()) {
             assertThat(m.getName()).doesNotContainIgnoringCase("source");
         }

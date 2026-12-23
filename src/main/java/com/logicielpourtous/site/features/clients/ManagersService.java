@@ -93,6 +93,33 @@ public class ManagersService {
         return appartenances.save(a);
     }
 
+    /**
+     * Promeut manager un membre EXISTANT de la societe (conversion d'un client en partenaire) : ajoute le role manager
+     * a son appartenance et l'aligne sur le tenant proprietaire de la societe. Idempotent. Refuse un utilisateur qui
+     * n'est pas deja membre : cette methode ne fait jamais entrer quelqu'un dans une societe.
+     */
+    @Transactional
+    public void promouvoirManager(Long userId, Long societeId) {
+        exiger(userId, "L'utilisateur doit etre renseigne.");
+        exiger(societeId, "La societe doit etre renseignee.");
+        Long proprietaireTenantId = verrouillerSociete(societeId);
+        List<Appartenance> siennes = appartenances.findBySocieteIdOrderById(societeId).stream()
+                .filter(a -> userId.equals(a.getUserId())).toList();
+        if (siennes.isEmpty()) {
+            throw new IllegalArgumentException("L'utilisateur " + userId + " n'appartient pas a la societe " + societeId + ".");
+        }
+        Role manager = roleManager();
+        Tenant tenant = proprietaireTenantId == null ? null : tenants.findById(proprietaireTenantId).orElseThrow(
+                () -> new IllegalStateException("Le tenant proprietaire de la societe " + societeId + " est introuvable."));
+        for (Appartenance a : siennes) {
+            a.getRoles().add(manager);
+            if (tenant != null) {
+                a.setTenant(tenant);
+            }
+            appartenances.save(a);
+        }
+    }
+
     /** Retire le statut de manager d'un utilisateur ; refuse s'il laisserait la societe sans manager. */
     @Transactional
     public void retirerRoleManager(Long userId, Long societeId) {

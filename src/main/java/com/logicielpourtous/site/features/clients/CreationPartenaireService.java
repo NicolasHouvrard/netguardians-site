@@ -83,6 +83,19 @@ class CreationPartenaireService {
 	 */
 	@Transactional(propagation = Propagation.REQUIRES_NEW)
 	ResultatPartenaire creer(CreationPartenaire demande) {
+		return executer(demande);
+	}
+
+	/**
+	 * Même création, mais DANS la transaction de l'appelant : tout est annulé avec elle (schéma compris). Si la course
+	 * sur le SIREN est perdue, la transaction de l'appelant est marquée à annuler : il doit alors lever une exception.
+	 */
+	@Transactional(propagation = Propagation.REQUIRED)
+	ResultatPartenaire creerDansLaTransactionDeLAppelant(CreationPartenaire demande) {
+		return executer(demande);
+	}
+
+	private ResultatPartenaire executer(CreationPartenaire demande) {
 		if (demande == null) {
 			throw new IllegalArgumentException("La demande doit être renseignée.");
 		}
@@ -136,15 +149,26 @@ class CreationPartenaireService {
 			return new ResultatPartenaire(SIREN_DEJA_CONNU, null);
 		}
 		Long societeId = societe.getId();
-		CapaciteSociete capacite = new CapaciteSociete();
-		capacite.setSocieteId(societeId);
-		capacite.setCapacite(TypeCapacite.PARTENAIRE);
-		capacites.saveAndFlush(capacite);
+		ajouterCapacitePartenaire(societeId);
 
 		// Compte existant : ni création, ni changement de ses rôles globaux, tenant, nom ou mot de passe.
 		User premier = compteExistant != null ? compteExistant : premierManager.creer(email, nom, tenant.getId());
 		managers.ajouterUtilisateur(premier.getId(), societeId, Set.of());
 
+		initialiserDroitsEtEtat(societeId);
+		return new ResultatPartenaire(CREE, societeId);
+	}
+
+	/** Capacité PARTENAIRE de la société, dans la transaction de l'appelant. */
+	void ajouterCapacitePartenaire(Long societeId) {
+		CapaciteSociete capacite = new CapaciteSociete();
+		capacite.setSocieteId(societeId);
+		capacite.setCapacite(TypeCapacite.PARTENAIRE);
+		capacites.saveAndFlush(capacite);
+	}
+
+	/** Droits de départ (copie du modèle) et état ACTIF d'un nouveau partenaire, dans la transaction de l'appelant. */
+	void initialiserDroitsEtEtat(Long societeId) {
 		// Copie du modèle À CET INSTANT : une modification ultérieure du modèle ne touche pas ce partenaire.
 		Set<String> droitsDeDepart = modele.droits();
 		droits.fixerPlafond(societeId, droitsDeDepart);
@@ -155,7 +179,6 @@ class CreationPartenaireService {
 		etat.setEtat("ACTIF");
 		etat.setDebutValidation(Instant.now());
 		etats.saveAndFlush(etat);
-		return new ResultatPartenaire(CREE, societeId);
 	}
 
 	private static IdentiteSociete identite(CreationPartenaire demande) {

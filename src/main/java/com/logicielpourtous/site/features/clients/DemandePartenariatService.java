@@ -9,17 +9,21 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.logicielpourtous.site.features.commun.Tenant;
+import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.identite.EmailsUtilises;
 import com.logicielpourtous.site.features.identite.NumerosSociete;
 import com.logicielpourtous.site.features.identite.SocieteIdentite;
 import com.logicielpourtous.site.features.identite.SocieteIdentiteRepository;
+import com.logicielpourtous.site.sdk.GestionPartenairesContrat.CreationPartenaire;
+import com.logicielpourtous.site.sdk.GestionPartenairesContrat.ResultatPartenaire;
 
 import jakarta.persistence.EntityManager;
 
 /**
  * Demandes de partenariat : dépôt par un client, saisie par le principal, refus. L'autorisation (client de la
- * session, admin principal) est à la charge de l'appelant. Aucune capacité ni aucun tenant n'est écrit ici : la
- * création n'a lieu qu'à l'acceptation.
+ * session, admin principal) est à la charge de l'appelant. Aucune capacité ni aucun tenant n'est écrit au dépôt : la
+ * création n'a lieu qu'à l'acceptation ({@link #accepter}).
  */
 @Service
 public class DemandePartenariatService {
@@ -37,10 +41,26 @@ public class DemandePartenariatService {
     private final EmailsUtilises emailsUtilises;
     private final EntityManager em;
     private final Clock horloge;
+    private final ValidationDemandePartenariat garde;
+    private final CreationPartenaireService creation;
+    private final ConversionClientEnPartenaireService conversion;
+    private final TenantRepository tenants;
+
+    /** Issue d'une acceptation. */
+    public enum IssueAcceptation {
+        /** Source PRINCIPAL : société, tenant et premier manager créés. */
+        CREE,
+        /** Source CLIENT : la société cliente existante est devenue partenaire. */
+        CONVERTI,
+        /** La garde de validation a refusé : rien n'est écrit, la demande reste en attente. */
+        REFUSEE_PAR_LA_GARDE
+    }
 
     public DemandePartenariatService(DemandePartenariatRepository demandes, SocieteIdentiteRepository registre,
             CapaciteSocieteRepository capacites, LienClientRepository liens, PartenaireReferentService referent,
-            EmailsUtilises emailsUtilises, EntityManager em, Clock horloge) {
+            EmailsUtilises emailsUtilises, EntityManager em, Clock horloge, ValidationDemandePartenariat garde,
+            CreationPartenaireService creation, ConversionClientEnPartenaireService conversion,
+            TenantRepository tenants) {
         this.demandes = demandes;
         this.registre = registre;
         this.capacites = capacites;
@@ -49,6 +69,10 @@ public class DemandePartenariatService {
         this.emailsUtilises = emailsUtilises;
         this.em = em;
         this.horloge = horloge;
+        this.garde = garde;
+        this.creation = creation;
+        this.conversion = conversion;
+        this.tenants = tenants;
     }
 
     /**
@@ -126,6 +150,141 @@ public class DemandePartenariatService {
         d.setTranchePar(qui);
         d.setTrancheA(Instant.now(horloge));
         demandes.save(d);
+    }
+
+    /**
+     * Acceptation d'une demande en attente : crée le partenaire (source PRINCIPAL) ou convertit la société cliente
+     * (source CLIENT), puis le rattache au principal de CE serveur. Une seule transaction : toute erreur annule tout
+     * (schéma compris) et la demande reste en attente. La demande est verrouillée : deux acceptations simultanées ne
+     * créent qu'un partenaire, la seconde reçoit une {@link IllegalStateException}. La garde est consultée avant toute
+     * écriture ; l'état du monde (SIREN, e-mail, société cliente) est revérifié ici, pas seulement au dépôt.
+     * L'autorisation (admin principal) est à la charge de l'appelant.
+     *
+     * @throws IllegalStateException demande déjà traitée, ou devenue inacceptable (aucune écriture)
+     */
+    @Transactional
+    public IssueAcceptation accepter(Long demandeId, String auteur) {
+        if (demandeId == null) {
+            throw new IllegalArgumentException("La demande doit être renseignée.");
+        }
+        String qui = obligatoire(auteur, "L'auteur de l'acceptation doit être renseigné.", MAX,
+                "L'auteur de l'acceptation est trop long.");
+        DemandePartenariat d = demandes.findWithLockById(demandeId)
+                .orElseThrow(() -> new IllegalArgumentException("Demande inconnue : " + demandeId));
+        if (!DemandePartenariat.EN_ATTENTE.equals(d.getStatut())) {
+            throw new IllegalStateException("La demande " + demandeId + " est déjà traitée (" + d.getStatut() + ").");
+        }
+        // La garde reçoit une copie : elle ne peut pas modifier la demande persistée.
+        if (!garde.verifier(copie(d)).acceptable()) {
+            return IssueAcceptation.REFUSEE_PAR_LA_GARDE;
+        }
+        Long principal = principal();
+        SocieteIdentite societePrincipale = registre.findById(principal)
+                .orElseThrow(() -> new IllegalStateException("Le partenaire principal de ce serveur est introuvable."));
+        boolean globale = capacites.existsBySocieteIdAndCapacite(principal, TypeCapacite.GLOBALE);
+        Long tenantPrincipal = globale ? null : societePrincipale.getProprietaireTenantId();
+        if (tenantPrincipal != null && tenants.findById(tenantPrincipal)
+                .map(t -> t.getTenantPartenaireId() != null).orElse(true)) {
+            throw new IllegalStateException("Le partenaire principal dépend lui-même d'un autre partenaire : "
+                    + "la hiérarchie n'a qu'un seul niveau.");
+        }
+
+        Long societeId;
+        IssueAcceptation issue;
+        if (DemandePartenariat.SOURCE_CLIENT.equals(d.getSource())) {
+            societeId = reverifierClient(d);
+            conversion.convertir(societeId, d.getEmail(), d.getNomContact(), d.getRaisonSociale());
+            issue = IssueAcceptation.CONVERTI;
+        }
+        else if (DemandePartenariat.SOURCE_PRINCIPAL.equals(d.getSource())) {
+            reverifierPrincipal(d);
+            ResultatPartenaire r = creation.creerDansLaTransactionDeLAppelant(
+                    new CreationPartenaire(d.getSiren(), null, d.getRaisonSociale(), d.getEmail(), d.getNomContact(), false));
+            if (!"CREE".equals(r.issue())) {
+                // L'exception annule la transaction : demande inchangée, rien n'est conservé.
+                throw new IllegalStateException("La création du partenaire a été refusée (" + r.issue() + ").");
+            }
+            societeId = r.societeId();
+            issue = IssueAcceptation.CREE;
+            if (!globale) {
+                // Le nouveau partenaire est aussi rattaché au principal par un lien de client (arbre des partenaires).
+                referent.rattacher(societeId, principal, PartenaireReferentService.ORIGINE_PARTENAIRE);
+            }
+        }
+        else {
+            throw new IllegalStateException("Cette source de demande ne peut pas être acceptée.");
+        }
+        if (tenantPrincipal != null) {
+            rattacherLeTenantAuPrincipal(societeId, tenantPrincipal);
+        }
+        d.setStatut(DemandePartenariat.ACCEPTEE);
+        d.setTranchePar(qui);
+        d.setTrancheA(Instant.now(horloge));
+        demandes.save(d);
+        return issue;
+    }
+
+    private Long principal() {
+        try {
+            return referent.partenaireDefaut();
+        }
+        catch (PartenaireDefautAbsentException e) {
+            throw new IllegalStateException("Le partenaire principal de ce serveur n'est pas configuré : "
+                    + "l'acceptation est impossible pour le moment.");
+        }
+    }
+
+    /** La société cliente doit toujours exister avec le SIREN de la demande (la conversion revérifie le reste). */
+    private Long reverifierClient(DemandePartenariat d) {
+        Long societeId = d.getSocieteDemandeuseId();
+        if (societeId == null) {
+            throw new IllegalStateException("La demande n'a pas de société demandeuse.");
+        }
+        SocieteIdentite societe = registre.findById(societeId)
+                .orElseThrow(() -> new IllegalStateException("La société demandeuse n'existe plus."));
+        if (!d.getSiren().equals(societe.getSiren()) || !NumerosSociete.sirenValide(societe.getSiren())) {
+            throw new IllegalStateException("Le SIREN de la société demandeuse a changé depuis le dépôt.");
+        }
+        return societeId;
+    }
+
+    /** Source PRINCIPAL : le SIREN doit toujours être inconnu et l'adresse e-mail libre. */
+    private void reverifierPrincipal(DemandePartenariat d) {
+        if (!NumerosSociete.sirenValide(d.getSiren())) {
+            throw new IllegalStateException("Le SIREN de la demande n'est pas valide.");
+        }
+        if (registre.findBySiren(d.getSiren()).isPresent()) {
+            throw new IllegalStateException("Ce SIREN est désormais connu sur ce serveur.");
+        }
+        if (emailsUtilises.estUtilise(d.getEmail())) {
+            throw new IllegalStateException("Cette adresse e-mail est désormais utilisée.");
+        }
+    }
+
+    /** Le tenant du nouveau partenaire dépend du tenant du principal (un seul niveau). */
+    private void rattacherLeTenantAuPrincipal(Long societeId, Long tenantPrincipal) {
+        Long tenantId = registre.findById(societeId).map(SocieteIdentite::getProprietaireTenantId).orElse(null);
+        if (tenantId == null || tenantId.equals(tenantPrincipal)) {
+            throw new IllegalStateException("Le nouveau partenaire n'a pas de tenant propre.");
+        }
+        Tenant t = tenants.findById(tenantId)
+                .orElseThrow(() -> new IllegalStateException("Le tenant du nouveau partenaire est introuvable."));
+        t.setTenantPartenaireId(tenantPrincipal);
+        tenants.save(t);
+    }
+
+    private static DemandePartenariat copie(DemandePartenariat d) {
+        DemandePartenariat c = new DemandePartenariat();
+        c.setId(d.getId());
+        c.setSource(d.getSource());
+        c.setSocieteDemandeuseId(d.getSocieteDemandeuseId());
+        c.setSiren(d.getSiren());
+        c.setRaisonSociale(d.getRaisonSociale());
+        c.setEmail(d.getEmail());
+        c.setNomContact(d.getNomContact());
+        c.setStatut(d.getStatut());
+        c.setCreeA(d.getCreeA());
+        return c;
     }
 
     @Transactional(readOnly = true)
