@@ -27,8 +27,9 @@ import com.logicielpourtous.site.sdk.GestionPartenairesContrat.ResultatPartenair
  *       l'avertissement « partenaire principal non résolu » ;</li>
  *   <li>valeur absente ou invalide : {@link Resultat#DONNEES_INCOMPLETES} ; serveur Maître : {@link Resultat#SERVEUR_MAITRE}.</li>
  * </ul>
- * Idempotent. Deux appels simultanés ne créent qu'un partenaire : un verrou local sérialise le contrôle et la
- * création, et l'unicité du SIREN en base tranche toute course restante. Ni la raison sociale ni l'e-mail ne sont
+ * Idempotent. Deux appels simultanés dans la même JVM ne créent qu'un partenaire : un verrou local sérialise le
+ * contrôle et la création. Entre deux instances, l'index unique du SIREN garantit l'unicité : la seconde création échoue
+ * (exception remontée à l'appelant) et est annulée en entier, schéma compris ; le tirage suivant trouve la société. Ni la raison sociale ni l'e-mail ne sont
  * journalisés.
  */
 @Service
@@ -99,7 +100,7 @@ public final class CreationPartenairePrincipalService {
                 return Resultat.CREE;
             }
             if ("SIREN_DEJA_CONNU".equals(r.issue())) {
-                // Course avec une autre création du même SIREN : on relit l'état définitif.
+                // SIREN (ou TVA) déjà connu au contrôle préalable de la création : on relit l'état définitif.
                 Resultat apres = etatExistant(sirenNormalise);
                 return apres != null ? apres : Resultat.CREATION_REFUSEE;
             }

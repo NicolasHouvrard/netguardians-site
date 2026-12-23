@@ -3,6 +3,7 @@ package com.logicielpourtous.site.features.licence;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -121,5 +122,54 @@ class SynchronisationPartenairePrincipalCreationTest {
         service.synchroniser();
         assertThat(ligne.getPartenairePrincipalRaisonSociale()).isNull();
         assertThat(ligne.getPartenairePrincipalEmail()).isEqualTo("contact@exemple.fr");
+    }
+
+    @Test
+    void unNouveauSirenNeReutiliseJamaisLesValeursDeLAncien() {
+        maitreRepond("123456789", "Société A", "a@exemple.fr");
+        service.synchroniser();
+        maitreRepond("812345678", null, null);
+
+        service.synchroniser();
+
+        verify(creation, never()).creerSiAbsent(eq("812345678"), any(), any());
+        assertThat(ligne.getPartenairePrincipalSiren()).isEqualTo("812345678");
+        assertThat(ligne.getPartenairePrincipalRaisonSociale()).isNull();
+        assertThat(ligne.getPartenairePrincipalEmail()).isNull();
+    }
+
+    @Test
+    void unNouveauSirenSansEmailNeCreeRienMemeAvecUneRaisonSociale() {
+        maitreRepond("123456789", "Société A", "a@exemple.fr");
+        service.synchroniser();
+        maitreRepond("812345678", "Société B", null);
+
+        service.synchroniser();
+
+        verify(creation, never()).creerSiAbsent(eq("812345678"), any(), any());
+        assertThat(ligne.getPartenairePrincipalEmail()).isNull();
+    }
+
+    @Test
+    void unServeurDejaDesignePourUnAutreSirenNeCreeRienPourUnNouveauSiren() {
+        maitreRepond("123456789", "Société A", "a@exemple.fr");
+        service.synchroniser();
+        maitreRepond("812345678", "Société B", "b@exemple.fr");
+
+        service.synchroniser();
+
+        verify(creation, never()).creerSiAbsent(eq("812345678"), any(), any());
+        assertThat(ligne.getPartenairePrincipalSiren()).isEqualTo("812345678");
+    }
+
+    @Test
+    void unSirenDejaRangeSansValeursPeutEtreCreeQuandLesValeursArrivent() {
+        ligne = new ReglageServeur();
+        ligne.setPartenairePrincipalSiren("123456789");
+        maitreRepond("123456789", "Société A", "a@exemple.fr");
+
+        service.synchroniser();
+
+        verify(creation).creerSiAbsent("123456789", "Société A", "a@exemple.fr");
     }
 }

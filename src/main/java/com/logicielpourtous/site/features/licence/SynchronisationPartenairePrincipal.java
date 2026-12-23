@@ -76,14 +76,21 @@ public class SynchronisationPartenairePrincipal {
         String email = nettoyer(lu.get().email(), "e-mail");
         ReglageServeur ligne = reglages.findById(ReglageServeur.ID_UNIQUE).orElse(null);
         String ancien = ligne == null ? null : ligne.getPartenairePrincipalSiren();
-        // Une valeur recue null n'efface jamais la valeur deja rangee.
+        // Une valeur recue null n'efface jamais la valeur deja rangee POUR LE MEME SIREN ; pour un autre SIREN, les
+        // valeurs rangees appartiennent a une autre designation et ne sont jamais reutilisees.
+        boolean memeSiren = ligne != null && siren.equals(ancien);
         String raisonFinale = raisonSociale != null ? raisonSociale
-                : (ligne == null ? null : ligne.getPartenairePrincipalRaisonSociale());
-        String emailFinal = email != null ? email : (ligne == null ? null : ligne.getPartenairePrincipalEmail());
+                : (memeSiren ? ligne.getPartenairePrincipalRaisonSociale() : null);
+        String emailFinal = email != null ? email : (memeSiren ? ligne.getPartenairePrincipalEmail() : null);
+        // Creation seulement au premier enrolement (aucun SIREN range) ou pour la meme designation : sur un serveur deja
+        // designe pour un autre SIREN, un SIREN inconnu ne cree rien (la banniere signale la societe non resolue).
+        boolean premierEnrolement = ancien == null || ancien.isBlank() || ancien.equals(siren);
         if (ligne != null && siren.equals(ancien)
                 && Objects.equals(raisonFinale, ligne.getPartenairePrincipalRaisonSociale())
                 && Objects.equals(emailFinal, ligne.getPartenairePrincipalEmail())) {
-            creerSiPossible(siren, raisonFinale, emailFinal);
+            if (premierEnrolement) {
+                creerSiPossible(siren, raisonFinale, emailFinal);
+            }
             return;
         }
         if (ligne == null) {
@@ -96,7 +103,9 @@ public class SynchronisationPartenairePrincipal {
         reglages.save(ligne);
         // Ni la raison sociale ni l'e-mail ne sont journalises.
         log.info("Partenaire principal du serveur : ancien={} nouveau={}", ancien, siren);
-        creerSiPossible(siren, raisonFinale, emailFinal);
+        if (premierEnrolement) {
+            creerSiPossible(siren, raisonFinale, emailFinal);
+        }
     }
 
     /**

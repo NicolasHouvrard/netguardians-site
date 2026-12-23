@@ -27,6 +27,7 @@ import com.logicielpourtous.site.features.commun.ServerRoleProperties;
 import com.logicielpourtous.site.features.identite.NumerosSociete;
 import com.logicielpourtous.site.features.identite.SocieteIdentiteRepository;
 import com.logicielpourtous.site.features.licence.ReglageServeurRepository;
+import com.logicielpourtous.site.support.TenantsDeTest;
 
 /** Premier enrôlement : création du partenaire principal. Sans transaction de test (écritures réelles, nettoyées ensuite). */
 @SpringBootTest
@@ -43,6 +44,7 @@ class CreationPartenairePrincipalServiceTest {
     private CreationPartenairePrincipalService service;
     private final List<String> sirens = new ArrayList<>();
     private final List<String> emails = new ArrayList<>();
+    private final List<Long> tenantsCrees = new ArrayList<>();
 
     @BeforeEach
     void preparer() {
@@ -62,6 +64,7 @@ class CreationPartenairePrincipalServiceTest {
             jdbc.update("DELETE FROM users_roles WHERE user_id IN (SELECT id FROM users WHERE email = ?)", email);
             jdbc.update("DELETE FROM users WHERE email = ?", email);
         }
+        TenantsDeTest.supprimer(jdbc, tenantsCrees);
         for (String siren : sirens) {
             for (Long id : jdbc.queryForList("SELECT id FROM societes_identites WHERE siren = ?", Long.class, siren)) {
                 Long tenant = jdbc.queryForObject("SELECT proprietaire_tenant_id FROM societes_identites WHERE id = ?",
@@ -280,4 +283,49 @@ class CreationPartenairePrincipalServiceTest {
         assertThat(referent.sirenAttenduNonResolu()).isEmpty();
     }
 
+    private Long compteExistant(String email, boolean actif, boolean avecAppartenance) {
+        Long tenant = TenantsDeTest.premier(jdbc, tenantsCrees);
+        Long user = jdbc.queryForObject("INSERT INTO users (email, full_name, password, active, must_change_password, tenant_id) "
+                + "VALUES (?, 'Compte Existant', 'x', ?, false, ?) RETURNING id", Long.class, email, actif, tenant);
+        if (avecAppartenance) {
+            jdbc.update("INSERT INTO appartenances (user_id, tenant_id) VALUES (?, ?)", user, tenant);
+        }
+        return user;
+    }
+
+    @Test
+    void unCompteActifExistantAvecAppartenanceEstRattacheSansEtreCree() {
+        String siren = siren();
+        String email = email();
+        Long user = compteExistant(email, true, true);
+        long utilisateurs = compter("users");
+
+        assertThat(service.creerSiAbsent(siren, "Maison Rattachee SARL", email))
+                .isEqualTo(CreationPartenairePrincipalService.Resultat.CREE);
+
+        assertThat(compter("users")).isEqualTo(utilisateurs);
+        Long id = jdbc.queryForObject("SELECT id FROM societes_identites WHERE siren = ?", Long.class, siren);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM appartenances WHERE user_id = ? AND societe_id = ?",
+                Long.class, user, id)).isEqualTo(1L);
+    }
+
+    @Test
+    void unCompteInactifOuSansAppartenanceDonneCreationRefuseeSansRienEcrire() {
+        for (boolean[] cas : new boolean[][] { { false, true }, { true, false } }) {
+            String siren = siren();
+            String email = email();
+            compteExistant(email, cas[0], cas[1]);
+            long tenants = compter("tenants");
+            long societes = compter("societes_identites");
+            long schemas = schemas();
+
+            assertThat(service.creerSiAbsent(siren, "Maison Refusee SARL", email))
+                    .isEqualTo(CreationPartenairePrincipalService.Resultat.CREATION_REFUSEE);
+
+            assertThat(compter("tenants")).isEqualTo(tenants);
+            assertThat(compter("societes_identites")).isEqualTo(societes);
+            assertThat(schemas()).isEqualTo(schemas);
+            assertThat(societesDeSiren(siren)).isZero();
+        }
+    }
 }
