@@ -45,8 +45,18 @@ public class DemandeServeurPrincipalController {
                            @RequestParam(required = false) String email,
                            @RequestParam(required = false) String motif, RedirectAttributes ra) {
         exigerPrincipal();
-        DemandeServeurValidation.Demande demande = DemandeServeurValidation.valider(siren, raisonSociale, email, motif);
+        // Le navigateur envoie les sauts de ligne en CR LF (2 caracteres) alors que sa limite les compte pour 1.
+        String motifNormalise = motif == null ? null : motif.replace("\r\n", "\n");
+        DemandeServeurValidation.Demande demande = DemandeServeurValidation.valider(siren, raisonSociale, email,
+                motifNormalise);
         if (demande == null) {
+            // Saisie conservee pour le formulaire (affichee avec th:value / th:text, donc echappee).
+            java.util.Map<String, String> saisie = new java.util.HashMap<>();
+            saisie.put("siren", siren);
+            saisie.put("raisonSociale", raisonSociale);
+            saisie.put("email", email);
+            saisie.put("motif", motif);
+            ra.addFlashAttribute("saisie", saisie);
             ra.addFlashAttribute("errorMessage", "Demande invalide : vérifiez le SIREN (9 chiffres), la raison sociale "
                     + "(255 caractères au plus), l'e-mail et le motif (1000 caractères au plus).");
             return PAGE;
@@ -62,6 +72,8 @@ public class DemandeServeurPrincipalController {
             case LIMITE_ATTEINTE -> ra.addFlashAttribute("errorMessage",
                     "Trop de demandes en attente de traitement : patientez avant d'en déposer une autre.");
             case REFUSEE -> ra.addFlashAttribute("errorMessage", "Le Maître a refusé cette demande.");
+            case CLE_NON_ACCEPTEE -> ra.addFlashAttribute("errorMessage",
+                    "Ce serveur n'est plus reconnu par le Maître (clé de licence refusée) : contactez l'administrateur du Maître.");
             case INDISPONIBLE -> ra.addFlashAttribute("errorMessage",
                     "Le Maître est injoignable pour le moment : réessayez plus tard.");
         }

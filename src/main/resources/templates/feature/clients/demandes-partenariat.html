@@ -8,6 +8,10 @@
 
     <div class="d-flex align-items-center gap-3 mb-4">
         <h4 class="mb-0"><i class="fas fa-handshake me-2 text-primary"></i>Demandes de partenariat</h4>
+        <!-- Cet ecran est reserve a l'admin principal, seul autorise a demander un nouveau serveur. -->
+        <a th:href="@{/intra/licence/nouveau-serveur}" class="btn btn-sm btn-outline-secondary ms-auto">
+            <i class="fas fa-server me-1"></i>Demander un nouveau serveur
+        </a>
     </div>
 
     <div th:if="${successMessage}" class="alert alert-success alert-dismissible fade show">

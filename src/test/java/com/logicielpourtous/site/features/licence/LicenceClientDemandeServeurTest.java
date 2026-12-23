@@ -85,6 +85,13 @@ class LicenceClientDemandeServeurTest {
     }
 
     @Test
+    void uneCleNonAccepteeNEstPasUneIndisponibilite() {
+        statut = 401;
+        assertThat(client.envoyerDemandeServeur("732829320", "A", "a@exemple.test", "m"))
+                .isEqualTo(LicenceClient.ResultatDemandeServeur.CLE_NON_ACCEPTEE);
+    }
+
+    @Test
     void toutAutreEchecEstIndisponible() {
         statut = 500;
         assertThat(client.envoyerDemandeServeur("732829320", "A", "a@exemple.test", "m"))

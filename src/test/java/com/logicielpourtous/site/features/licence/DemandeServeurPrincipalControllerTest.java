@@ -105,6 +105,50 @@ class DemandeServeurPrincipalControllerTest {
     }
 
     @Test
+    void uneCleNonAccepteeDonneUnMessageDistinctDeLIndisponibilite() throws Exception {
+        when(licenceClient.envoyerDemandeServeur(anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(LicenceClient.ResultatDemandeServeur.CLE_NON_ACCEPTEE);
+        var flash = mockMvc.perform(post(PAGE).with(user(adminPrincipal())).with(csrf())
+                        .param("siren", "732829320").param("raisonSociale", "Acme").param("email", "a@exemple.test")
+                        .param("motif", "m"))
+                .andReturn().getFlashMap();
+        String message = String.valueOf(flash.get("errorMessage"));
+        org.assertj.core.api.Assertions.assertThat(message).contains("reconnu").doesNotContain("injoignable");
+    }
+
+    @Test
+    void lesSautsDeLigneDuNavigateurNeComptentQueParUnCaractere() throws Exception {
+        when(licenceClient.envoyerDemandeServeur(anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(LicenceClient.ResultatDemandeServeur.ENVOYEE);
+        String motif = "a\r\n".repeat(500); // 1000 caracteres cote navigateur, 1500 une fois envoyes
+        mockMvc.perform(post(PAGE).with(user(adminPrincipal())).with(csrf())
+                        .param("siren", "732829320").param("raisonSociale", "Acme").param("email", "a@exemple.test")
+                        .param("motif", motif))
+                .andExpect(flash().attributeExists("successMessage"));
+        verify(licenceClient).envoyerDemandeServeur("732829320", "Acme", "a@exemple.test", "a\n".repeat(500));
+    }
+
+    @Test
+    void laSaisieEstConserveeEtEchappeeApresUneErreur() throws Exception {
+        var flash = mockMvc.perform(post(PAGE).with(user(adminPrincipal())).with(csrf())
+                        .param("siren", "000").param("raisonSociale", "<b>Acme</b>").param("email", "a@exemple.test")
+                        .param("motif", "mon motif"))
+                .andExpect(flash().attributeExists("errorMessage"))
+                .andReturn().getFlashMap();
+        String html = mockMvc.perform(get(PAGE).with(user(adminPrincipal())).flashAttrs(flash))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(html).contains("&lt;b&gt;Acme&lt;/b&gt;").contains("mon motif")
+                .doesNotContain("<b>Acme</b>");
+    }
+
+    @Test
+    void lEcranDesDemandesDePartenariatPorteLeLienVersLaDemandeDeServeur() throws Exception {
+        String html = mockMvc.perform(get("/intra/demandes-partenariat").with(user(adminPrincipal())))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(html).contains("href=\"/intra/licence/nouveau-serveur\"");
+    }
+
+    @Test
     void unSirenInvalideNEstMemePasEnvoye() throws Exception {
         mockMvc.perform(post(PAGE).with(user(adminPrincipal())).with(csrf())
                         .param("siren", "834567890").param("raisonSociale", "Acme").param("email", "a@exemple.test")

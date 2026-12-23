@@ -270,13 +270,13 @@ public class LicenceClient implements com.logicielpourtous.site.features.commun.
     }
 
     /** Issue de l'envoi d'une demande de nouveau serveur au Maitre. */
-    public enum ResultatDemandeServeur { ENVOYEE, LIMITE_ATTEINTE, REFUSEE, INDISPONIBLE }
+    public enum ResultatDemandeServeur { ENVOYEE, LIMITE_ATTEINTE, REFUSEE, CLE_NON_ACCEPTEE, INDISPONIBLE }
 
     /**
      * Signale au Maitre qu'un nouveau serveur est souhaite ({@code POST /api/licence/demandes-serveur}, meme cle API que les
      * autres appels ; le serveur demandeur est deduit de la cle cote Maitre, jamais du corps). Jamais rejouee
      * automatiquement. 200 = {@link ResultatDemandeServeur#ENVOYEE}, 429 = {@code LIMITE_ATTEINTE}, 400 ou 403 =
-     * {@code REFUSEE}, tout autre echec (pas de cle, Maitre injoignable, 5xx) = {@code INDISPONIBLE}. Ni la cle ni le
+     * {@code REFUSEE}, 401 = {@code CLE_NON_ACCEPTEE} (cle revoquee ou inconnue du Maitre), tout autre echec (pas de cle, Maitre injoignable, 5xx) = {@code INDISPONIBLE}. Ni la cle ni le
      * contenu ne sont journalises.
      */
     public ResultatDemandeServeur envoyerDemandeServeur(String siren, String raisonSociale, String email, String motif) {
@@ -305,6 +305,9 @@ public class LicenceClient implements com.logicielpourtous.site.features.commun.
             log.warn("Demande de serveur : refusée ou en échec côté Maître ({})", code);
             if (code == 429) {
                 return ResultatDemandeServeur.LIMITE_ATTEINTE;
+            }
+            if (code == 401) {
+                return ResultatDemandeServeur.CLE_NON_ACCEPTEE;
             }
             return code == 400 || code == 403 ? ResultatDemandeServeur.REFUSEE : ResultatDemandeServeur.INDISPONIBLE;
         } catch (RuntimeException e) {

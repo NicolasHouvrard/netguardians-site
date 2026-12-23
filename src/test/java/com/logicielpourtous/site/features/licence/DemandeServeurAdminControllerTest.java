@@ -91,6 +91,13 @@ class DemandeServeurAdminControllerTest {
     }
 
     @Test
+    void lEcranDeFederationPorteLeLienVersLesDemandes() throws Exception {
+        String html = mockMvc.perform(get("/intra/licence/federation").with(user(principal("ADMIN", "ADMIN_SERVEUR"))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("href=\"/intra/licence/demandes-serveur\"");
+    }
+
+    @Test
     void refuserMarqueLaDemandeRefusee() throws Exception {
         DemandeServeur d = demande("Acme", "m");
         mockMvc.perform(post(PAGE + "/" + d.getId() + "/refuser").with(user(principal("ADMIN", "ADMIN_SERVEUR")))
