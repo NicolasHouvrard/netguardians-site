@@ -133,3 +133,32 @@
 - [ ] **Étape 1 :** lancer la suite complète (lanceur sans argument, journal `scratchpad/correctif-.log`) ; attendu : `BUILD SUCCESS`, 0 échec.
 - [ ] **Étape 2 :** vérifier `git diff` : aucune trace de secret, aucun texte décrivant une faille non corrigée, `V25` intacte.
 - [ ] **Étape 3 : commit** des éventuels correctifs de la revue ; ne pas pousser.
+
+### Task 10: Rôle dédié pour les écrans du principal
+
+**Décision utilisateur (2026-12-23)** : remplacer l'exigence ROLE_ADMIN des écrans du principal par un rôle dédié, donné au premier gestionnaire du principal. (Annule la décision « voulu » du matin.)
+
+**Files:** migration `V35__role_gestionnaire_principal.sql` (même modèle que V33), `SecurityConfig`, `FicheAcces.estAdminPrincipal`/contrôleurs `DemandesPartenariatPrincipalController` et `DemandeServeurPrincipalController`, `PremierManagerService`/`ManagersService`, tuile `AppsAdvice`, spec (retirer la phrase « droits des écrans du principal »).
+
+**Interfaces:**
+- Nouveau rôle `ROLE_GESTIONNAIRE_PRINCIPAL`, attribué automatiquement au premier gestionnaire créé pour le principal (`PremierManagerService`), attribuable ensuite par un ADMIN ; jamais attribuable par un manager client (cf. règle V33 pour ROLE_GESTIONNAIRE_PARTENAIRE).
+- Les 6 routes `/intra/demandes-partenariat**` et `/intra/licence/nouveau-serveur**` : accès = (ROLE_ADMIN **ou** ROLE_GESTIONNAIRE_PRINCIPAL) ET `estAdminPrincipal()` (société active = société principale du serveur, ou accès historique ADMIN sans société active). Le rôle seul ne suffit JAMAIS : un porteur du rôle dans une autre société est refusé (403).
+- La tuile `AppsAdvice` et les liens suivent la même règle.
+
+- [ ] Tests d'abord (vus échouer) : porteur du rôle + société principale = accès ; porteur du rôle dans une autre société = 403 ; porteur sans société active = 403 ; ADMIN comme avant ; manager client ne peut pas attribuer le rôle ; premier gestionnaire créé reçoit le rôle ; migration ne touche aucune donnée existante hors ajout du rôle ; CSRF inchangé.
+- [ ] Implémenter, lancer les suites touchées (une commande Maven à la fois), commiter.
+
+### Task 11: Enregistrement automatique du serveur approuvé
+
+**Décision utilisateur (2026-12-23)** : « Enregistrement auto » — quand la société globale (ADMIN_SERVEUR) **approuve** une demande de nouveau serveur, le Maître crée tout seul la fiche serveur + sa licence, avec le demandeur comme futur partenaire principal (SIREN, raison sociale, e-mail de la demande → `PartenairePrincipalMaitreService.definir`). L'installation réelle de la machine reste manuelle. Cela remplace le « choix B » (le demandeur ne devenait pas principal) ; le refus reste possible.
+
+**Files:** `DemandeServeurAdminController` (action « approuver » à côté de refuser), un service Maître `DemandeServeurService.approuver(id, auteur)` appelant les services existants de création de serveur/licence et de désignation du principal, migration `V36__demandes_serveur_approuvee.sql` si une colonne (serveur créé, date) est nécessaire, gabarit `demandes-serveur.html`, spec.
+
+**Interfaces:**
+- `approuver` : réservé à ROLE_ADMIN_SERVEUR, auteur de session, une seule fois (verrou + statut RECUE → TRAITEE), transaction unique : si la création ou la désignation échoue (SIREN déjà principal d'un autre serveur, société d'un autre type, e-mail déjà utilisé), RIEN n'est écrit, la demande reste RECUE et l'écran affiche un message fixe (jamais un texte technique).
+- Un SIREN ne peut être principal de deux serveurs (règle existante de la désignation) ; l'ancien « marquer traitée à la main » reste disponible pour le cas où le serveur est créé hors de cet écran.
+- La création de serveur réutilise le chemin existant de l'écran `/intra/licence/serveurs` (aucune nouvelle logique de licence dupliquée) ; la licence ouverte est du même type que celle d'une création manuelle ; clé API générée par le mécanisme existant, jamais affichée dans les journaux ni renvoyée au demandeur.
+- Garde pluggable : `ApprobationServeur` (interface, implémentation actuelle = approbation manuelle par l'ADMIN_SERVEUR) pour brancher plus tard un paiement/une règle automatique sans toucher au reste.
+
+- [ ] Tests d'abord (vus échouer) : approbation crée serveur+licence+principal désigné ; double approbation impossible (concurrence) ; échec partiel = rien d'écrit ; simple ADMIN = 403 ; auteur de session ; SIREN déjà principal ailleurs = refus propre ; XSS ; aucune clé API dans la réponse/journal.
+- [ ] Implémenter, lancer les suites touchées, commiter.
