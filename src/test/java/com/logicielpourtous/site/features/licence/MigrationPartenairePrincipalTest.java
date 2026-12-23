@@ -127,4 +127,20 @@ class MigrationPartenairePrincipalTest {
         assertThatThrownBy(() -> jdbc.update("INSERT INTO reglages_serveur (id) VALUES (2)"))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
+
+    @Test
+    void uneLigneExistanteAvantV31ADoitCreationAutoriseeFaux() throws Exception {
+        jdbc.update("DELETE FROM reglages_serveur");
+        jdbc.update("INSERT INTO reglages_serveur (id, partenaire_principal_siren) VALUES (1, '123456789')");
+        jdbc.execute("ALTER TABLE reglages_serveur DROP COLUMN creation_autorisee");
+        jdbc.update("UPDATE reglages_serveur SET recu_a = recu_a");
+
+        String sql = new String(new ClassPathResource("db/migration/V31__reglages_serveur_creation_autorisee.sql")
+                .getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        jdbc.execute(sql);
+        jdbc.execute(sql); // idempotente
+
+        assertThat(jdbc.queryForObject("SELECT creation_autorisee FROM reglages_serveur WHERE id = 1", Boolean.class))
+                .isFalse();
+    }
 }

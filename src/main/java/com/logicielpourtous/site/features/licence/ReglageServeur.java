@@ -33,6 +33,13 @@ public class ReglageServeur {
     @Column(name = "partenaire_principal_email", length = 255)
     private String partenairePrincipalEmail;
 
+    /**
+     * Vrai quand le serveur peut creer la societe du partenaire principal : au premier enrolement (SIREN range passe de
+     * vide a une valeur), jusqu'a ce que la creation aboutisse ; faux des qu'un SIREN non vide est remplace par un autre.
+     */
+    @Column(name = "creation_autorisee", nullable = false)
+    private boolean creationAutorisee;
+
     @Column(name = "recu_a", nullable = false)
     private Instant recuA = Instant.now();
 }

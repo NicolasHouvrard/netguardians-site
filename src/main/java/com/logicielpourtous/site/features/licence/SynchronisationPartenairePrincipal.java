@@ -82,39 +82,43 @@ public class SynchronisationPartenairePrincipal {
         String raisonFinale = raisonSociale != null ? raisonSociale
                 : (memeSiren ? ligne.getPartenairePrincipalRaisonSociale() : null);
         String emailFinal = email != null ? email : (memeSiren ? ligne.getPartenairePrincipalEmail() : null);
-        // Creation seulement au premier enrolement (aucun SIREN range) ou pour la meme designation : sur un serveur deja
-        // designe pour un autre SIREN, un SIREN inconnu ne cree rien (la banniere signale la societe non resolue).
-        boolean premierEnrolement = ancien == null || ancien.isBlank() || ancien.equals(siren);
-        if (ligne != null && siren.equals(ancien)
+        // Autorisation de creer, rangee avec la ligne (jamais deduite du seul SIREN courant) : vraie au premier enrolement
+        // (SIREN range vide), fausse des qu'un SIREN non vide en remplace un autre, conservee sinon jusqu'a ce que la
+        // creation aboutisse. Une ligne anterieure a cette regle vaut faux (echec ferme).
+        boolean ancienVide = ancien == null || ancien.isBlank();
+        boolean autorisee = ancienVide ? true : (memeSiren && ligne.isCreationAutorisee());
+        boolean inchange = ligne != null && memeSiren
                 && Objects.equals(raisonFinale, ligne.getPartenairePrincipalRaisonSociale())
-                && Objects.equals(emailFinal, ligne.getPartenairePrincipalEmail())) {
-            if (premierEnrolement) {
-                creerSiPossible(siren, raisonFinale, emailFinal);
+                && Objects.equals(emailFinal, ligne.getPartenairePrincipalEmail())
+                && autorisee == ligne.isCreationAutorisee();
+        if (!inchange) {
+            if (ligne == null) {
+                ligne = new ReglageServeur();
             }
-            return;
+            ligne.setPartenairePrincipalSiren(siren);
+            ligne.setPartenairePrincipalRaisonSociale(raisonFinale);
+            ligne.setPartenairePrincipalEmail(emailFinal);
+            ligne.setCreationAutorisee(autorisee);
+            ligne.setRecuA(Instant.now());
+            reglages.save(ligne);
+            // Ni la raison sociale ni l'e-mail ne sont journalises.
+            log.info("Partenaire principal du serveur : ancien={} nouveau={}", ancien, siren);
         }
-        if (ligne == null) {
-            ligne = new ReglageServeur();
-        }
-        ligne.setPartenairePrincipalSiren(siren);
-        ligne.setPartenairePrincipalRaisonSociale(raisonFinale);
-        ligne.setPartenairePrincipalEmail(emailFinal);
-        ligne.setRecuA(Instant.now());
-        reglages.save(ligne);
-        // Ni la raison sociale ni l'e-mail ne sont journalises.
-        log.info("Partenaire principal du serveur : ancien={} nouveau={}", ancien, siren);
-        if (premierEnrolement) {
-            creerSiPossible(siren, raisonFinale, emailFinal);
+        // Le SIREN recu est, a ce point, celui qui est range : la creation exige l'autorisation rangee.
+        if (autorisee && creerSiPossible(siren, raisonFinale, emailFinal)) {
+            ligne.setCreationAutorisee(false);
+            reglages.save(ligne);
         }
     }
 
     /**
      * Premier enrolement : seulement si les trois valeurs sont connues. Une erreur de creation (tout est alors annule)
-     * n'empeche pas la ligne rangee d'exister ; le tirage suivant reessaie.
+     * n'empeche pas la ligne rangee d'exister ; le tirage suivant reessaie. Renvoie vrai quand la societe existe
+     * desormais avec la capacite PARTENAIRE (creee ou deja presente) : l'autorisation de creer peut alors tomber.
      */
-    private void creerSiPossible(String siren, String raisonSociale, String email) {
+    private boolean creerSiPossible(String siren, String raisonSociale, String email) {
         if (raisonSociale == null || email == null) {
-            return;
+            return false;
         }
         try {
             CreationPartenairePrincipalService.Resultat r = creation.creerSiAbsent(siren, raisonSociale, email);
@@ -125,8 +129,11 @@ public class SynchronisationPartenairePrincipal {
                 case DONNEES_INCOMPLETES, CREATION_REFUSEE -> log.warn("Partenaire principal : création impossible ({})", r);
                 case DEJA_PRESENT, SERVEUR_MAITRE -> { }
             }
+            return r == CreationPartenairePrincipalService.Resultat.CREE
+                    || r == CreationPartenairePrincipalService.Resultat.DEJA_PRESENT;
         } catch (RuntimeException e) {
             log.warn("Partenaire principal : création en échec, tout est annulé ({})", e.getClass().getSimpleName());
+            return false;
         }
     }
 

@@ -58,6 +58,8 @@ class SynchronisationPartenairePrincipalCreationTest {
 
     @Test
     void laCreationEstReessayeAuTirageSuivantMemeSansChangement() {
+        when(creation.creerSiAbsent(anyString(), anyString(), anyString()))
+                .thenReturn(CreationPartenairePrincipalService.Resultat.CREATION_REFUSEE);
         maitreRepond("123456789", "Société Exemple", "contact@exemple.fr");
 
         service.synchroniser();
@@ -87,6 +89,8 @@ class SynchronisationPartenairePrincipalCreationTest {
 
     @Test
     void uneValeurDejaRangeeSuffitQuandLeMaitreRepondNull() {
+        when(creation.creerSiAbsent(anyString(), anyString(), anyString()))
+                .thenReturn(CreationPartenairePrincipalService.Resultat.CREATION_REFUSEE);
         maitreRepond("123456789", "Société Exemple", "contact@exemple.fr");
         service.synchroniser();
         maitreRepond("123456789", null, null);
@@ -166,10 +170,86 @@ class SynchronisationPartenairePrincipalCreationTest {
     void unSirenDejaRangeSansValeursPeutEtreCreeQuandLesValeursArrivent() {
         ligne = new ReglageServeur();
         ligne.setPartenairePrincipalSiren("123456789");
+        ligne.setCreationAutorisee(true);
         maitreRepond("123456789", "Société A", "a@exemple.fr");
 
         service.synchroniser();
 
         verify(creation).creerSiAbsent("123456789", "Société A", "a@exemple.fr");
+    }
+
+    @Test
+    void apresUnChangementDeSirenAucuneCreationNAJamaisLieuMemeAuxTiragesSuivants() {
+        maitreRepond("123456789", "Société A", "a@exemple.fr");
+        service.synchroniser();
+        maitreRepond("812345678", "Société B", "b@exemple.fr");
+
+        service.synchroniser();
+        service.synchroniser();
+        service.synchroniser();
+
+        verify(creation, never()).creerSiAbsent(eq("812345678"), any(), any());
+        assertThat(ligne.isCreationAutorisee()).isFalse();
+    }
+
+    @Test
+    void lePremierEnrolementCreePuisLAutorisationTombe() {
+        maitreRepond("123456789", "Société A", "a@exemple.fr");
+
+        service.synchroniser();
+        assertThat(ligne.isCreationAutorisee()).isFalse();
+        service.synchroniser();
+
+        verify(creation, times(1)).creerSiAbsent("123456789", "Société A", "a@exemple.fr");
+    }
+
+    @Test
+    void laCreationRefuseeGardeLAutorisationEtLeTirageSuivantRecree() {
+        when(creation.creerSiAbsent(anyString(), anyString(), anyString()))
+                .thenReturn(CreationPartenairePrincipalService.Resultat.CREATION_REFUSEE);
+        maitreRepond("123456789", "Société A", "a@exemple.fr");
+
+        service.synchroniser();
+        assertThat(ligne.isCreationAutorisee()).isTrue();
+
+        when(creation.creerSiAbsent(anyString(), anyString(), anyString()))
+                .thenReturn(CreationPartenairePrincipalService.Resultat.CREE);
+        service.synchroniser();
+
+        verify(creation, times(2)).creerSiAbsent("123456789", "Société A", "a@exemple.fr");
+        assertThat(ligne.isCreationAutorisee()).isFalse();
+    }
+
+    @Test
+    void uneErreurDeCreationGardeLAutorisation() {
+        when(creation.creerSiAbsent(anyString(), anyString(), anyString())).thenThrow(new IllegalStateException("simulé"));
+        maitreRepond("123456789", "Société A", "a@exemple.fr");
+
+        service.synchroniser();
+
+        assertThat(ligne.isCreationAutorisee()).isTrue();
+    }
+
+    @Test
+    void unePresenceDejaAvereeFaitTomberLAutorisation() {
+        when(creation.creerSiAbsent(anyString(), anyString(), anyString()))
+                .thenReturn(CreationPartenairePrincipalService.Resultat.DEJA_PRESENT);
+        maitreRepond("123456789", "Société A", "a@exemple.fr");
+
+        service.synchroniser();
+
+        assertThat(ligne.isCreationAutorisee()).isFalse();
+    }
+
+    @Test
+    void uneLigneExistanteSansAutorisationNeCreeJamais() {
+        ligne = new ReglageServeur();
+        ligne.setPartenairePrincipalSiren("123456789");
+        maitreRepond("123456789", "Société A", "a@exemple.fr");
+
+        service.synchroniser();
+        service.synchroniser();
+
+        verify(creation, never()).creerSiAbsent(any(), any(), any());
     }
 }
