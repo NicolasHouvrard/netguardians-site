@@ -443,4 +443,30 @@ class CreationCompteDistanteTest {
         contexte.withPropertyValues("app.licence.master-url=http://maitre", "app.role=CLIENT")
                 .run(c -> assertThat(c).hasSingleBean(CreationCompteDistante.class));
     }
+
+    @Test
+    void une_societe_convertie_en_partenaire_ne_recoit_aucune_creation_de_compte() {
+        Tenant proprietaire = autreTenant();
+        long convertie = societe(proprietaire.getId());
+        jdbc.update("INSERT INTO societe_capacites (societe_id, capacite) VALUES (?, 'PARTENAIRE')", convertie);
+        // Membre historique, resté dans le tenant du serveur (différent du tenant propriétaire).
+        Tenant tenantServeur = TenantsDeTest.premier(tenants);
+        User membre = new User();
+        membre.setEmail(email());
+        membre.setPassword("test");
+        membre.setFullName("Membre");
+        membre.setActive(true);
+        membre.setTenant(tenantServeur);
+        membre = users.saveAndFlush(membre);
+        jdbc.update("INSERT INTO appartenances (user_id, tenant_id, societe_id) VALUES (?, ?, ?)", membre.getId(),
+                tenantServeur.getId(), convertie);
+        String email = email();
+        maitre.reponse = Optional.of(new ResultatCreation(Statut.INVITATION_ENVOYEE, rattachementId()));
+
+        assertThatThrownBy(() -> service.creer(email, "Marie", convertie, "ROLE_USER"))
+                .isInstanceOf(IllegalStateException.class).hasMessageNotContaining(email);
+
+        assertThat(maitre.demandes).isEmpty();
+        assertThat(users.findAllByEmailIgnoreCase(email)).isEmpty();
+    }
 }

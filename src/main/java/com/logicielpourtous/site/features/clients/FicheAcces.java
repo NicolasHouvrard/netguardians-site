@@ -25,7 +25,7 @@ import com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante;
  * partenaire.</p>
  */
 @Service
-public class FicheAcces {
+public class FicheAcces implements com.logicielpourtous.site.features.commun.AdminPrincipalCourant {
 
     static final String FICHE_TYPE = "customers";
     private static final String ROLE_ADMIN = "ROLE_ADMIN";
@@ -176,6 +176,7 @@ public class FicheAcces {
      * PARTENAIRE du serveur). Reglage invalide, ou absent avec zero ou plusieurs partenaires : seul le cas
      * societe nulle. Les fiches sans proprietaire ne sont accessibles qu'a lui.
      */
+    @Override
     public boolean estAdminPrincipal() {
         return estAdminPrincipal(identiteOuRefus());
     }

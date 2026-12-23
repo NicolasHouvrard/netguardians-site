@@ -225,4 +225,31 @@ class AppsAdviceTest {
 		assertThat(apps(navigationVide()).tuiles()).isEmpty();
 	}
 
+
+	@Test
+	void latuileDemandesDePartenariatApparaitSeulementPourLAdminPrincipal() {
+		connecte("ROLE_ADMIN");
+		assertThat(new AppsAdvice(navigationVide(), new MockEnvironment(), () -> true).apps().tuiles())
+			.extracting(TuileApp::url).endsWith("/intra/demandes-partenariat");
+		assertThat(new AppsAdvice(navigationVide(), new MockEnvironment(), () -> false).apps().tuiles())
+			.extracting(TuileApp::url).doesNotContain("/intra/demandes-partenariat");
+		// Sans vérificateur (module non chargé) : jamais de tuile.
+		assertThat(apps(navigationVide()).tuiles()).extracting(TuileApp::url)
+			.doesNotContain("/intra/demandes-partenariat");
+	}
+
+	@Test
+	void latuileDemandesDePartenariatNEstJamaisPourUnNonAdminMemeSiLeVerificateurDitOui() {
+		connecte("ROLE_USER");
+		assertThat(new AppsAdvice(navigationVide(), new MockEnvironment(), () -> true).apps().tuiles())
+			.extracting(TuileApp::url).doesNotContain("/intra/demandes-partenariat");
+	}
+
+	@Test
+	void unVerificateurEnPanneNeDonneAucuneTuileEtNeCassePasLAccueil() {
+		connecte("ROLE_ADMIN");
+		assertThat(new AppsAdvice(navigationVide(), new MockEnvironment(), () -> {
+			throw new IllegalStateException("panne");
+		}).apps().tuiles()).extracting(TuileApp::url).doesNotContain("/intra/demandes-partenariat");
+	}
 }

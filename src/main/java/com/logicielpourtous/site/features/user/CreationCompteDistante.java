@@ -98,6 +98,7 @@ public class CreationCompteDistante {
                 societeId).isEmpty()) {
             throw new IllegalArgumentException("Société inconnue.");
         }
+        exigerSocieteSansMembreHorsDeSonTenant(societeId);
         if (!users.findAllByEmailIgnoreCase(adresse).isEmpty()) {
             throw new IllegalStateException("Un compte existe déjà pour cette adresse sur ce serveur.");
         }
@@ -246,8 +247,29 @@ public class CreationCompteDistante {
         if (proprietaire == null) {
             return ComptesLocaux.tenantDuServeur(users, tenants);
         }
+        exigerSocieteSansMembreHorsDeSonTenant(societeId);
         return tenants.findById(proprietaire)
                 .orElseThrow(() -> new IllegalStateException("Tenant propriétaire de la société introuvable."));
+    }
+
+    /**
+     * Garde fermee : une societe partenaire dont des membres sont restes hors de son tenant proprietaire (societe
+     * convertie de client en partenaire) ne recoit aucune creation de compte ici : le nouveau membre serait rattache au
+     * tenant du partenaire et en obtiendrait le perimetre.
+     *
+     * @throws IllegalStateException societe concernee (aucune demande n'est envoyee au Maitre)
+     */
+    private void exigerSocieteSansMembreHorsDeSonTenant(Long societeId) {
+        Integer horsTenant = jdbc.queryForObject("""
+                SELECT count(*) FROM societes_identites s
+                WHERE s.id = ? AND s.proprietaire_tenant_id IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM societe_capacites c WHERE c.societe_id = s.id AND c.capacite = 'PARTENAIRE')
+                  AND EXISTS (SELECT 1 FROM appartenances a WHERE a.societe_id = s.id
+                              AND a.tenant_id <> s.proprietaire_tenant_id)
+                """, Integer.class, societeId);
+        if (horsTenant != null && horsTenant > 0) {
+            throw new IllegalStateException("La création d'un compte n'est pas possible pour cette société.");
+        }
     }
 
     /**

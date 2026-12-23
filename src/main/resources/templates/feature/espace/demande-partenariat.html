@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{espace-layout}">
+<head><title>Devenir partenaire</title></head>
+<body>
+<div layout:fragment="content">
+
+    <div class="d-flex align-items-center gap-3 mb-4">
+        <h4 class="mb-0"><i class="fas fa-handshake me-2 text-primary"></i>Devenir partenaire</h4>
+    </div>
+
+    <div th:if="${successMessage}" class="alert alert-success alert-dismissible fade show">
+        <span th:text="${successMessage}"></span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+    <div th:if="${errorMessage}" class="alert alert-danger alert-dismissible fade show">
+        <span th:text="${errorMessage}"></span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+
+    <div th:if="${sansSociete}" class="alert alert-light border">
+        Votre compte n'est rattaché à aucune société : aucune demande n'est possible.
+    </div>
+
+    <div th:unless="${sansSociete}">
+        <div class="card border-0 shadow-sm mb-4">
+            <div class="card-header bg-white border-0 pt-3 pb-2">
+                <h6 class="fw-bold mb-0">Demander à devenir partenaire</h6>
+            </div>
+            <div class="card-body">
+                <p class="text-muted small">La demande concerne votre société. Le partenaire principal l'examine, puis
+                    l'accepte ou la refuse.</p>
+                <p th:unless="${peutDeposer}" class="mb-0 text-muted">
+                    Seul un manager de la société peut déposer une demande.
+                </p>
+                <form th:if="${peutDeposer}" th:action="@{/espace/demande-partenariat}" method="post" class="row g-2">
+                    <div class="col-md-5">
+                        <label class="form-label small fw-semibold">Nom du contact</label>
+                        <input type="text" name="nomContact" class="form-control form-control-sm" maxlength="255" required>
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label small fw-semibold">Adresse e-mail du contact</label>
+                        <input type="email" name="email" class="form-control form-control-sm" maxlength="255" required>
+                    </div>
+                    <div class="col-md-2 d-flex align-items-end">
+                        <button type="submit" class="btn btn-sm btn-primary">Envoyer</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <div class="card border-0 shadow-sm mb-4">
+            <div class="card-header bg-white border-0 pt-3 pb-2">
+                <h6 class="fw-bold mb-0">Vos demandes</h6>
+            </div>
+            <div class="card-body">
+                <p th:if="${#lists.isEmpty(demandes)}" class="mb-0 text-muted">Aucune demande.</p>
+                <table th:unless="${#lists.isEmpty(demandes)}" class="table align-middle mb-0">
+                    <thead>
+                    <tr><th>Date</th><th>Contact</th><th>Statut</th><th>Motif du refus</th></tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="d : ${demandes}">
+                        <td th:text="${#temporals.format(d.creeA, 'dd/MM/yyyy HH:mm')}"></td>
+                        <td><span th:text="${d.nomContact}"></span><br><span class="text-muted small" th:text="${d.email}"></span></td>
+                        <td th:text="${d.statut == 'EN_ATTENTE' ? 'En attente' : d.statut == 'ACCEPTEE' ? 'Acceptée' : 'Refusée'}"></td>
+                        <td th:text="${d.motifRefus}"></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>

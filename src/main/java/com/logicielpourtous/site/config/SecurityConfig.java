@@ -329,6 +329,8 @@ public class SecurityConfig {
                 chemins.matcher("/intra/licence/**"),
                 chemins.matcher("/intra/settings/company/**"),
                 chemins.matcher("/intra/demandes-societe-connue/**"),
+                // Demandes de partenariat (saisie, acceptation, refus) : formulaires en th:action.
+                chemins.matcher("/intra/demandes-partenariat/**"),
                 chemins.matcher("/intra/societes/reprise/**"),
                 chemins.matcher(SelectionSocieteFilter.SELECTEUR),
                 // Choix du serveur apres connexion unique (formulaire ecrit avec th:action : jeton ajoute).

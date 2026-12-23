@@ -23,6 +23,12 @@
         </a>
     </li>
     <li class="nav-item" sec:authorize="hasRole('GESTIONNAIRE')">
+        <a class="nav-link" href="/espace/demande-partenariat"
+           th:classappend="${currentUri != null and currentUri.startsWith('/espace/demande-partenariat') ? ' active' : ''}">
+            <i class="fas fa-handshake me-1"></i>Devenir partenaire
+        </a>
+    </li>
+    <li class="nav-item" sec:authorize="hasRole('GESTIONNAIRE')">
         <a class="nav-link" href="/espace/team"
            th:classappend="${currentUri != null and currentUri.startsWith('/espace/team') ? ' active' : ''}">
             <i class="fas fa-users me-1"></i>Mes collaborateurs

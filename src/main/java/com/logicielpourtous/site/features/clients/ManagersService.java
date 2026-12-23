@@ -82,6 +82,7 @@ public class ManagersService {
         Tenant tenant = determinerTenant(user, proprietaireTenantId, societeId);
 
         List<Appartenance> membres = appartenances.findBySocieteIdOrderById(societeId);
+        exigerAjoutSansEffetSurLePerimetrePartenaire(societeId, proprietaireTenantId, membres);
         if (membres.stream().anyMatch(a -> userId.equals(a.getUserId()))) {
             throw new IllegalStateException("L'utilisateur " + userId + " appartient deja a la societe " + societeId + ".");
         }
@@ -94,6 +95,31 @@ public class ManagersService {
         a.setSocieteId(societeId);
         a.setRoles(rolesAAttribuer);
         return appartenances.save(a);
+    }
+
+    /**
+     * Garde fermee : une societe partenaire dont des membres sont restes hors de son tenant proprietaire (societe
+     * convertie de client en partenaire) ne recoit pas de nouveau membre par ce chemin, car l'appartenance creee serait
+     * dans le tenant du partenaire et donnerait a n'importe quel membre ajoute son perimetre (fiches, schema). Le
+     * partenaire d'une telle societe est ajoute par {@link #ajouterAppartenancePartenaire}.
+     */
+    private void exigerAjoutSansEffetSurLePerimetrePartenaire(Long societeId, Long proprietaireTenantId,
+            List<Appartenance> membres) {
+        if (proprietaireTenantId == null) {
+            return;
+        }
+        boolean membreHorsTenant = membres.stream()
+                .anyMatch(a -> a.getTenant() == null || !proprietaireTenantId.equals(a.getTenant().getId()));
+        if (!membreHorsTenant) {
+            return;
+        }
+        Integer partenaire = jdbc.queryForObject(
+                "SELECT count(*) FROM societe_capacites WHERE societe_id = ? AND capacite = 'PARTENAIRE'", Integer.class,
+                societeId);
+        if (partenaire != null && partenaire > 0) {
+            throw new IllegalStateException("La societe " + societeId + " est un partenaire dont des membres sont "
+                    + "dans un autre tenant : l'ajout d'un utilisateur n'est pas possible par ce chemin.");
+        }
     }
 
     /**

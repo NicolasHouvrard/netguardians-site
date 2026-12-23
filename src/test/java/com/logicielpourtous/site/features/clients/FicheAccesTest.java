@@ -362,4 +362,25 @@ class FicheAccesTest {
                     autre);
         }
     }
+
+    @Test
+    void societeActiveExpliciteExigeUneSessionDansLeTenantProprietaire() {
+        jdbc.update("UPDATE societes_identites SET proprietaire_tenant_id = 777001 WHERE id = ?", partenaire);
+
+        // Session dans le tenant propriétaire : périmètre partenaire.
+        when(identite.courante()).thenReturn(new IdentiteCourante(1L, Set.of("ROLE_USER"), partenaire, 777001L, "PARTNER"));
+        assertThat(acces.peutLire(ficheClient)).isTrue();
+        assertThat(acces.fichesVisibles()).contains(ficheClient);
+
+        // Même société, session dans un autre tenant (membre resté chez le principal) : aucun périmètre.
+        when(identite.courante()).thenReturn(new IdentiteCourante(1L, Set.of("ROLE_USER"), partenaire, 777002L, "PARTNER"));
+        assertThat(acces.peutLire(ficheClient)).isFalse();
+        assertThat(acces.fichesVisibles()).doesNotContain(ficheClient);
+        assertThat(catchThrowable(() -> acces.exigerLecture(ficheClient))).isInstanceOf(AccesRefuseException.class);
+        assertThat(catchThrowable(() -> acces.exigerModification(ficheClient))).isInstanceOf(AccesRefuseException.class);
+
+        // Sans tenant de session : refus aussi (échec fermé).
+        when(identite.courante()).thenReturn(new IdentiteCourante(1L, Set.of("ROLE_USER"), partenaire, null, "PARTNER"));
+        assertThat(acces.peutLire(ficheClient)).isFalse();
+    }
 }

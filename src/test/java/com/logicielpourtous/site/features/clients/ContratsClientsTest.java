@@ -595,4 +595,31 @@ class ContratsClientsTest {
 
         assertThatThrownBy(() -> annuaire.entrerEspaceClient(user.getId(), client)).isInstanceOf(SecurityException.class);
     }
+
+    @Test
+    void entrerEspaceClientRefuseUneSessionHorsDuTenantProprietaireDuPartenaire() {
+        Long client = societe("EC7" + UUID.randomUUID().toString().substring(0, 5), "FREC7" + UUID.randomUUID().toString().substring(0, 5));
+        Long p = partenaireQuiPeutEntrer(client);
+        Tenant proprietaire = new Tenant();
+        proprietaire.setName("Tenant propriétaire");
+        proprietaire.setSchemaName("test_tenant_" + UUID.randomUUID());
+        proprietaire = tenants.save(proprietaire);
+        // Le partenaire a son propre tenant ; la session du test est dans un autre tenant.
+        jdbc.update("UPDATE societes_identites SET proprietaire_tenant_id = ? WHERE id = ?", proprietaire.getId(), p);
+        Appartenance a = appartenance(p);
+        connecter(new CustomUserDetails(user, List.of(a), a.getId()));
+
+        assertThatThrownBy(() -> annuaire.entrerEspaceClient(user.getId(), client)).isInstanceOf(SecurityException.class);
+    }
+
+    @Test
+    void entrerEspaceClientAccepteUneSessionDansLeTenantProprietaireDuPartenaire() {
+        Long client = societe("EC8" + UUID.randomUUID().toString().substring(0, 5), "FREC8" + UUID.randomUUID().toString().substring(0, 5));
+        Long p = partenaireQuiPeutEntrer(client);
+        jdbc.update("UPDATE societes_identites SET proprietaire_tenant_id = ? WHERE id = ?", tenant.getId(), p);
+        Appartenance a = appartenance(p);
+        connecter(new CustomUserDetails(user, List.of(a), a.getId()));
+
+        assertThat(annuaire.entrerEspaceClient(user.getId(), client).societeId()).isEqualTo(client);
+    }
 }

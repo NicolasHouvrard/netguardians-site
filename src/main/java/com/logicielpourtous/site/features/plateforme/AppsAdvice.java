@@ -18,6 +18,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ModelAttribute;
 
+import com.logicielpourtous.site.features.commun.AdminPrincipalCourant;
 import com.logicielpourtous.site.features.commun.ServerRole;
 import com.logicielpourtous.site.features.commun.ServerRoleProperties;
 import com.logicielpourtous.site.features.plateforme.NavigationService.Tuile;
@@ -40,13 +41,22 @@ public class AppsAdvice {
 	/** Ce serveur est le Maître (même lecture de {@code app.role} que {@link SurServeurMaitre}). */
 	private final boolean maitre;
 
+	/** Absent (ou en panne) : l'utilisateur n'est jamais considéré comme admin principal. */
+	private final AdminPrincipalCourant adminPrincipal;
+
 	@Autowired
-	public AppsAdvice(ObjectProvider<NavigationService> navigation, Environment environnement) {
-		this(navigation.getIfAvailable(), environnement);
+	public AppsAdvice(ObjectProvider<NavigationService> navigation, Environment environnement,
+			ObjectProvider<AdminPrincipalCourant> adminPrincipal) {
+		this(navigation.getIfAvailable(), environnement, adminPrincipal.getIfAvailable());
 	}
 
 	/** {@code navigation} nul : plateforme désactivée. */
 	AppsAdvice(NavigationService navigation, Environment environnement) {
+		this(navigation, environnement, (AdminPrincipalCourant) null);
+	}
+
+	AppsAdvice(NavigationService navigation, Environment environnement, AdminPrincipalCourant adminPrincipal) {
+		this.adminPrincipal = adminPrincipal;
 		this.navigation = navigation;
 		ServerRoleProperties role = new ServerRoleProperties();
 		role.setRole(environnement.getProperty("app.role"));
@@ -55,7 +65,7 @@ public class AppsAdvice {
 
 	@ModelAttribute("apps")
 	public Apps apps() {
-		return new Apps(navigation, maitre);
+		return new Apps(navigation, maitre, adminPrincipal);
 	}
 
 	/**
@@ -110,6 +120,10 @@ public class AppsAdvice {
 				TUILE_FEDERATION,
 				new TuileApp("Doublons sociétés", "bi-files", "primaire", "/intra/societes/doublons"));
 
+		/** Écran des demandes de partenariat : réservé à l'administrateur du partenaire principal. */
+		private static final TuileApp TUILE_DEMANDES_PARTENARIAT = new TuileApp("Demandes de partenariat",
+				"bi-person-plus", "primaire", "/intra/demandes-partenariat");
+
 		/** Tuile d'un écran du socle, réservée aux autorités listées. */
 		private record TuileSocle(TuileApp tuile, Set<String> roles) {
 		}
@@ -150,12 +164,15 @@ public class AppsAdvice {
 
 		private final boolean maitre;
 
+		private final AdminPrincipalCourant adminPrincipal;
+
 		private List<TuileApp> tuiles;
 
 		/** {@code navigation} nul : plateforme désactivée. */
-		Apps(NavigationService navigation, boolean maitre) {
+		Apps(NavigationService navigation, boolean maitre, AdminPrincipalCourant adminPrincipal) {
 			this.navigation = navigation;
 			this.maitre = maitre;
+			this.adminPrincipal = adminPrincipal;
 		}
 
 		public synchronized List<TuileApp> tuiles() {
@@ -196,9 +213,26 @@ public class AppsAdvice {
 						.filter(t -> t.roles().stream().anyMatch(roles::contains))
 						.forEach(t -> liste.add(t.tuile()));
 				}
+				if (rolesCourants().contains("ROLE_ADMIN") && estAdminPrincipal()) {
+					// L'écran refuse (403) tout autre administrateur : pas de tuile qui mène à un refus.
+					liste.add(TUILE_DEMANDES_PARTENARIAT);
+				}
 				tuiles = List.copyOf(liste);
 			}
 			return tuiles;
+		}
+
+		/** Échec fermé : sans vérificateur, ou si la vérification échoue, la réponse est non. */
+		private boolean estAdminPrincipal() {
+			if (adminPrincipal == null) {
+				return false;
+			}
+			try {
+				return adminPrincipal.estAdminPrincipal();
+			}
+			catch (RuntimeException e) {
+				return false;
+			}
 		}
 
 		/** Autorités du compte connecté ; aucune pour un anonyme ou sans authentification. */

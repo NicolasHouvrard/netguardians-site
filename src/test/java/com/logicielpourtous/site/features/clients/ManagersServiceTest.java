@@ -244,4 +244,39 @@ class ManagersServiceTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(appartenances.findByUserIdAndSocieteId(u1.getId(), societe)).isEmpty();
     }
+
+    /** Société convertie en partenaire : PARTENAIRE, tenant propriétaire propre, membre resté dans l'autre tenant. */
+    private Long societeConvertie(Tenant proprietaire) {
+        String suffixe = UUID.randomUUID().toString().substring(0, 8);
+        Long s = societe("MG" + suffixe, "FRMG" + suffixe, proprietaire.getId());
+        jdbc.update("INSERT INTO societe_capacites (societe_id, capacite) VALUES (?, 'PARTENAIRE')", s);
+        jdbc.update("INSERT INTO societe_capacites (societe_id, capacite) VALUES (?, 'CLIENT')", s);
+        // Membre historique : appartenance dans le tenant du principal (différent du tenant propriétaire).
+        jdbc.update("INSERT INTO appartenances (user_id, tenant_id, societe_id) VALUES (?, ?, ?)", u1.getId(),
+                tenant.getId(), s);
+        return s;
+    }
+
+    @Test
+    void ajouterUnUtilisateurAUneSocieteConvertieEnPartenaireEstRefuseSansRienEcrire() {
+        Long s = societeConvertie(tenant());
+
+        assertThatThrownBy(() -> managers.ajouterUtilisateur(u2.getId(), s, Set.of()))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(appartenances.findByUserIdAndSocieteId(u2.getId(), s)).isEmpty();
+    }
+
+    @Test
+    void ajouterUnUtilisateurAUnPartenaireDontTousLesMembresSontDansSonTenantResteAutorise() {
+        Tenant proprio = tenant();
+        String suffixe = UUID.randomUUID().toString().substring(0, 8);
+        Long s = societe("MG" + suffixe, "FRMG" + suffixe, proprio.getId());
+        jdbc.update("INSERT INTO societe_capacites (societe_id, capacite) VALUES (?, 'PARTENAIRE')", s);
+        managers.ajouterUtilisateur(u1.getId(), s, Set.of());
+
+        Appartenance a = managers.ajouterUtilisateur(u2.getId(), s, Set.of());
+
+        assertThat(a.getTenant().getId()).isEqualTo(proprio.getId());
+    }
 }
