@@ -35,7 +35,7 @@ class PartenairePrincipalMaitreServiceTest {
     void definirEnregistreLeSirenNormalise() {
         LicenceServeur s = serveur();
 
-        service.definir(s.getId(), "732 829 320", "admin@x.fr");
+        service.definir(s.getId(), "732 829 320", "Dupont SARL", "a@b.fr", "admin@x.fr");
 
         assertThat(relu(s).getPartenairePrincipalSiren()).isEqualTo("732829320");
     }
@@ -43,10 +43,10 @@ class PartenairePrincipalMaitreServiceTest {
     @Test
     void unSirenInvalideEstRefuseEtRienNEstEcrit() {
         LicenceServeur s = serveur();
-        service.definir(s.getId(), "732829320", "admin@x.fr");
+        service.definir(s.getId(), "732829320", "Dupont SARL", "a@b.fr", "admin@x.fr");
 
         for (String mauvais : new String[] {"123456789", "12345", "abcdefghi", "7328293201"}) {
-            assertThatThrownBy(() -> service.definir(s.getId(), mauvais, "admin@x.fr"))
+            assertThatThrownBy(() -> service.definir(s.getId(), mauvais, "Dupont SARL", "a@b.fr", "admin@x.fr"))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessage("SIREN invalide.");
         }
@@ -56,13 +56,13 @@ class PartenairePrincipalMaitreServiceTest {
     @Test
     void videEfface() {
         LicenceServeur s = serveur();
-        service.definir(s.getId(), "732829320", "admin@x.fr");
+        service.definir(s.getId(), "732829320", "Dupont SARL", "a@b.fr", "admin@x.fr");
 
-        service.definir(s.getId(), "  ", "admin@x.fr");
+        service.definir(s.getId(), "  ", null, null, "admin@x.fr");
         assertThat(relu(s).getPartenairePrincipalSiren()).isNull();
 
-        service.definir(s.getId(), "732829320", "admin@x.fr");
-        service.definir(s.getId(), null, "admin@x.fr");
+        service.definir(s.getId(), "732829320", "Dupont SARL", "a@b.fr", "admin@x.fr");
+        service.definir(s.getId(), null, null, null, "admin@x.fr");
         assertThat(relu(s).getPartenairePrincipalSiren()).isNull();
     }
 
@@ -128,7 +128,7 @@ class PartenairePrincipalMaitreServiceTest {
 
     @Test
     void serveurInconnuDonneUneErreur() {
-        assertThatThrownBy(() -> service.definir(987654321L, "732829320", "admin@x.fr"))
+        assertThatThrownBy(() -> service.definir(987654321L, "732829320", "Dupont SARL", "a@b.fr", "admin@x.fr"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Serveur introuvable.");
     }

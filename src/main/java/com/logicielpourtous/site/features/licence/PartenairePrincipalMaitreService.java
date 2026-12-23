@@ -53,28 +53,6 @@ public class PartenairePrincipalMaitreService {
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
     /**
-     * Ancienne signature, conservee pour les appelants existants : ne touche pas a la raison sociale ni
-     * a l'e-mail deja enregistres (sauf pour les effacer si le SIREN est efface) et n'impose donc pas leur saisie.
-     */
-    @Transactional
-    public void definir(Long serveurId, String sirenBrut, String auteur) {
-        LicenceServeur serveur = licenceServeurRepository.findById(serveurId)
-                .orElseThrow(() -> new IllegalArgumentException("Serveur introuvable."));
-        String siren = NumerosSociete.chiffres(sirenBrut);
-        if (siren != null && !NumerosSociete.sirenValide(siren)) {
-            throw new IllegalArgumentException("SIREN invalide.");
-        }
-        String ancien = serveur.getPartenairePrincipalSiren();
-        serveur.setPartenairePrincipalSiren(siren);
-        if (siren == null) {
-            serveur.setPartenairePrincipalRaisonSociale(null);
-            serveur.setPartenairePrincipalEmail(null);
-        }
-        licenceServeurRepository.save(serveur);
-        log.info("Partenaire principal : auteur={} serveur={} ancien={} nouveau={}", auteur, serveurId, ancien, siren);
-    }
-
-    /**
      * Enregistre le futur partenaire principal : SIREN (normalise, Luhn), raison sociale et e-mail. Avec un
      * SIREN, les deux autres champs sont obligatoires ; tout vide efface la designation.
      */

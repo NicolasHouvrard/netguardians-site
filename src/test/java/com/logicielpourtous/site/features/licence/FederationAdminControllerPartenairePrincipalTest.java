@@ -78,7 +78,30 @@ class FederationAdminControllerPartenairePrincipalTest {
     }
 
     @Test
-    void unNonAdminServeurRecoitUn403() throws Exception {
+    void emailInvalideAfficheUneErreurSansRienEcrire() throws Exception {
+        LicenceServeur serveur = serveur();
+
+        mockMvc.perform(post(PAGE + "/serveurs/{id}/partenaire-principal", serveur.getId())
+                        .with(user(principal("ADMIN", "ADMIN_SERVEUR"))).with(csrf())
+                        .param("siren", "732829320")
+                        .param("raisonSociale", "Dupont SARL")
+                        .param("email", "pas-un-email"))
+                .andExpect(flash().attribute("errorMessage", "E-mail du partenaire principal invalide."));
+
+        LicenceServeur relu = licenceServeurRepository.findById(serveur.getId()).orElseThrow();
+        assertThat(relu.getPartenairePrincipalSiren()).isNull();
+        assertThat(relu.getPartenairePrincipalRaisonSociale()).isNull();
+        assertThat(relu.getPartenairePrincipalEmail()).isNull();
+    }
+
+    @Test
+    void unSimpleAdminRecoitUn403SurLAffichageDeLEcran() throws Exception {
+        mockMvc.perform(get(PAGE).with(user(principal("ADMIN"))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void unNonAdminServeurRecoitUn403()throws Exception {
         LicenceServeur serveur = serveur();
 
         mockMvc.perform(post(PAGE + "/serveurs/{id}/partenaire-principal", serveur.getId())
