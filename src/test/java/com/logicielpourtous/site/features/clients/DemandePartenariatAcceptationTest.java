@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,7 +19,18 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+import java.util.Set;
+
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+
+import com.logicielpourtous.site.features.auth.CustomUserDetails;
+import com.logicielpourtous.site.features.auth.CustomUserDetailsService;
 import com.logicielpourtous.site.features.clients.DemandePartenariatService.IssueAcceptation;
+import com.logicielpourtous.site.features.user.Appartenance;
+import com.logicielpourtous.site.features.user.AppartenanceRepository;
+import com.logicielpourtous.site.sdk.IdentiteContrat;
 import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.identite.NumerosSociete;
@@ -43,6 +55,12 @@ class DemandePartenariatAcceptationTest {
     @Autowired private TenantRepository tenants;
     @Autowired private UserRepository users;
     @Autowired private RoleRepository roles;
+    @Autowired private CustomUserDetailsService detailsService;
+    @Autowired private IdentiteContrat identite;
+    @Autowired private FicheAcces ficheAcces;
+    @Autowired private DroitsService droitsService;
+    @Autowired private ModeleDroitsPartenaireService modele;
+    @Autowired private AppartenanceRepository appartenances;
     @MockitoSpyBean private PartenaireReferentService referent;
     @MockitoBean private ValidationDemandePartenariat garde;
 
@@ -62,6 +80,7 @@ class DemandePartenariatAcceptationTest {
         capacite(client, TypeCapacite.CLIENT);
         lier(client, principal);
         doReturn(principal).when(referent).partenaireDefaut();
+        doReturn(true).when(referent).principalEstDesigne();
         when(garde.verifier(any())).thenReturn(new ValidationDemandePartenariat.Validation(true, "ok"));
     }
 
@@ -162,11 +181,16 @@ class DemandePartenariatAcceptationTest {
         String schema = jdbc.queryForObject("SELECT schema_name FROM tenants WHERE id = ?", String.class, tenant);
         assertThat(compter("information_schema.schemata WHERE schema_name = '" + schema + "'")).isEqualTo(1L);
         assertThat(schemas()).isEqualTo(schemas + 1);
-        // Le contact existant est promu, sans doublon de compte, et son appartenance suit le tenant du nouveau partenaire.
-        assertThat(estManager(contact.getId(), client)).isTrue();
+        // Le contact existant garde son espace client ET reçoit une seconde appartenance au tenant du partenaire.
         assertThat(compter("users WHERE email = '" + email + "'")).isEqualTo(1L);
-        assertThat(jdbc.queryForObject("SELECT tenant_id FROM appartenances WHERE user_id = ? AND societe_id = ?",
-                Long.class, contact.getId(), client)).isEqualTo(tenant);
+        assertThat(compter("appartenances WHERE user_id = " + contact.getId() + " AND societe_id = " + client))
+                .isEqualTo(2L);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM appartenances WHERE user_id = ? AND societe_id = ? "
+                + "AND tenant_id = ?", Long.class, contact.getId(), client, tenantPrincipal.getId())).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM appartenances a JOIN appartenances_roles ar ON "
+                + "ar.appartenance_id = a.id JOIN roles r ON r.id = ar.role_id WHERE a.user_id = ? AND a.societe_id = ? "
+                + "AND a.tenant_id = ? AND r.name IN ('ROLE_GESTIONNAIRE', 'ROLE_GESTIONNAIRE_PARTENAIRE')", Long.class,
+                contact.getId(), client, tenant)).isEqualTo(2L);
         // Droits de départ et état.
         assertThat(compter("plafonds_client WHERE client_societe_id = " + client)).isGreaterThan(0L);
         assertThat(jdbc.queryForObject("SELECT etat FROM partenaires_etat WHERE societe_id = ?", String.class, client))
@@ -367,6 +391,139 @@ class DemandePartenariatAcceptationTest {
         assertThatThrownBy(() -> accepter(d.getId(), "admin")).isInstanceOf(IllegalStateException.class);
 
         assertThat(compter("tenants")).isEqualTo(tenantsAvant);
+        assertThat(statut(d.getId())).isEqualTo("EN_ATTENTE");
+    }
+
+    @AfterEach
+    void fermerLaSession() {
+        SecurityContextHolder.clearContext();
+    }
+
+    /** Ouvre une vraie session (comme à la connexion) pour l'appartenance choisie ; {@code null} : aucune choisie. */
+    private void ouvrirSession(String email, Long appartenanceId) {
+        CustomUserDetails d = (CustomUserDetails) detailsService.charger(email, appartenanceId);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(d, null, d.getAuthorities()));
+    }
+
+    /** Membre client de la société : appartenance au tenant du principal, rôle gestionnaire sur l'appartenance ET le compte. */
+    private User membreClient(String email, Long societeId) {
+        User u = compte(email, societeId);
+        roles.findByName(ManagersService.ROLE_MANAGER).ifPresent(r -> u.getRoles().add(r));
+        users.saveAndFlush(u);
+        jdbc.update("INSERT INTO appartenances_roles (appartenance_id, role_id) SELECT a.id, r.id FROM appartenances a, "
+                + "roles r WHERE a.user_id = ? AND a.societe_id = ? AND r.name = ?", u.getId(), societeId,
+                ManagersService.ROLE_MANAGER);
+        return u;
+    }
+
+    @Test
+    void leContactDesigneAUneSecondeAppartenanceEtPeutChoisirLeTenantPartenaire() {
+        String email = email();
+        User contact = membreClient(email, client);
+        Long appartenanceClient = appartenances.findByUserIdAndSocieteId(contact.getId(), client).get(0).getId();
+        DemandePartenariat d = service.deposerParClient(client, email, "Alice");
+
+        accepter(d.getId(), "admin");
+
+        List<Appartenance> siennes = appartenances.findByUserIdAndSocieteId(contact.getId(), client);
+        assertThat(siennes).hasSize(2);
+        Long tenantPartenaire = jdbc.queryForObject("SELECT proprietaire_tenant_id FROM societes_identites WHERE id = ?",
+                Long.class, client);
+        Appartenance partenaire = siennes.stream().filter(a -> a.getTenant().getId().equals(tenantPartenaire)).findFirst()
+                .orElseThrow();
+        // Espace client intact : la première appartenance garde le tenant du principal.
+        assertThat(appartenances.findById(appartenanceClient).orElseThrow().getTenant().getId())
+                .isEqualTo(tenantPrincipal.getId());
+
+        // Choix du tenant partenaire : société convertie et tenant du partenaire, jamais null.
+        ouvrirSession(email, partenaire.getId());
+        IdentiteContrat.IdentiteCourante moi = identite.courante();
+        assertThat(moi.societeId()).isEqualTo(client);
+        assertThat(moi.tenantId()).isEqualTo(tenantPartenaire);
+        assertThat(moi.roles()).contains(ManagersService.ROLE_MANAGER);
+
+        // Choix de l'espace client : toujours chez le principal.
+        ouvrirSession(email, appartenanceClient);
+        moi = identite.courante();
+        assertThat(moi.societeId()).isEqualTo(client);
+        assertThat(moi.tenantId()).isEqualTo(tenantPrincipal.getId());
+    }
+
+    @Test
+    void lesAutresMembresNeGagnentPasLePerimetrePartenaire() {
+        String emailDesigne = email();
+        String emailAutre = email();
+        membreClient(emailDesigne, client);
+        User autre = membreClient(emailAutre, client);
+        DemandePartenariat d = service.deposerParClient(client, emailDesigne, "Alice");
+        accepter(d.getId(), "admin");
+        // Un client du nouveau partenaire, avec sa fiche.
+        Long ficheId = jdbc.queryForObject("INSERT INTO customers (active, companyname) VALUES (true, 'Client du partenaire') "
+                + "RETURNING id", Long.class);
+        Long sousClient = societe(siren());
+        jdbc.update("UPDATE societes_identites SET fiche_type = ?, fiche_id = ? WHERE id = ?", FicheAcces.FICHE_TYPE, ficheId,
+                sousClient);
+        capacite(sousClient, TypeCapacite.CLIENT);
+        lier(sousClient, client);
+        Long tenantPartenaire = jdbc.queryForObject("SELECT proprietaire_tenant_id FROM societes_identites WHERE id = ?",
+                Long.class, client);
+        Long appartenancePartenaire = appartenances.findByUserIdAndSocieteId(
+                users.findAllByEmailIgnoreCase(emailDesigne).get(0).getId(), client).stream()
+                .filter(a -> a.getTenant().getId().equals(tenantPartenaire)).findFirst().orElseThrow().getId();
+
+        // Le désigné, dans le tenant du partenaire, voit la fiche de son client.
+        ouvrirSession(emailDesigne, appartenancePartenaire);
+        assertThat(ficheAcces.fichesVisibles()).contains(ficheId);
+        assertThat(ficheAcces.peutLire(ficheId)).isTrue();
+
+        // Un autre membre, resté client du principal (une seule appartenance), ne voit rien du périmètre partenaire.
+        ouvrirSession(emailAutre, null);
+        assertThat(identite.courante().tenantId()).isEqualTo(tenantPrincipal.getId());
+        assertThat(ficheAcces.fichesVisibles()).doesNotContain(ficheId);
+        assertThat(ficheAcces.peutLire(ficheId)).isFalse();
+        assertThat(autre.getId()).isNotNull();
+    }
+
+    @Test
+    void lePlafondDuPrincipalEstConserveEtLesDroitsPartenaireNeVontQuAuDesigne() {
+        modele.remplacer(Set.of("clients.lire", "clients.creer", "clients.entrer"));
+        droitsService.fixerPlafond(client, Set.of("clients.lire", "commandes.voir"));
+        droitsService.accorderAuRole(client, ManagersService.ROLE_MANAGER, Set.of("commandes.voir"));
+        String emailDesigne = email();
+        String emailAutre = email();
+        User designe = membreClient(emailDesigne, client);
+        User autre = membreClient(emailAutre, client);
+        assertThat(droitsService.autorise(autre.getId(), client, "commandes.voir")).isTrue();
+        DemandePartenariat d = service.deposerParClient(client, emailDesigne, "Alice");
+
+        accepter(d.getId(), "admin");
+
+        // Plafond du principal : conservé (jamais remplacé).
+        assertThat(jdbc.queryForList("SELECT droit FROM plafonds_client WHERE client_societe_id = ?", String.class, client))
+                .contains("clients.lire", "commandes.voir");
+        // L'autre membre garde exactement ses droits de client et ne reçoit aucun droit de partenaire.
+        assertThat(droitsService.autorise(autre.getId(), client, "commandes.voir")).isTrue();
+        assertThat(droitsService.autorise(autre.getId(), client, "clients.entrer")).isFalse();
+        assertThat(droitsService.autorise(autre.getId(), client, "clients.lire")).isFalse();
+        // Le désigné a ses droits de client et les droits de départ du partenaire.
+        assertThat(droitsService.autorise(designe.getId(), client, "commandes.voir")).isTrue();
+        assertThat(droitsService.autorise(designe.getId(), client, "clients.entrer")).isTrue();
+        assertThat(droitsService.autorise(designe.getId(), client, "clients.creer")).isTrue();
+    }
+
+    @Test
+    void sansPrincipalDesigneLAcceptationEstRefuseeSansEcriture() {
+        DemandePartenariat d = service.saisirParPrincipal(siren(), "Maison Repli", email(), "Bob");
+        doReturn(false).when(referent).principalEstDesigne();
+        long tenantsAvant = compter("tenants");
+        long societes = compter("societes_identites");
+
+        assertThatThrownBy(() -> service.accepter(d.getId(), "admin")).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("désignez d'abord le partenaire principal");
+
+        assertThat(compter("tenants")).isEqualTo(tenantsAvant);
+        assertThat(compter("societes_identites")).isEqualTo(societes);
         assertThat(statut(d.getId())).isEqualTo("EN_ATTENTE");
     }
 }

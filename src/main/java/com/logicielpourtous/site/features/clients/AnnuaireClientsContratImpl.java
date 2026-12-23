@@ -272,6 +272,10 @@ class AnnuaireClientsContratImpl implements AnnuaireClientsContrat {
 		if (moi == null || userId == null || !userId.equals(moi.userId()) || moi.societeId() == null) {
 			throw new SecurityException("Accès refusé.");
 		}
+		Long proprietaire = societes.findById(moi.societeId()).map(SocieteIdentite::getProprietaireTenantId).orElse(null);
+		if (!AccesEspaceClientService.tenantProprietaireCorrespond(proprietaire, moi.tenantId())) {
+			throw new SecurityException("Accès refusé.");
+		}
 		try {
 			return acces.entrer(userId, moi.societeId(), clientSocieteId);
 		}

@@ -33,6 +33,9 @@ public class ManagersService {
     /** Role manager d'une societe cliente (decision du proprietaire) : la seule source du nom. */
     public static final String ROLE_MANAGER = "ROLE_GESTIONNAIRE";
 
+    /** Role du manager d'une societe convertie en partenaire (V33) : porte les droits de depart du partenaire. */
+    public static final String ROLE_MANAGER_PARTENAIRE = "ROLE_GESTIONNAIRE_PARTENAIRE";
+
     /** Seul type de role attribuable via ce service (Role.type). */
     private static final String TYPE_ROLE_CLIENT = "CLIENT";
 
@@ -94,30 +97,38 @@ public class ManagersService {
     }
 
     /**
-     * Promeut manager un membre EXISTANT de la societe (conversion d'un client en partenaire) : ajoute le role manager
-     * a son appartenance et l'aligne sur le tenant proprietaire de la societe. Idempotent. Refuse un utilisateur qui
-     * n'est pas deja membre : cette methode ne fait jamais entrer quelqu'un dans une societe.
+     * Ajoute a une personne l'appartenance « partenaire » d'une societe convertie de client en partenaire : meme societe,
+     * tenant PROPRIETAIRE de la societe, roles manager et manager partenaire. Les autres appartenances de la personne
+     * (son espace client chez le partenaire principal) ne sont pas touchees, et les autres membres de la societe non plus.
+     * Refuse une societe sans tenant proprietaire, ou une personne deja membre de ce tenant pour cette societe.
      */
     @Transactional
-    public void promouvoirManager(Long userId, Long societeId) {
+    public Appartenance ajouterAppartenancePartenaire(Long userId, Long societeId) {
         exiger(userId, "L'utilisateur doit etre renseigne.");
         exiger(societeId, "La societe doit etre renseignee.");
+        users.findById(userId).orElseThrow(() -> new IllegalArgumentException("Utilisateur inconnu : " + userId));
         Long proprietaireTenantId = verrouillerSociete(societeId);
-        List<Appartenance> siennes = appartenances.findBySocieteIdOrderById(societeId).stream()
-                .filter(a -> userId.equals(a.getUserId())).toList();
-        if (siennes.isEmpty()) {
-            throw new IllegalArgumentException("L'utilisateur " + userId + " n'appartient pas a la societe " + societeId + ".");
+        if (proprietaireTenantId == null) {
+            throw new IllegalStateException("La societe " + societeId + " n'a pas de tenant proprietaire.");
         }
-        Role manager = roleManager();
-        Tenant tenant = proprietaireTenantId == null ? null : tenants.findById(proprietaireTenantId).orElseThrow(
-                () -> new IllegalStateException("Le tenant proprietaire de la societe " + societeId + " est introuvable."));
-        for (Appartenance a : siennes) {
-            a.getRoles().add(manager);
-            if (tenant != null) {
-                a.setTenant(tenant);
-            }
-            appartenances.save(a);
+        Tenant tenant = tenants.findById(proprietaireTenantId).orElseThrow(() -> new IllegalStateException(
+                "Le tenant proprietaire de la societe " + societeId + " est introuvable."));
+        boolean dejaMembre = appartenances.findByUserIdAndSocieteId(userId, societeId).stream()
+                .anyMatch(a -> a.getTenant() != null && proprietaireTenantId.equals(a.getTenant().getId()));
+        if (dejaMembre) {
+            throw new IllegalStateException("L'utilisateur " + userId + " a deja l'appartenance partenaire de la societe "
+                    + societeId + ".");
         }
+        Appartenance a = new Appartenance();
+        a.setUserId(userId);
+        a.setTenant(tenant);
+        a.setSocieteId(societeId);
+        Set<Role> attribues = new HashSet<>();
+        attribues.add(roleManager());
+        attribues.add(roles.findByName(ROLE_MANAGER_PARTENAIRE).orElseThrow(() -> new IllegalStateException(
+                "Le role " + ROLE_MANAGER_PARTENAIRE + " n'existe pas : migration V33 non appliquee.")));
+        a.setRoles(attribues);
+        return appartenances.save(a);
     }
 
     /** Retire le statut de manager d'un utilisateur ; refuse s'il laisserait la societe sans manager. */

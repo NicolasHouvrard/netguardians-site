@@ -137,7 +137,7 @@ public class FicheAcces {
         }
         Long societeId = societeEffective(moi);
         boolean ok = societeId != null && societeId.equals(lien.get().getPartenaireSocieteId())
-                && capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.PARTENAIRE)
+                && perimetrePartenaire(moi, societeId)
                 && capacites.existsBySocieteIdAndCapacite(clientId, TypeCapacite.CLIENT);
         return new Decision(ok, ok, clientId);
     }
@@ -151,7 +151,7 @@ public class FicheAcces {
         }
         List<Long> visibles = new ArrayList<>();
         Long societeId = societeEffective(moi);
-        if (societeId != null && capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.PARTENAIRE)) {
+        if (societeId != null && perimetrePartenaire(moi, societeId)) {
             visibles.addAll(registre.fichesDuPartenaire(societeId));
         }
         if (estAdmin(moi)) {
@@ -211,6 +211,23 @@ public class FicheAcces {
         catch (PartenaireDefautAbsentException e) {
             return null;
         }
+    }
+
+    /**
+     * Perimetre « partenaire » de la societe : elle porte la capacite PARTENAIRE ET, quand la societe active est
+     * explicite, la session est celle du tenant proprietaire de la societe. Une societe convertie de client en
+     * partenaire reste cliente du principal : ses autres membres, dont la session est dans le tenant du principal, n'y
+     * gagnent aucun perimetre partenaire.
+     */
+    private boolean perimetrePartenaire(IdentiteCourante moi, Long societeId) {
+        if (!capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.PARTENAIRE)) {
+            return false;
+        }
+        if (moi.societeId() == null) {
+            return true; // societe par defaut d'un ADMIN historique : pas de tenant de session a comparer
+        }
+        return AccesEspaceClientService.tenantProprietaireCorrespond(
+                registre.findById(societeId).map(SocieteIdentite::getProprietaireTenantId).orElse(null), moi.tenantId());
     }
 
     /** Fiche sans proprietaire : visible de l'ADMIN du partenaire principal seul, si elle existe. */

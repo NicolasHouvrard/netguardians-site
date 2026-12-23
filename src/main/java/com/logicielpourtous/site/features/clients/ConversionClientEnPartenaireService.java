@@ -1,7 +1,10 @@
 package com.logicielpourtous.site.features.clients;
 
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,10 +17,12 @@ import com.logicielpourtous.site.features.user.AppartenanceRepository;
 import com.logicielpourtous.site.features.user.User;
 
 /**
- * Conversion d'une société cliente du principal en partenaire : la société existante reçoit la capacité PARTENAIRE, un
- * tenant (et son schéma) devient le sien, son contact existant est promu premier manager (ou, si l'adresse est
- * inconnue, un compte est créé comme pour tout nouveau partenaire). Aucune seconde société n'est créée et le lien de
- * client est conservé.
+ * Conversion d'une société cliente du principal en partenaire : la société existante reçoit la capacité PARTENAIRE et
+ * un tenant (et son schéma) devient le sien. La société reste cliente du principal (capacité CLIENT, lien, plafond et
+ * droits de client conservés) et ses membres gardent leur espace client : seul le contact désigné reçoit, EN PLUS de
+ * son appartenance cliente, une seconde appartenance (même société, tenant du partenaire, rôles manager et manager
+ * partenaire). Si l'adresse est inconnue, un compte est créé comme pour tout nouveau partenaire. Les droits de départ
+ * du partenaire s'ajoutent au plafond sans le remplacer et ne vont qu'au rôle manager partenaire, donc au seul désigné.
  *
  * <p>Tout se passe dans la transaction de l'appelant : une erreur annule tout, schéma compris. Tous les refus métier
  * sont tranchés avant la première écriture. L'autorisation de l'appelant est à sa charge. Ni e-mail ni raison sociale
@@ -48,10 +53,17 @@ class ConversionClientEnPartenaireService {
 
 	private final CreationPartenaireService creation;
 
+	private final DroitsService droits;
+
+	private final ModeleDroitsPartenaireService modele;
+
+	private final JdbcTemplate jdbc;
+
 	ConversionClientEnPartenaireService(SocieteIdentiteRepository registre, CapaciteSocieteRepository capacites,
 			LienClientRepository liens, PartenaireReferentService referent, TenantManagementService tenants,
 			PremierManagerService premierManager, ManagersService managers, AppartenanceRepository appartenances,
-			EmailsUtilises emailsUtilises, CreationPartenaireService creation) {
+			EmailsUtilises emailsUtilises, CreationPartenaireService creation, DroitsService droits,
+			ModeleDroitsPartenaireService modele, JdbcTemplate jdbc) {
 		this.registre = registre;
 		this.capacites = capacites;
 		this.liens = liens;
@@ -62,6 +74,9 @@ class ConversionClientEnPartenaireService {
 		this.appartenances = appartenances;
 		this.emailsUtilises = emailsUtilises;
 		this.creation = creation;
+		this.droits = droits;
+		this.modele = modele;
+		this.jdbc = jdbc;
 	}
 
 	/**
@@ -91,8 +106,13 @@ class ConversionClientEnPartenaireService {
 		}
 
 		// Tous les refus métier sont tranchés AVANT la première écriture.
-		SocieteIdentite societe = registre.findById(societeId)
-				.orElseThrow(() -> new IllegalStateException("La société à convertir n'existe plus."));
+		// Verrou de la ligne de la société : un changement de partenaire concurrent attend la fin de la conversion.
+		List<Long> verrou = jdbc.queryForList("SELECT id FROM societes_identites WHERE id = ? FOR UPDATE", Long.class,
+				societeId);
+		SocieteIdentite societe = verrou.isEmpty() ? null : registre.findById(societeId).orElse(null);
+		if (societe == null) {
+			throw new IllegalStateException("La société à convertir n'existe plus.");
+		}
 		if (capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.PARTENAIRE)
 				|| capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.GLOBALE)) {
 			throw new IllegalStateException("Cette société est déjà partenaire ou ne peut pas le devenir.");
@@ -100,7 +120,7 @@ class ConversionClientEnPartenaireService {
 		Long principal = referent.partenaireDefaut();
 		boolean clientDuPrincipal = liens.findByClientSocieteId(societeId)
 				.map(l -> principal.equals(l.getPartenaireSocieteId())).orElse(false);
-		if (!clientDuPrincipal) {
+		if (!clientDuPrincipal || !capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.CLIENT)) {
 			throw new IllegalStateException("Cette société n'est plus cliente du partenaire principal de ce serveur.");
 		}
 		User existant = null;
@@ -118,14 +138,12 @@ class ConversionClientEnPartenaireService {
 		societe.setProprietaireTenantId(tenant.getId());
 		registre.saveAndFlush(societe);
 		creation.ajouterCapacitePartenaire(societeId);
-		if (existant != null) {
-			managers.promouvoirManager(existant.getId(), societeId);
-		}
-		else {
-			User cree = premierManager.creer(mail, contact, tenant.getId());
-			managers.ajouterUtilisateur(cree.getId(), societeId, java.util.Set.of(ManagersService.ROLE_MANAGER));
-		}
-		creation.initialiserDroitsEtEtat(societeId);
+		User manager = existant != null ? existant : premierManager.creer(mail, contact, tenant.getId());
+		managers.ajouterAppartenancePartenaire(manager.getId(), societeId);
+		Set<String> depart = modele.droits();
+		droits.ajouterAuPlafond(societeId, depart);
+		droits.accorderAuRole(societeId, ManagersService.ROLE_MANAGER_PARTENAIRE, depart);
+		creation.initialiserEtat(societeId);
 		return societeId;
 	}
 

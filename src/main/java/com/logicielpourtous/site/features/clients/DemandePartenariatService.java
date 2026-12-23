@@ -178,11 +178,20 @@ public class DemandePartenariatService {
         if (!garde.verifier(copie(d)).acceptable()) {
             return IssueAcceptation.REFUSEE_PAR_LA_GARDE;
         }
+        if (!referent.principalEstDesigne()) {
+            // Sans désignation, le principal n'est retrouvé que parce qu'il est l'unique partenaire : en créer un second
+            // le ferait disparaître.
+            throw new IllegalStateException("Le partenaire principal de ce serveur n'est pas désigné : "
+                    + "désignez d'abord le partenaire principal (réglage ou désignation du Maître).");
+        }
         Long principal = principal();
         SocieteIdentite societePrincipale = registre.findById(principal)
                 .orElseThrow(() -> new IllegalStateException("Le partenaire principal de ce serveur est introuvable."));
         boolean globale = capacites.existsBySocieteIdAndCapacite(principal, TypeCapacite.GLOBALE);
         Long tenantPrincipal = globale ? null : societePrincipale.getProprietaireTenantId();
+        if (!globale && tenantPrincipal == null) {
+            throw new IllegalStateException("Le partenaire principal de ce serveur n'a pas de tenant propre.");
+        }
         if (tenantPrincipal != null && tenants.findById(tenantPrincipal)
                 .map(t -> t.getTenantPartenaireId() != null).orElse(true)) {
             throw new IllegalStateException("Le partenaire principal dépend lui-même d'un autre partenaire : "
@@ -242,7 +251,7 @@ public class DemandePartenariatService {
         }
         SocieteIdentite societe = registre.findById(societeId)
                 .orElseThrow(() -> new IllegalStateException("La société demandeuse n'existe plus."));
-        if (!d.getSiren().equals(societe.getSiren()) || !NumerosSociete.sirenValide(societe.getSiren())) {
+        if (!java.util.Objects.equals(d.getSiren(), societe.getSiren()) || !NumerosSociete.sirenValide(societe.getSiren())) {
             throw new IllegalStateException("Le SIREN de la société demandeuse a changé depuis le dépôt.");
         }
         return societeId;

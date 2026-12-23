@@ -42,6 +42,19 @@ public class DroitsService implements ControleDroits {
         plafonds.saveAll(valides.stream().map(d -> new PlafondClient(clientSocieteId, d)).toList());
     }
 
+    /** Ajoute des droits au plafond de la societe SANS toucher a l'existant (un plafond fixe par le referent est conserve). */
+    @Transactional
+    public void ajouterAuPlafond(Long clientSocieteId, Set<String> droits) {
+        if (clientSocieteId == null) {
+            throw new IllegalArgumentException("La societe cliente doit etre renseignee.");
+        }
+        Set<String> existants = plafonds.findByClientSocieteId(clientSocieteId).stream()
+                .map(PlafondClient::getDroit).collect(Collectors.toSet());
+        plafonds.saveAll(valider(droits).stream().filter(d -> !existants.contains(d))
+                .map(d -> new PlafondClient(clientSocieteId, d)).toList());
+        plafonds.flush();
+    }
+
     /**
      * Remplace les droits accordes a un role dans la societe. Leve {@link DepassePlafondException} (sans rien
      * ecrire) si un droit depasse le plafond courant.

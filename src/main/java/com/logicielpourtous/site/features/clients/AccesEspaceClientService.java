@@ -35,6 +35,15 @@ class AccesEspaceClientService {
         this.journal = journal;
     }
 
+    /**
+     * Regle du tenant d'une session partenaire : une societe sans tenant proprietaire n'impose rien ; sinon la session
+     * doit etre dans CE tenant (une societe convertie de client en partenaire garde des membres restes dans le tenant
+     * du principal : ils n'ont pas le perimetre partenaire).
+     */
+    static boolean tenantProprietaireCorrespond(Long proprietaireTenantId, Long tenantSessionId) {
+        return proprietaireTenantId == null || proprietaireTenantId.equals(tenantSessionId);
+    }
+
     PorteeAcces entrer(Long userId, Long partenaireSocieteId, Long clientSocieteId) {
         if (userId == null || partenaireSocieteId == null || clientSocieteId == null) {
             throw new AccesRefuseException();

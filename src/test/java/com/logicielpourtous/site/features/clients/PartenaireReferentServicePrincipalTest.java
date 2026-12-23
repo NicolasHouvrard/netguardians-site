@@ -114,4 +114,35 @@ class PartenaireReferentServicePrincipalTest {
         partenaire(principal);
         assertThat(service("").sirenAttenduNonResolu()).isEmpty();
     }
+
+    @Test
+    void lePrincipalEstDesigneParLeReglageLocal() {
+        partenaire(principal);
+        assertThat(service(String.valueOf(principal)).principalEstDesigne()).isTrue();
+    }
+
+    @Test
+    void lePrincipalEstDesigneParLeSirenRecuDuMaitre() {
+        partenaire(principal);
+        sirenRecu(SIREN_PRINCIPAL);
+        assertThat(service("").principalEstDesigne()).isTrue();
+    }
+
+    @Test
+    void leRepliSurLUniquePartenaireNeDesignePasLePrincipal() {
+        // Un seul partenaire : partenaireDefaut() le retrouve par repli, mais rien ne le designe.
+        partenaire(principal);
+        assertThat(service("").partenaireDefaut()).isEqualTo(principal);
+        assertThat(service("").principalEstDesigne()).isFalse();
+        assertThat(service("  ").principalEstDesigne()).isFalse();
+    }
+
+    @Test
+    void surLeMaitreLaSocieteGlobaleDesigneLePrincipal() {
+        CapaciteSociete globale = new CapaciteSociete();
+        globale.setSocieteId(sansCapacite);
+        globale.setCapacite(TypeCapacite.GLOBALE);
+        capacites.save(globale);
+        assertThat(service("").principalEstDesigne()).isTrue();
+    }
 }

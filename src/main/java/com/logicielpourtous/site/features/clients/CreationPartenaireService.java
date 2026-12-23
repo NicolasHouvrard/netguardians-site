@@ -88,7 +88,8 @@ class CreationPartenaireService {
 
 	/**
 	 * Même création, mais DANS la transaction de l'appelant : tout est annulé avec elle (schéma compris). Si la course
-	 * sur le SIREN est perdue, la transaction de l'appelant est marquée à annuler : il doit alors lever une exception.
+	 * sur le SIREN est perdue, la transaction de l'appelant est marquée à annuler : l'issue {@code SIREN_DEJA_CONNU}
+	 * laisse donc la transaction en « rollback-only », et l'appelant doit lever une exception (jamais ignorer l'issue).
 	 */
 	@Transactional(propagation = Propagation.REQUIRED)
 	ResultatPartenaire creerDansLaTransactionDeLAppelant(CreationPartenaire demande) {
@@ -173,7 +174,11 @@ class CreationPartenaireService {
 		Set<String> droitsDeDepart = modele.droits();
 		droits.fixerPlafond(societeId, droitsDeDepart);
 		droits.accorderAuRole(societeId, ManagersService.ROLE_MANAGER, droitsDeDepart);
+		initialiserEtat(societeId);
+	}
 
+	/** État ACTIF d'un nouveau partenaire, dans la transaction de l'appelant. */
+	void initialiserEtat(Long societeId) {
 		EtatPartenaire etat = new EtatPartenaire();
 		etat.setSocieteId(societeId);
 		etat.setEtat("ACTIF");

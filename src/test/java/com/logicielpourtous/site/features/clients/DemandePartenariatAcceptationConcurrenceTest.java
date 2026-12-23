@@ -53,6 +53,7 @@ class DemandePartenariatAcceptationConcurrenceTest {
                 + "VALUES (?, ?, 'PARTENAIRE', ?) RETURNING id", Long.class, siren, "FRT" + siren, tenantPrincipal);
         jdbc.update("INSERT INTO societe_capacites (societe_id, capacite) VALUES (?, 'PARTENAIRE')", principal);
         doReturn(principal).when(referent).partenaireDefaut();
+        doReturn(true).when(referent).principalEstDesigne();
     }
 
     @AfterEach

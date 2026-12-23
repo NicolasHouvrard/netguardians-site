@@ -136,6 +136,20 @@ public class PartenaireReferentService {
     }
 
     /**
+     * Vrai si le partenaire principal de ce serveur est DESIGNE : societe globale sur le Maitre, reglage local
+     * {@code app.clients.partenaire-defaut-societe-id}, ou SIREN recu du Maitre. Faux quand {@link #partenaireDefaut()}
+     * ne le trouve que par repli sur l'« unique partenaire » : creer un second partenaire le ferait alors disparaitre.
+     */
+    @Transactional(readOnly = true)
+    public boolean principalEstDesigne() {
+        if (societeGlobale.societeGlobaleSurMaitre().isPresent()) {
+            return true;
+        }
+        String brut = partenaireDefautConfigure == null ? "" : partenaireDefautConfigure.trim();
+        return !brut.isEmpty() || sirenRecu().isPresent();
+    }
+
+    /**
      * SIREN du partenaire principal recu du Maitre quand il ne designe aucun partenaire utilisable sur ce serveur
      * (et qu'aucun reglage local ne prime) ; vide sinon.
      */
