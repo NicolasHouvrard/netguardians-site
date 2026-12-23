@@ -31,9 +31,10 @@ l'administrateur, sans notion de demande.
      premier manager) rattaché au principal ;
    - une **garde de validation** : interface dont l'implémentation actuelle est « validation manuelle du principal » ;
      la validation de paiement s'y branchera plus tard sans modifier le reste.
-4. **Demande de nouveau serveur** : un partenaire (ou client) peut demander un nouveau serveur ; le principal l'approuve ;
-   l'approbation remonte au Maître comme demande prête à enrôler, que la société globale (ADMIN Serveur) traite. Le
-   principal ne crée jamais de licence lui-même.
+4. **Demande de nouveau serveur** (livré, version réduite validée : choix B) : le **principal** d'un serveur signale au
+   Maître un besoin de nouveau serveur (SIREN, raison sociale, e-mail, motif). C'est un simple signal : la société globale
+   (ADMIN Serveur) le consulte, le marque traité ou refusé, puis crée le serveur à la main. Le principal ne crée jamais de
+   licence lui-même. Le dépôt par un client ou un partenaire, avec approbation du principal, n'est PAS livré : chantier ultérieur.
 5. Protections minimales contre les abus dès maintenant : contrôle du SIREN (somme de Luhn, déjà écrite dans
    `PartenairePrincipalMaitreService`), une seule demande ouverte par SIREN, refus si le SIREN ou l'e-mail est déjà
    utilisé (`EmailsUtilises`), une seule demande ouverte par société demandeuse.
@@ -107,6 +108,10 @@ l'administrateur, sans notion de demande.
 - **Qui traite les demandes** : l'« admin principal » existant (`FicheAcces.estAdminPrincipal` : ROLE_ADMIN de la société
   principale du serveur, ou ADMIN sans société active au titre de l'accès historique). Sur le Maître, la société globale joue
   ce rôle pour ses propres écrans ; les écrans de gestion des serveurs gardent ROLE_ADMIN_SERVEUR (v1.40).
+- **Droits des écrans du principal (décision utilisateur du 2026-12-23)** : les écrans « demandes de partenariat » et
+  « demander un nouveau serveur » exigent ROLE_ADMIN en plus de la qualité d'admin principal. Le premier gestionnaire créé à
+  l'enrôlement n'a que le rôle gestionnaire : il ne les voit pas ; seuls les ADMIN du serveur (installateur, admins venus du
+  Maître) les utilisent. C'est voulu ; un rôle dédié pourra être ajouté plus tard.
 - **La société GLOBALE** porte uniquement la capacité GLOBALE : pas de tenant, jamais listée comme client ni comme partenaire.
 - **La garde de validation est synchrone** : elle répond tout de suite « acceptable / à valider ». Un paiement asynchrone
   ajoutera plus tard un statut intermédiaire ; le contrat de la garde ne le prévoit pas aujourd'hui.
