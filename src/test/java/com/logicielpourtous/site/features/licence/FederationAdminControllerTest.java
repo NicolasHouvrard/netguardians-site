@@ -241,7 +241,9 @@ class FederationAdminControllerTest {
 
         mockMvc.perform(post(PAGE + "/serveurs/{id}/partenaire-principal", serveur.getId())
                         .with(user(adminPrincipal(tenantRepository))).with(csrf())
-                        .param("siren", "732 829 320"))
+                        .param("siren", "732 829 320")
+                        .param("raisonSociale", "Dupont SARL")
+                        .param("email", "contact@dupont.fr"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl(PAGE))
                 .andExpect(flash().attributeExists("successMessage"));

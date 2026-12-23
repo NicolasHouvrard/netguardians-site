@@ -116,6 +116,14 @@ public class LicenceServeur {
     @jakarta.persistence.Column(name = "partenaire_principal_siren", length = 9)
     private String partenairePrincipalSiren;
 
+    /** Raison sociale du futur partenaire principal, saisie par le Maitre avec le SIREN ; {@code null} = aucune. */
+    @jakarta.persistence.Column(name = "partenaire_principal_raison_sociale", length = 255)
+    private String partenairePrincipalRaisonSociale;
+
+    /** E-mail du futur partenaire principal, saisi par le Maitre avec le SIREN ; {@code null} = aucun. */
+    @jakarta.persistence.Column(name = "partenaire_principal_email", length = 255)
+    private String partenairePrincipalEmail;
+
     /** Date a laquelle ce serveur a lu la valeur ci-dessus ; {@code null} = jamais lue. */
     @jakarta.persistence.Column(name = "partenaire_principal_lu_a")
     private Instant partenairePrincipalLuA;

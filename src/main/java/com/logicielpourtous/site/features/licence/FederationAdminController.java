@@ -124,15 +124,17 @@ public class FederationAdminController {
         return PAGE;
     }
 
-    /** SIREN du partenaire principal du serveur (9 chiffres, cle de Luhn) ; vide = effacer. */
+    /** SIREN (9 chiffres, cle de Luhn), raison sociale et e-mail du partenaire principal du serveur ; tout vide = effacer. */
     @PostMapping("/serveurs/{id}/partenaire-principal")
     public String definirPartenairePrincipal(@PathVariable Long id,
                                              @RequestParam(required = false) String siren,
+                                             @RequestParam(required = false) String raisonSociale,
+                                             @RequestParam(required = false) String email,
                                              org.springframework.security.core.Authentication authentication,
                                              RedirectAttributes ra) {
         requireMaster();
         try {
-            partenairePrincipalService.definir(id, siren, authentication.getName());
+            partenairePrincipalService.definir(id, siren, raisonSociale, email, authentication.getName());
             ra.addFlashAttribute("successMessage", "Partenaire principal enregistré.");
         } catch (IllegalArgumentException e) {
             ra.addFlashAttribute("errorMessage", e.getMessage());

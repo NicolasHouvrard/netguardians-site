@@ -89,10 +89,14 @@
                     </td>
                     <td>
                         <form th:action="@{/intra/licence/federation/serveurs/{id}/partenaire-principal(id=${s.id})}" method="post"
-                              class="d-flex gap-2">
+                              class="d-flex flex-column gap-1">
                             <input type="text" name="siren" class="form-control form-control-sm" maxlength="20"
                                    th:value="${s.partenairePrincipalSiren}" placeholder="SIREN (9 chiffres)"
                                    th:attr="list='partenaires-connus'" inputmode="numeric">
+                            <input type="text" name="raisonSociale" class="form-control form-control-sm" maxlength="255"
+                                   th:value="${s.partenairePrincipalRaisonSociale}" placeholder="Raison sociale">
+                            <input type="email" name="email" class="form-control form-control-sm" maxlength="255"
+                                   th:value="${s.partenairePrincipalEmail}" placeholder="E-mail du partenaire">
                             <button type="submit" class="btn btn-sm btn-outline-primary">OK</button>
                         </form>
                         <div class="small text-muted mt-1">

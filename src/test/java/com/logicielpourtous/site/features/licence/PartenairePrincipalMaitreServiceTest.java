@@ -67,6 +67,66 @@ class PartenairePrincipalMaitreServiceTest {
     }
 
     @Test
+    void definirEnregistreSirenRaisonSocialeEtEmail() {
+        LicenceServeur s = serveur();
+
+        service.definir(s.getId(), "732 829 320", "  Dupont SARL ", " contact@dupont.fr ", "admin@x.fr");
+
+        LicenceServeur relu = relu(s);
+        assertThat(relu.getPartenairePrincipalSiren()).isEqualTo("732829320");
+        assertThat(relu.getPartenairePrincipalRaisonSociale()).isEqualTo("Dupont SARL");
+        assertThat(relu.getPartenairePrincipalEmail()).isEqualTo("contact@dupont.fr");
+    }
+
+    @Test
+    void emailInvalideEstRefuse() {
+        LicenceServeur s = serveur();
+        service.definir(s.getId(), "732829320", "Dupont SARL", "contact@dupont.fr", "admin@x.fr");
+
+        for (String mauvais : new String[] {"pas-un-email", "a@b", "a b@c.fr", "@c.fr", "a@@c.fr",
+                "a".repeat(251) + "@c.fr"}) {
+            assertThatThrownBy(() -> service.definir(s.getId(), "732829320", "Dupont SARL", mauvais, "admin@x.fr"))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("E-mail du partenaire principal invalide.");
+        }
+        assertThatThrownBy(() -> service.definir(s.getId(), "732829320", "x".repeat(256), "a@b.fr", "admin@x.fr"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Raison sociale du partenaire principal trop longue (255 caractères maximum).");
+        assertThat(relu(s).getPartenairePrincipalEmail()).isEqualTo("contact@dupont.fr");
+        assertThat(relu(s).getPartenairePrincipalRaisonSociale()).isEqualTo("Dupont SARL");
+    }
+
+    @Test
+    void sirenSansEmailOuSansRaisonSocialeEstRefuse() {
+        LicenceServeur s = serveur();
+
+        assertThatThrownBy(() -> service.definir(s.getId(), "732829320", "Dupont SARL", " ", "admin@x.fr"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("La raison sociale et l'e-mail du partenaire principal sont obligatoires avec un SIREN.");
+        assertThatThrownBy(() -> service.definir(s.getId(), "732829320", null, "a@b.fr", "admin@x.fr"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("La raison sociale et l'e-mail du partenaire principal sont obligatoires avec un SIREN.");
+        // Une raison sociale ou un e-mail sans SIREN n'a pas de sens non plus.
+        assertThatThrownBy(() -> service.definir(s.getId(), null, "Dupont SARL", null, "admin@x.fr"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(relu(s).getPartenairePrincipalSiren()).isNull();
+        assertThat(relu(s).getPartenairePrincipalEmail()).isNull();
+    }
+
+    @Test
+    void toutVideEfface() {
+        LicenceServeur s = serveur();
+        service.definir(s.getId(), "732829320", "Dupont SARL", "contact@dupont.fr", "admin@x.fr");
+
+        service.definir(s.getId(), " ", " ", null, "admin@x.fr");
+
+        LicenceServeur relu = relu(s);
+        assertThat(relu.getPartenairePrincipalSiren()).isNull();
+        assertThat(relu.getPartenairePrincipalRaisonSociale()).isNull();
+        assertThat(relu.getPartenairePrincipalEmail()).isNull();
+    }
+
+    @Test
     void serveurInconnuDonneUneErreur() {
         assertThatThrownBy(() -> service.definir(987654321L, "732829320", "admin@x.fr"))
                 .isInstanceOf(IllegalArgumentException.class)

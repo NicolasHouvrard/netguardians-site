@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,6 +49,13 @@ public class PartenairePrincipalMaitreService {
         this.tenantRepository = tenantRepository;
     }
 
+    private static final int LONGUEUR_MAX = 255;
+    private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+
+    /**
+     * Ancienne signature, conservee pour les appelants existants : ne touche pas a la raison sociale ni
+     * a l'e-mail deja enregistres (sauf pour les effacer si le SIREN est efface) et n'impose donc pas leur saisie.
+     */
     @Transactional
     public void definir(Long serveurId, String sirenBrut, String auteur) {
         LicenceServeur serveur = licenceServeurRepository.findById(serveurId)
@@ -58,8 +66,59 @@ public class PartenairePrincipalMaitreService {
         }
         String ancien = serveur.getPartenairePrincipalSiren();
         serveur.setPartenairePrincipalSiren(siren);
+        if (siren == null) {
+            serveur.setPartenairePrincipalRaisonSociale(null);
+            serveur.setPartenairePrincipalEmail(null);
+        }
         licenceServeurRepository.save(serveur);
         log.info("Partenaire principal : auteur={} serveur={} ancien={} nouveau={}", auteur, serveurId, ancien, siren);
+    }
+
+    /**
+     * Enregistre le futur partenaire principal : SIREN (normalise, Luhn), raison sociale et e-mail. Avec un
+     * SIREN, les deux autres champs sont obligatoires ; tout vide efface la designation.
+     */
+    @Transactional
+    public void definir(Long serveurId, String sirenBrut, String raisonSociale, String email, String auteur) {
+        LicenceServeur serveur = licenceServeurRepository.findById(serveurId)
+                .orElseThrow(() -> new IllegalArgumentException("Serveur introuvable."));
+        String siren = NumerosSociete.chiffres(sirenBrut);
+        String raison = nettoyer(raisonSociale);
+        String mail = nettoyer(email);
+        if (siren != null && !NumerosSociete.sirenValide(siren)) {
+            throw new IllegalArgumentException("SIREN invalide.");
+        }
+        if (siren == null && (raison != null || mail != null)) {
+            throw new IllegalArgumentException(
+                    "Un SIREN est obligatoire avec la raison sociale et l'e-mail du partenaire principal.");
+        }
+        if (siren != null) {
+            if (raison == null || mail == null) {
+                throw new IllegalArgumentException(
+                        "La raison sociale et l'e-mail du partenaire principal sont obligatoires avec un SIREN.");
+            }
+            if (raison.length() > LONGUEUR_MAX) {
+                throw new IllegalArgumentException(
+                        "Raison sociale du partenaire principal trop longue (255 caractères maximum).");
+            }
+            if (mail.length() > LONGUEUR_MAX || !EMAIL.matcher(mail).matches()) {
+                throw new IllegalArgumentException("E-mail du partenaire principal invalide.");
+            }
+        }
+        String ancien = serveur.getPartenairePrincipalSiren();
+        serveur.setPartenairePrincipalSiren(siren);
+        serveur.setPartenairePrincipalRaisonSociale(raison);
+        serveur.setPartenairePrincipalEmail(mail);
+        licenceServeurRepository.save(serveur);
+        log.info("Partenaire principal : auteur={} serveur={} ancien={} nouveau={}", auteur, serveurId, ancien, siren);
+    }
+
+    private static String nettoyer(String valeur) {
+        if (valeur == null) {
+            return null;
+        }
+        String v = valeur.trim();
+        return v.isEmpty() ? null : v;
     }
 
     @Transactional(readOnly = true)
