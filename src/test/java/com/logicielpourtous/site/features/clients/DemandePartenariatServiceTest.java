@@ -2,7 +2,9 @@ package com.logicielpourtous.site.features.clients;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
@@ -12,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -29,6 +32,7 @@ class DemandePartenariatServiceTest {
 
     @Autowired private DemandePartenariatService service;
     @Autowired private DemandePartenariatRepository demandes;
+    @MockitoSpyBean private DemandePartenariatRepository demandesSpy;
     @Autowired private CapaciteSocieteRepository capacites;
     @Autowired private LienClientRepository liens;
     @Autowired private JdbcTemplate jdbc;
@@ -233,9 +237,82 @@ class DemandePartenariatServiceTest {
     }
 
     @Test
-    void aucuneMethodeNeCreeUneDemandePublique() {
+    void unMotifLongEstConserveEnEntier() {
+        DemandePartenariat d = service.deposerParClient(client, "a@example.test", "Alice");
+        String motif = "m".repeat(600);
+
+        service.refuser(d.getId(), motif, "admin");
+
+        assertThat(demandes.findById(d.getId()).orElseThrow().getMotifRefus()).hasSize(600).isEqualTo(motif);
+    }
+
+    @Test
+    void unMotifDeMilleCaracteresPasseEtAuDelaEstRefuse() {
+        DemandePartenariat d = service.deposerParClient(client, "a@example.test", "Alice");
+
+        assertThatThrownBy(() -> service.refuser(d.getId(), "m".repeat(1001), "admin"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("trop long");
+        assertThat(demandes.findById(d.getId()).orElseThrow().getStatut()).isEqualTo("EN_ATTENTE");
+        service.refuser(d.getId(), "m".repeat(1000), "admin");
+        assertThat(demandes.findById(d.getId()).orElseThrow().getMotifRefus()).hasSize(1000);
+    }
+
+    @Test
+    void motifEtAuteurSontObligatoires() {
+        DemandePartenariat d = service.deposerParClient(client, "a@example.test", "Alice");
+
+        for (String vide : new String[] {null, "", "   "}) {
+            assertThatThrownBy(() -> service.refuser(d.getId(), vide, "admin"))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("motif");
+            assertThatThrownBy(() -> service.refuser(d.getId(), "Non", vide))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("auteur");
+        }
+        assertThatThrownBy(() -> service.refuser(d.getId(), "Non", "a".repeat(256)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("auteur");
+        assertThatThrownBy(() -> service.refuser(999999999L, "Non", "admin"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(demandes.findById(d.getId()).orElseThrow().getStatut()).isEqualTo("EN_ATTENTE");
+    }
+
+    @Test
+    void unPrincipalIntrouvableDonneUnMessageDeConfiguration() {
+        doThrow(new PartenaireDefautAbsentException("absent")).when(referent).partenaireDefaut();
+
+        assertThatThrownBy(() -> service.deposerParClient(client, "a@example.test", "Alice"))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("n'est pas configuré")
+                .hasMessageNotContaining("Seul un client");
+    }
+
+    @Test
+    void leFiletDesIndexUniquesDonneUnMessageProprePuisLesAutresViolationsRemontent() {
+        doThrow(new DataIntegrityViolationException("x",
+                new RuntimeException("violates unique constraint \"ux_demandes_partenariat_siren_ouverte\"")))
+                .when(demandesSpy).saveAndFlush(any());
+        assertThatThrownBy(() -> service.saisirParPrincipal(siren(), "Z", "z@example.test", "Zoe"))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("déjà en attente");
+
+        doThrow(new DataIntegrityViolationException("x", new RuntimeException("violates not-null constraint")))
+                .when(demandesSpy).saveAndFlush(any());
+        assertThatThrownBy(() -> service.saisirParPrincipal(siren(), "Z", "z@example.test", "Zoe"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void seulesLesCinqOperationsPubliquesExistentEtAucuneNeChoisitLaSource() {
+        java.util.Set<String> noms = new java.util.TreeSet<>();
         for (Method m : DemandePartenariatService.class.getDeclaredMethods()) {
-            assertThat(m.getName().toLowerCase()).doesNotContain("public");
+            if (java.lang.reflect.Modifier.isPublic(m.getModifiers())) {
+                noms.add(m.getName());
+                for (Class<?> p : m.getParameterTypes()) {
+                    assertThat(p.isEnum()).isFalse();
+                }
+            }
+        }
+        // Toute nouvelle méthode publique (donc tout nouveau moyen de créer une demande) doit être relue ici.
+        assertThat(noms).containsExactlyInAnyOrder("deposerParClient", "saisirParPrincipal", "refuser", "enAttente",
+                "deLaSociete");
+        for (Method m : DemandePartenariatRepository.class.getDeclaredMethods()) {
+            assertThat(m.getName()).doesNotContainIgnoringCase("source");
         }
         assertThat(jdbc.queryForObject("SELECT count(*) FROM demandes_partenariat WHERE source = 'PUBLIC'", Long.class))
                 .isZero();

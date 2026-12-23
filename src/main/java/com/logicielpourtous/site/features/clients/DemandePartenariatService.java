@@ -26,6 +26,8 @@ public class DemandePartenariatService {
 
     private static final int MAX = 255;
     private static final int MAX_MOTIF = 1000;
+    /** Préfixe commun des deux index uniques partiels des demandes ouvertes (voir V29). */
+    private static final String INDEX_DEMANDE_OUVERTE = "ux_demandes_partenariat_";
 
     private final DemandePartenariatRepository demandes;
     private final SocieteIdentiteRepository registre;
@@ -110,10 +112,10 @@ public class DemandePartenariatService {
         if (demandeId == null) {
             throw new IllegalArgumentException("La demande doit être renseignée.");
         }
-        String raison = obligatoire(motif, "Le motif du refus doit être renseigné.");
-        if (raison.length() > MAX_MOTIF) {
-            throw new IllegalArgumentException("Le motif du refus est trop long.");
-        }
+        String raison = obligatoire(motif, "Le motif du refus doit être renseigné.", MAX_MOTIF,
+                "Le motif du refus est trop long (1000 caractères au plus).");
+        String qui = obligatoire(auteur, "L'auteur du refus doit être renseigné.", MAX,
+                "L'auteur du refus est trop long.");
         DemandePartenariat d = demandes.findWithLockById(demandeId)
                 .orElseThrow(() -> new IllegalArgumentException("Demande inconnue : " + demandeId));
         if (!DemandePartenariat.EN_ATTENTE.equals(d.getStatut())) {
@@ -121,7 +123,7 @@ public class DemandePartenariatService {
         }
         d.setStatut(DemandePartenariat.REFUSEE);
         d.setMotifRefus(raison);
-        d.setTranchePar(auteur);
+        d.setTranchePar(qui);
         d.setTrancheA(Instant.now(horloge));
         demandes.save(d);
     }
@@ -142,7 +144,8 @@ public class DemandePartenariatService {
             principal = referent.partenaireDefaut();
         }
         catch (PartenaireDefautAbsentException e) {
-            return false;
+            throw new IllegalStateException("Le partenaire principal de ce serveur n'est pas configuré : "
+                    + "le dépôt d'une demande est impossible pour le moment.");
         }
         return liens.findByClientSocieteId(societeId).map(l -> principal.equals(l.getPartenaireSocieteId())).orElse(false);
     }
@@ -171,8 +174,20 @@ public class DemandePartenariatService {
             return demandes.saveAndFlush(d);
         }
         catch (DataIntegrityViolationException e) {
+            if (!violeUnIndexDeDemandeOuverte(e)) {
+                throw e;
+            }
             throw new IllegalStateException("Une demande est déjà en attente pour ce SIREN ou cette société.");
         }
+    }
+
+    private static boolean violeUnIndexDeDemandeOuverte(DataIntegrityViolationException e) {
+        for (Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t.getMessage() != null && t.getMessage().contains(INDEX_DEMANDE_OUVERTE)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Raison sociale lue sur la fiche client de la société ; à défaut, son SIREN. */
@@ -191,12 +206,20 @@ public class DemandePartenariatService {
         return s.length() > MAX ? s.substring(0, MAX) : s;
     }
 
-    private static String obligatoire(String valeur, String message) {
+    private static String obligatoire(String valeur, String messageVide) {
+        return obligatoire(valeur, messageVide, MAX, "Une valeur saisie est trop longue (255 caractères au plus).");
+    }
+
+    /** Valeur nettoyée, obligatoire ; refusée (jamais tronquée) au-delà de {@code max} caractères. */
+    private static String obligatoire(String valeur, String messageVide, int max, String messageTrop) {
         String s = valeur == null ? "" : valeur.strip();
         if (s.isEmpty()) {
-            throw new IllegalArgumentException(message);
+            throw new IllegalArgumentException(messageVide);
         }
-        return s.length() > MAX ? s.substring(0, MAX) : s;
+        if (s.length() > max) {
+            throw new IllegalArgumentException(messageTrop);
+        }
+        return s;
     }
 
     private static String email(String brut) {
