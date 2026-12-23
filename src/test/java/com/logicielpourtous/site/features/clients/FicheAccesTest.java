@@ -155,6 +155,46 @@ class FicheAccesTest {
     }
 
     @Test
+    void ecransDuPrincipal_lAdminDuPrincipalEtLeGestionnairePrincipalPassent() {
+        agir(partenaire, "ROLE_ADMIN");
+        assertThat(acces.peutGererEcransPrincipal()).isTrue();
+        agir(null, "ROLE_ADMIN");
+        assertThat(acces.peutGererEcransPrincipal()).isTrue();
+        agir(partenaire, "ROLE_GESTIONNAIRE", "ROLE_GESTIONNAIRE_PRINCIPAL");
+        assertThat(acces.peutGererEcransPrincipal()).isTrue();
+    }
+
+    @Test
+    void ecransDuPrincipal_leRoleDedieNeSuffitJamaisSeul() {
+        agir(autrePartenaire, "ROLE_GESTIONNAIRE", "ROLE_GESTIONNAIRE_PRINCIPAL");
+        assertThat(acces.peutGererEcransPrincipal()).isFalse();
+        agir(null, "ROLE_GESTIONNAIRE", "ROLE_GESTIONNAIRE_PRINCIPAL");
+        assertThat(acces.peutGererEcransPrincipal()).isFalse();
+        agir(partenaire, "ROLE_GESTIONNAIRE");
+        assertThat(acces.peutGererEcransPrincipal()).isFalse();
+    }
+
+    @Test
+    void ecransDuPrincipal_unAdminDUneAutreSocieteEstRefuseMemeAvecLeRoleDedie() {
+        agir(autrePartenaire, "ROLE_ADMIN");
+        assertThat(acces.peutGererEcransPrincipal()).isFalse();
+        agir(autrePartenaire, "ROLE_ADMIN", "ROLE_GESTIONNAIRE_PRINCIPAL");
+        assertThat(acces.peutGererEcransPrincipal()).isFalse();
+    }
+
+    @Test
+    void ecransDuPrincipal_principalIntrouvable() {
+        when(referent.partenaireDefaut()).thenThrow(new PartenaireDefautAbsentException("absent"));
+        agir(partenaire, "ROLE_GESTIONNAIRE", "ROLE_GESTIONNAIRE_PRINCIPAL");
+        assertThat(acces.peutGererEcransPrincipal()).isFalse();
+        agir(partenaire, "ROLE_ADMIN");
+        assertThat(acces.peutGererEcransPrincipal()).isFalse();
+        // Acces historique : l'ADMIN sans societe active reste admin principal.
+        agir(null, "ROLE_ADMIN");
+        assertThat(acces.peutGererEcransPrincipal()).isTrue();
+    }
+
+    @Test
     void roleSansAccesAuxEcransRefuse() {
         agir(partenaire, "ROLE_COMMERCIAL");
         assertThat(acces.peutLire(ficheClient)).isFalse();
@@ -322,8 +362,8 @@ class FicheAccesTest {
         return fiche;
     }
 
-    private void agir(Long societeId, String role) {
-        when(identite.courante()).thenReturn(new IdentiteCourante(1L, Set.of(role), societeId, null, "PARTNER"));
+    private void agir(Long societeId, String... roles) {
+        when(identite.courante()).thenReturn(new IdentiteCourante(1L, Set.of(roles), societeId, null, "PARTNER"));
     }
 
     private Long societe(boolean estPartenaire, boolean estClient) {

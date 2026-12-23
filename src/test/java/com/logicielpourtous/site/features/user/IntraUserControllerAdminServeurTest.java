@@ -57,6 +57,20 @@ class IntraUserControllerAdminServeurTest {
     }
 
     @Test
+    void laMiseAJourDesRolesConserveLeRoleDuGestionnairePrincipal() throws Exception {
+        Role dedie = roleRepository.findByName("ROLE_GESTIONNAIRE_PRINCIPAL").orElseThrow();
+        User cible = compteEnBase(Set.of(dedie));
+        Role roleUser = roleRepository.findByName("ROLE_USER").orElseThrow();
+
+        mockMvc.perform(post("/intra/users/{id}/roles", cible.getId())
+                        .with(user(appelant("ROLE_ADMIN"))).with(csrf())
+                        .param("roleIds", String.valueOf(roleUser.getId())))
+                .andExpect(status().is3xxRedirection());
+
+        assertThat(rolesDe(cible)).contains("ROLE_GESTIONNAIRE_PRINCIPAL", "ROLE_USER");
+    }
+
+    @Test
     void lAdminServeurPeutLAccorderSurLeMaitre() throws Exception {
         User cible = compteEnBase(Set.of());
         Role roleServeur = roleRepository.findByName(ADMIN_SERVEUR).orElseThrow();

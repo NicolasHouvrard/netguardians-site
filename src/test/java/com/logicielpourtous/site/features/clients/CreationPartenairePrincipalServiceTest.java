@@ -19,6 +19,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -31,6 +33,7 @@ import com.logicielpourtous.site.support.TenantsDeTest;
 
 /** Premier enrôlement : création du partenaire principal. Sans transaction de test (écritures réelles, nettoyées ensuite). */
 @SpringBootTest
+@AutoConfigureMockMvc
 class CreationPartenairePrincipalServiceTest {
 
     @Autowired private CreationPartenaireService creation;
@@ -39,6 +42,8 @@ class CreationPartenairePrincipalServiceTest {
     @Autowired private LienClientRepository liens;
     @Autowired private ReglageServeurRepository reglages;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private MockMvc mockMvc;
+    @Autowired private com.logicielpourtous.site.features.auth.CustomUserDetailsService chargeur;
     @MockitoSpyBean private PremierManagerService premierManager;
 
     private CreationPartenairePrincipalService service;
@@ -296,6 +301,23 @@ class CreationPartenairePrincipalServiceTest {
                 + "JOIN appartenances_roles ar ON ar.appartenance_id = a.id JOIN roles r ON r.id = ar.role_id "
                 + "WHERE u.email = ? AND a.societe_id = ?", String.class, email, id))
                 .containsExactlyInAnyOrder("ROLE_GESTIONNAIRE", "ROLE_GESTIONNAIRE_PRINCIPAL");
+    }
+
+    @Test
+    void lePremierManagerDuPrincipalOuvreLesEcransDuPrincipalApresUneVraieConnexion() throws Exception {
+        String siren = siren();
+        String email = email();
+        jdbc.update("INSERT INTO reglages_serveur (id, partenaire_principal_siren, recu_a) VALUES (1, ?, now())", siren);
+
+        service.creerSiAbsent(siren, "Maison Principale Session SARL", email);
+
+        // Compte charge comme a la connexion (fiche + appartenance), sans aide de test qui poserait les roles.
+        org.springframework.security.core.userdetails.UserDetails compte = chargeur.charger(email, null);
+        assertThat(compte.getAuthorities()).extracting(a -> a.getAuthority())
+                .contains("ROLE_GESTIONNAIRE", "ROLE_GESTIONNAIRE_PRINCIPAL");
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/intra/demandes-partenariat")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user(compte)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
     }
 
     private Long compteExistant(String email, boolean actif, boolean avecAppartenance) {

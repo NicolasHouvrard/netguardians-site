@@ -31,7 +31,8 @@ class SynchronisationPartenairePrincipalCreationTest {
         client = mock(LicenceClient.class);
         reglages = mock(ReglageServeurRepository.class);
         creation = mock(CreationPartenairePrincipalService.class);
-        service = new SynchronisationPartenairePrincipal(client, reglages, creation);
+        service = new SynchronisationPartenairePrincipal(client, reglages, creation,
+                mock(com.logicielpourtous.site.features.clients.ManagersService.class));
         ligne = null;
         when(reglages.findById(ReglageServeur.ID_UNIQUE)).thenAnswer(i -> Optional.ofNullable(ligne));
         when(reglages.save(any(ReglageServeur.class))).thenAnswer(i -> {

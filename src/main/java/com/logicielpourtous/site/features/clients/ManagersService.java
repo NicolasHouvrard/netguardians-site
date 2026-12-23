@@ -108,7 +108,58 @@ public class ManagersService {
         a.setTenant(tenant);
         a.setSocieteId(societeId);
         a.setRoles(rolesAAttribuer);
-        return appartenances.save(a);
+        Appartenance enregistree = appartenances.save(a);
+        rolesAAttribuer.stream().filter(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName()))
+                .forEach(r -> poserSurLaFicheSiSeuleAppartenance(user, r));
+        return enregistree;
+    }
+
+    /**
+     * Avec une seule appartenance, les autorites de la session viennent de la fiche du compte et non de
+     * l'appartenance : le role y est donc pose aussi (meme modele que ROLE_ADMIN des comptes administrateurs). Avec
+     * plusieurs appartenances, les roles de l'appartenance active s'appliquent et la fiche reste intacte.
+     */
+    private void poserSurLaFicheSiSeuleAppartenance(User user, Role role) {
+        if (appartenances.findByUserIdOrderById(user.getId()).size() == 1) {
+            user.getRoles().add(role);
+            users.save(user);
+        }
+    }
+
+    /**
+     * Rattrapage idempotent : si personne dans la societe du partenaire principal n'a le role dedie, il est donne a ses
+     * membres manager (appartenance, et fiche quand c'est leur seule appartenance). Ne fait rien si le principal est
+     * introuvable ou si la migration du role n'est pas appliquee.
+     *
+     * @return le nombre de membres qui ont recu le role
+     */
+    @Transactional
+    public int rattraperRolePrincipal() {
+        Long principal;
+        try {
+            principal = referent.partenaireDefaut();
+        }
+        catch (PartenaireDefautAbsentException e) {
+            return 0;
+        }
+        Role dedie = roles.findByName(ROLE_MANAGER_PRINCIPAL).orElse(null);
+        if (principal == null || dedie == null) {
+            return 0;
+        }
+        List<Appartenance> membres = appartenances.findBySocieteIdOrderById(principal);
+        if (membres.stream().anyMatch(a -> a.getRoles().stream().anyMatch(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName())))) {
+            return 0;
+        }
+        int donnes = 0;
+        for (Appartenance a : membres) {
+            if (estManager(a)) {
+                a.getRoles().add(dedie);
+                appartenances.save(a);
+                users.findById(a.getUserId()).ifPresent(u -> poserSurLaFicheSiSeuleAppartenance(u, dedie));
+                donnes++;
+            }
+        }
+        return donnes;
     }
 
     /**

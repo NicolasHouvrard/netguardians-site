@@ -233,6 +233,8 @@ public class IntraUserController {
             if (!peutGererAdminServeur(current)) {
                 user.getRoles().stream().filter(r -> AdminServeur.designe(r.getName())).forEach(nouveaux::add);
             }
+            // Le role dedie du principal n'a pas de case a cocher : une mise a jour ne l'efface jamais.
+            user.getRoles().stream().filter(r -> "ROLE_GESTIONNAIRE_PRINCIPAL".equals(r.getName())).forEach(nouveaux::add);
             user.setRoles(nouveaux);
             userRepository.save(user);
         });

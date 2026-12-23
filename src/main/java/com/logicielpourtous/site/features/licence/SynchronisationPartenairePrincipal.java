@@ -36,10 +36,13 @@ public class SynchronisationPartenairePrincipal {
     private final LicenceClient client;
     private final ReglageServeurRepository reglages;
     private final CreationPartenairePrincipalService creation;
+    private final com.logicielpourtous.site.features.clients.ManagersService managers;
     private final ReentrantLock verrou = new ReentrantLock();
 
     public SynchronisationPartenairePrincipal(LicenceClient client, ReglageServeurRepository reglages,
-            CreationPartenairePrincipalService creation) {
+            CreationPartenairePrincipalService creation,
+            com.logicielpourtous.site.features.clients.ManagersService managers) {
+        this.managers = managers;
         this.client = client;
         this.reglages = reglages;
         this.creation = creation;
@@ -49,11 +52,26 @@ public class SynchronisationPartenairePrincipal {
     public void synchroniser() {
         verrou.lock();
         try {
-            passage();
-        } catch (RuntimeException e) {
-            log.warn("Partenaire principal : passage interrompu ({})", e.getClass().getSimpleName());
+            try {
+                passage();
+            } catch (RuntimeException e) {
+                log.warn("Partenaire principal : passage interrompu ({})", e.getClass().getSimpleName());
+            }
+            rattraperLeRole();
         } finally {
             verrou.unlock();
+        }
+    }
+
+    /**
+     * Donne le role dedie du principal a ses gestionnaires si personne ne l'a (principal deja en place, premier
+     * gestionnaire parti) ; idempotent, jamais d'exception.
+     */
+    private void rattraperLeRole() {
+        try {
+            managers.rattraperRolePrincipal();
+        } catch (RuntimeException e) {
+            log.warn("Partenaire principal : rattrapage du role dedie en échec ({})", e.getClass().getSimpleName());
         }
     }
 

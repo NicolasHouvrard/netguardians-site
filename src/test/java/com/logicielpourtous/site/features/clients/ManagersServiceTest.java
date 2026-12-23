@@ -344,4 +344,72 @@ class ManagersServiceTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(aLeRole(u2, societe, ROLE_PRINCIPAL)).isFalse();
     }
+
+    private boolean aLeRoleSurLaFiche(User u, String nomRole) {
+        return users.findByEmailWithRoles(users.findById(u.getId()).orElseThrow().getEmail()).orElseThrow()
+                .getRoles().stream().anyMatch(r -> nomRole.equals(r.getName()));
+    }
+
+    @Test
+    void leRoleDuPrincipalEstAussiPoseSurLaFicheQuandCEstLaSeuleAppartenance() {
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        assertThat(aLeRoleSurLaFiche(u1, ROLE_PRINCIPAL)).isTrue();
+    }
+
+    @Test
+    void leRoleDuPrincipalNEstPasPoseSurLaFicheSiLaPersonneAUneAutreAppartenance() {
+        Long autre = societe("MG3", "FRMG3", null);
+        managers.ajouterUtilisateur(u1.getId(), autre, Set.of());
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        assertThat(aLeRole(u1, societe, ROLE_PRINCIPAL)).isTrue();
+        assertThat(aLeRoleSurLaFiche(u1, ROLE_PRINCIPAL)).isFalse();
+    }
+
+    @Test
+    void rattrapage_unPrincipalExistantSansRoleLeDonneAuxGestionnaires() {
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        managers.ajouterUtilisateur(u2.getId(), societe, Set.of());
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+
+        assertThat(managers.rattraperRolePrincipal()).isEqualTo(1);
+
+        assertThat(aLeRole(u1, societe, ROLE_PRINCIPAL)).isTrue();
+        assertThat(aLeRoleSurLaFiche(u1, ROLE_PRINCIPAL)).isTrue();
+        assertThat(aLeRole(u2, societe, ROLE_PRINCIPAL)).isFalse();
+    }
+
+    @Test
+    void rattrapage_estIdempotent() {
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+        assertThat(managers.rattraperRolePrincipal()).isEqualTo(1);
+        assertThat(managers.rattraperRolePrincipal()).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM appartenances_roles ar JOIN roles r ON r.id = ar.role_id "
+                + "JOIN appartenances a ON a.id = ar.appartenance_id WHERE r.name = ? AND a.societe_id = ?",
+                Long.class, ROLE_PRINCIPAL, societe)).isEqualTo(1L);
+    }
+
+    @Test
+    void rattrapage_principalIntrouvableNeFaitRien() {
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        org.mockito.Mockito.doThrow(new PartenaireDefautAbsentException("absent")).when(referent).partenaireDefaut();
+        assertThat(managers.rattraperRolePrincipal()).isZero();
+        assertThat(aLeRole(u1, societe, ROLE_PRINCIPAL)).isFalse();
+    }
+
+    @Test
+    void rattrapage_apresDepartDuPremierGestionnaire() {
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        managers.ajouterUtilisateur(u2.getId(), societe, Set.of(MANAGER));
+        managers.retirerUtilisateur(u1.getId(), societe);
+        assertThat(aLeRole(u2, societe, ROLE_PRINCIPAL)).isFalse();
+
+        assertThat(managers.rattraperRolePrincipal()).isEqualTo(1);
+
+        assertThat(aLeRole(u2, societe, ROLE_PRINCIPAL)).isTrue();
+        assertThat(aLeRoleSurLaFiche(u2, ROLE_PRINCIPAL)).isTrue();
+    }
 }

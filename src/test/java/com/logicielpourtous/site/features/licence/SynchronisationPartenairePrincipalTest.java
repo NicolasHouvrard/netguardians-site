@@ -19,13 +19,30 @@ class SynchronisationPartenairePrincipalTest {
     private ReglageServeurRepository reglages;
     private SynchronisationPartenairePrincipal service;
     private ReglageServeur ligne;
+    private com.logicielpourtous.site.features.clients.ManagersService managers;
+
+    @Test
+    void chaquePassageRattrapeLeRoleDuPrincipalMemeSiLaLectureEstIndisponible() {
+        when(client.lirePartenairePrincipal()).thenReturn(Optional.empty());
+        service.synchroniser();
+        org.mockito.Mockito.verify(managers).rattraperRolePrincipal();
+    }
+
+    @Test
+    void unRattrapageEnEchecNeFaitSortirAucuneException() {
+        when(client.lirePartenairePrincipal()).thenReturn(Optional.empty());
+        org.mockito.Mockito.doThrow(new IllegalStateException("panne")).when(managers).rattraperRolePrincipal();
+        service.synchroniser();
+    }
 
     @BeforeEach
     void preparer() {
         client = mock(LicenceClient.class);
         reglages = mock(ReglageServeurRepository.class);
+        managers = org.mockito.Mockito.mock(com.logicielpourtous.site.features.clients.ManagersService.class);
         service = new SynchronisationPartenairePrincipal(client, reglages,
-                org.mockito.Mockito.mock(com.logicielpourtous.site.features.clients.CreationPartenairePrincipalService.class));
+                org.mockito.Mockito.mock(com.logicielpourtous.site.features.clients.CreationPartenairePrincipalService.class),
+                managers);
         ligne = null;
         when(reglages.findById(ReglageServeur.ID_UNIQUE)).thenAnswer(i -> Optional.ofNullable(ligne));
         when(reglages.save(any(ReglageServeur.class))).thenAnswer(i -> {

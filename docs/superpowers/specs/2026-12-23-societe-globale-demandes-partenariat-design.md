@@ -110,7 +110,8 @@ l'administrateur, sans notion de demande.
 - **Accès du premier manager** : on réutilise le mécanisme existant (`PremierManagerService` : compte actif existant
   rattaché, sinon compte créé avec le mot de passe initial déjà prévu par ce service). Pas de nouveau mécanisme d'invitation.
 - **Qui traite les demandes** : l'« admin principal » existant (`FicheAcces.estAdminPrincipal` : ROLE_ADMIN de la société
-  principale du serveur, ou ADMIN sans société active au titre de l'accès historique). Sur le Maître, la société globale joue
+  principale du serveur, ou ADMIN sans société active au titre de l'accès historique), **ou** le porteur du rôle dédié
+  ROLE_GESTIONNAIRE_PRINCIPAL dans cette société (`FicheAcces.peutGererEcransPrincipal`, voir la puce suivante). Sur le Maître, la société globale joue
   ce rôle pour ses propres écrans ; les écrans de gestion des serveurs gardent ROLE_ADMIN_SERVEUR (v1.40).
 - **Droits des écrans du principal (décision utilisateur du 2026-12-23, rôle dédié)** : les écrans « demandes de partenariat »
   et « demander un nouveau serveur » exigent (ROLE_ADMIN **ou** ROLE_GESTIONNAIRE_PRINCIPAL) **et** la qualité de principal
@@ -118,6 +119,13 @@ l'administrateur, sans notion de demande.
   rôle dédié sans société active est refusé). Le rôle dédié (migration V35, type PARTENAIRE : un manager client ne peut pas
   l'attribuer) est donné d'office au premier gestionnaire créé pour la société principale ; il ne suffit jamais seul : un
   porteur dans une autre société reçoit 403. La tuile et les contrôleurs suivent la même règle.
+- **Attribution et rattrapage du rôle dédié** : donné d'office au premier gestionnaire de la société principale, sur son
+  appartenance et, si c'est sa seule appartenance, sur sa fiche (les autorités de session viennent de la fiche dans ce cas).
+  À chaque tirage périodique, un rattrapage idempotent le donne aux gestionnaires de la société principale si personne
+  ne le porte (principal déjà en place avant V35, premier gestionnaire parti). Aucun écran d'attribution par un ADMIN
+  pour l'instant ; la mise à jour des rôles de `/intra/users` ne l'efface pas. Sur un serveur sans principal désigné, le
+  repli « unique partenaire » peut donner le rôle au premier gestionnaire du premier partenaire : sans effet, la société
+  est revérifiée à chaque requête.
 - **La société GLOBALE** porte uniquement la capacité GLOBALE : pas de tenant, jamais listée comme client ni comme partenaire.
 - **La garde de validation est synchrone** : elle répond tout de suite « acceptable / à valider ». Un paiement asynchrone
   ajoutera plus tard un statut intermédiaire ; le contrat de la garde ne le prévoit pas aujourd'hui.
