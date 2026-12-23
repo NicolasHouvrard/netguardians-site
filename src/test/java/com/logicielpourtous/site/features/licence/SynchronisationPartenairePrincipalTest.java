@@ -24,7 +24,8 @@ class SynchronisationPartenairePrincipalTest {
     void preparer() {
         client = mock(LicenceClient.class);
         reglages = mock(ReglageServeurRepository.class);
-        service = new SynchronisationPartenairePrincipal(client, reglages);
+        service = new SynchronisationPartenairePrincipal(client, reglages,
+                org.mockito.Mockito.mock(com.logicielpourtous.site.features.clients.CreationPartenairePrincipalService.class));
         ligne = null;
         when(reglages.findById(ReglageServeur.ID_UNIQUE)).thenAnswer(i -> Optional.ofNullable(ligne));
         when(reglages.save(any(ReglageServeur.class))).thenAnswer(i -> {

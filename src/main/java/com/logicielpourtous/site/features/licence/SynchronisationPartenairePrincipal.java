@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
+import com.logicielpourtous.site.features.clients.CreationPartenairePrincipalService;
 import com.logicielpourtous.site.features.identite.NumerosSociete;
 
 /**
@@ -22,6 +23,8 @@ import com.logicielpourtous.site.features.identite.NumerosSociete;
  *   <li>SIREN different de celui range : ligne mise a jour (ou creee), date de reception renouvelee ;</li>
  *   <li>SIREN, raison sociale et e-mail identiques : rien (une raison sociale ou un e-mail recu {@code null} garde la valeur rangee).</li>
  * </ul>
+ * Une fois les trois valeurs connues (recues maintenant ou rangees plus tot), chaque passage demande au service de
+ * creation du partenaire principal de creer sa societe si elle n'existe pas encore (premier enrolement ; idempotent).
  * Aucune exception n'en sort. Un seul passage a la fois ({@link ReentrantLock}).
  */
 @Service
@@ -32,11 +35,14 @@ public class SynchronisationPartenairePrincipal {
 
     private final LicenceClient client;
     private final ReglageServeurRepository reglages;
+    private final CreationPartenairePrincipalService creation;
     private final ReentrantLock verrou = new ReentrantLock();
 
-    public SynchronisationPartenairePrincipal(LicenceClient client, ReglageServeurRepository reglages) {
+    public SynchronisationPartenairePrincipal(LicenceClient client, ReglageServeurRepository reglages,
+            CreationPartenairePrincipalService creation) {
         this.client = client;
         this.reglages = reglages;
+        this.creation = creation;
     }
 
     /** Un passage complet ; aucune exception n'en sort. */
@@ -66,8 +72,8 @@ public class SynchronisationPartenairePrincipal {
             log.warn("Partenaire principal : SIREN reçu invalide, ignoré");
             return;
         }
-        String raisonSociale = nettoyer(lu.get().raisonSociale());
-        String email = nettoyer(lu.get().email());
+        String raisonSociale = nettoyer(lu.get().raisonSociale(), "raison sociale");
+        String email = nettoyer(lu.get().email(), "e-mail");
         ReglageServeur ligne = reglages.findById(ReglageServeur.ID_UNIQUE).orElse(null);
         String ancien = ligne == null ? null : ligne.getPartenairePrincipalSiren();
         // Une valeur recue null n'efface jamais la valeur deja rangee.
@@ -77,6 +83,7 @@ public class SynchronisationPartenairePrincipal {
         if (ligne != null && siren.equals(ancien)
                 && Objects.equals(raisonFinale, ligne.getPartenairePrincipalRaisonSociale())
                 && Objects.equals(emailFinal, ligne.getPartenairePrincipalEmail())) {
+            creerSiPossible(siren, raisonFinale, emailFinal);
             return;
         }
         if (ligne == null) {
@@ -89,14 +96,42 @@ public class SynchronisationPartenairePrincipal {
         reglages.save(ligne);
         // Ni la raison sociale ni l'e-mail ne sont journalises.
         log.info("Partenaire principal du serveur : ancien={} nouveau={}", ancien, siren);
+        creerSiPossible(siren, raisonFinale, emailFinal);
+    }
+
+    /**
+     * Premier enrolement : seulement si les trois valeurs sont connues. Une erreur de creation (tout est alors annule)
+     * n'empeche pas la ligne rangee d'exister ; le tirage suivant reessaie.
+     */
+    private void creerSiPossible(String siren, String raisonSociale, String email) {
+        if (raisonSociale == null || email == null) {
+            return;
+        }
+        try {
+            CreationPartenairePrincipalService.Resultat r = creation.creerSiAbsent(siren, raisonSociale, email);
+            switch (r) {
+                case CREE -> log.info("Partenaire principal : société créée pour le SIREN {}", siren);
+                case SOCIETE_SANS_CAPACITE_PARTENAIRE -> log.warn(
+                        "Partenaire principal : une société du SIREN {} existe sans la capacité PARTENAIRE, rien n'est créé", siren);
+                case DONNEES_INCOMPLETES, CREATION_REFUSEE -> log.warn("Partenaire principal : création impossible ({})", r);
+                case DEJA_PRESENT, SERVEUR_MAITRE -> { }
+            }
+        } catch (RuntimeException e) {
+            log.warn("Partenaire principal : création en échec, tout est annulé ({})", e.getClass().getSimpleName());
+        }
     }
 
     /** Valeur texte rognee ; {@code null} si absente, vide ou trop longue pour la colonne (ignoree). */
-    private static String nettoyer(String valeur) {
+    private static String nettoyer(String valeur, String nom) {
         if (valeur == null) {
             return null;
         }
         String rogne = valeur.strip();
-        return rogne.isEmpty() || rogne.length() > 255 ? null : rogne;
+        if (rogne.isEmpty() || rogne.length() > 255) {
+            // La valeur elle-meme n'est jamais journalisee.
+            log.warn("Partenaire principal : {} reçu(e) vide ou trop long(ue), ignoré(e)", nom);
+            return null;
+        }
+        return rogne;
     }
 }

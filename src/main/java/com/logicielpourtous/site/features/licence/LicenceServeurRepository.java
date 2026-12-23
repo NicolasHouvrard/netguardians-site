@@ -55,8 +55,4 @@ public interface LicenceServeurRepository extends JpaRepository<LicenceServeur, 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update LicenceServeur s set s.partenairePrincipalLuA = :quand where s.id = :id")
     int marquerPartenairePrincipalLu(@Param("id") Long id, @Param("quand") java.time.Instant quand);
-
-    /** Lecture directe de la colonne (jamais depuis une entite eventuellement perimee). */
-    @Query("select s.partenairePrincipalSiren from LicenceServeur s where s.id = :id")
-    Optional<String> findPartenairePrincipalSirenById(@Param("id") Long id);
 }
