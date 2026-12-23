@@ -15,4 +15,11 @@ class ClientsConfiguration {
     Clock horloge() {
         return Clock.systemDefaultZone();
     }
+
+    /** Garde par défaut des demandes de partenariat : validation manuelle, remplaçable par un autre bean. */
+    @Bean
+    @ConditionalOnMissingBean(ValidationDemandePartenariat.class)
+    ValidationDemandePartenariat validationDemandePartenariat() {
+        return new ValidationManuelle();
+    }
 }
