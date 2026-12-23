@@ -50,6 +50,16 @@ public interface LicenceServeurRepository extends JpaRepository<LicenceServeur, 
 
     Optional<LicenceServeur> findByCleApiHash(String cleApiHash);
 
+    /** {@code true} si un serveur porte deja ce SIREN comme partenaire principal (un SIREN, un seul serveur). */
+    boolean existsByPartenairePrincipalSiren(String siren);
+
+    /**
+     * Serveur reserve par l'approbation d'une demande : cree sur le Maitre avant que la machine existe, donc sans
+     * identifiant d'installation. Le premier enrolement du compte l'adopte.
+     */
+    Optional<LicenceServeur> findFirstByCompteIdAndIdentifiantInstallationStableIsNullAndStatut(
+            Long compteId, LicenceServeur.LicenceServeurStatut statut);
+
     boolean existsByOidcClientIdAndIdNot(String oidcClientId, Long id);
 
     /**

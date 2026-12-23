@@ -23,8 +23,9 @@
     </div>
 
     <p class="text-muted small">
-        Une demande est un simple signal d'un partenaire principal. La marquer « traitée » n'ouvre aucune licence :
-        créez le serveur à la main, puis marquez la demande.
+        « Approuver » ouvre une licence à un siège, réserve la fiche du serveur et désigne le demandeur comme partenaire
+        principal ; la machine reste à installer avec les identifiants affichés une seule fois. « Marquer traitée »
+        n'ouvre rien : à utiliser si vous avez créé le serveur à la main.
     </p>
 
     <div class="card border-0 shadow-sm mb-4">
@@ -46,6 +47,9 @@
                     <td th:text="${d.email}"></td>
                     <td style="white-space: pre-wrap" th:text="${d.motif}"></td>
                     <td class="text-end text-nowrap">
+                        <form th:action="@{/intra/licence/demandes-serveur/{id}/approuver(id=${d.id})}" method="post" class="d-inline">
+                            <button type="submit" class="btn btn-sm btn-primary">Approuver</button>
+                        </form>
                         <form th:action="@{/intra/licence/demandes-serveur/{id}/traiter(id=${d.id})}" method="post" class="d-inline">
                             <button type="submit" class="btn btn-sm btn-success">Marquer traitée</button>
                         </form>

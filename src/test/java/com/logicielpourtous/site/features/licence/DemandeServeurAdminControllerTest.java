@@ -49,7 +49,50 @@ class DemandeServeurAdminControllerTest {
                 .andExpect(status().isForbidden());
         mockMvc.perform(post(PAGE + "/" + d.getId() + "/refuser").with(user(principal("ADMIN"))).with(csrf()))
                 .andExpect(status().isForbidden());
+        mockMvc.perform(post(PAGE + "/" + d.getId() + "/approuver").with(user(principal("ADMIN"))).with(csrf()))
+                .andExpect(status().isForbidden());
         assertThat(demandes.findById(d.getId()).orElseThrow().getStatut()).isEqualTo(DemandeServeur.RECUE);
+    }
+
+    @Test
+    void approuverCreeLeServeurEtEnregistreLAuteurDeLaSession() throws Exception {
+        DemandeServeur d = demande("Acme", "m");
+        CustomUserDetails admin = principal("ADMIN", "ADMIN_SERVEUR");
+
+        mockMvc.perform(post(PAGE + "/" + d.getId() + "/approuver").with(user(admin)).with(csrf())
+                        .param("traiteePar", "usurpateur").param("siren", "123456789"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl(PAGE))
+                .andExpect(flash().attributeExists("successMessage"));
+
+        DemandeServeur apres = demandes.findById(d.getId()).orElseThrow();
+        assertThat(apres.getStatut()).isEqualTo(DemandeServeur.TRAITEE);
+        assertThat(apres.getTraiteePar()).isEqualTo(admin.getUsername());
+        LicenceServeur cree = serveurs.findAll().stream()
+                .filter(s -> d.getSiren().equals(s.getPartenairePrincipalSiren())).findFirst().orElseThrow();
+        assertThat(cree.getPartenairePrincipalRaisonSociale()).isEqualTo("Acme");
+        assertThat(cree.getCleApiHash()).isNull();
+    }
+
+    @Test
+    void approuverUneDemandeDejaApprouvee_DonneUnMessageFixeSansRienCreer() throws Exception {
+        DemandeServeur d = demande("Acme", "m");
+        var admin = principal("ADMIN", "ADMIN_SERVEUR");
+        mockMvc.perform(post(PAGE + "/" + d.getId() + "/approuver").with(user(admin)).with(csrf()));
+        long avant = serveurs.count();
+
+        mockMvc.perform(post(PAGE + "/" + d.getId() + "/approuver").with(user(admin)).with(csrf()))
+                .andExpect(flash().attributeExists("errorMessage"))
+                .andExpect(flash().attributeCount(1));
+        assertThat(serveurs.count()).isEqualTo(avant);
+    }
+
+    @Test
+    void lEcranProposeLActionApprouver() throws Exception {
+        DemandeServeur d = demande("Acme", "m");
+        String html = mockMvc.perform(get(PAGE).with(user(principal("ADMIN", "ADMIN_SERVEUR"))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(html).contains(PAGE + "/" + d.getId() + "/approuver");
     }
 
     @Test

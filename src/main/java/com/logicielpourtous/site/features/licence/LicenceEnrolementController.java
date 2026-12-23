@@ -219,6 +219,21 @@ public class LicenceEnrolementController {
             if (isBlank(serveur.getAdresseDeclaree()) && !isBlank(body.adresseDeclaree())) {
                 serveur.setAdresseDeclaree(body.adresseDeclaree());
             }
+        } else if (licenceServeurRepository.findFirstByCompteIdAndIdentifiantInstallationStableIsNullAndStatut(
+                compte.getId(), LicenceServeur.LicenceServeurStatut.ACTIF).isPresent()) {
+            // Fiche reservee par l'approbation d'une demande de serveur : la machine reelle l'adopte (elle ne consomme
+            // pas un siege de plus) a condition de demander le role prevu.
+            serveur = licenceServeurRepository
+                    .findFirstByCompteIdAndIdentifiantInstallationStableIsNullAndStatut(
+                            compte.getId(), LicenceServeur.LicenceServeurStatut.ACTIF).orElseThrow();
+            if (serveur.getRole() != body.roleVoulu()) {
+                log.warn("Enrolement licence refuse : role different de la fiche reservee du compte {}", compte.getId());
+                return ResponseEntity.status(HttpStatus.CONFLICT).build();
+            }
+            serveur.setIdentifiantInstallationStable(body.identifiantInstallationStable());
+            if (!isBlank(body.adresseDeclaree())) {
+                serveur.setAdresseDeclaree(body.adresseDeclaree());
+            }
         } else {
             long actifs = licenceServeurRepository.countByCompteIdAndStatut(
                     compte.getId(), LicenceServeur.LicenceServeurStatut.ACTIF);

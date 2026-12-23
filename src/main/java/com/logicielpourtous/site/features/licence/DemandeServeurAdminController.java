@@ -18,7 +18,8 @@ import com.logicielpourtous.site.features.commun.ServerRoleProperties;
 
 /**
  * Ecran {@code /intra/licence/demandes-serveur} (Maitre uniquement, role ADMIN Serveur) : demandes de nouveau serveur des
- * partenaires principaux. Traiter ou refuser ne cree aucune licence : l'ADMIN Serveur cree le serveur a la main. L'auteur
+ * partenaires principaux. Approuver cree la licence, la fiche serveur et le partenaire principal ; refuser ou marquer
+ * traitee (serveur cree a la main) ne creent rien. L'auteur
  * de la decision vient de la session, jamais de la requete.
  */
 @Controller
@@ -26,6 +27,7 @@ import com.logicielpourtous.site.features.commun.ServerRoleProperties;
 @PreAuthorize("hasRole('ADMIN_SERVEUR')")
 public class DemandeServeurAdminController {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(DemandeServeurAdminController.class);
     private static final String PAGE = "redirect:/intra/licence/demandes-serveur";
     private static final int HISTORIQUE_MAX = 30;
 
@@ -57,6 +59,28 @@ public class DemandeServeurAdminController {
             ra.addFlashAttribute("successMessage", "Demande marquée traitée. Créez le serveur à la main si besoin.");
         } catch (IllegalArgumentException | IllegalStateException e) {
             ra.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return PAGE;
+    }
+
+    /**
+     * Approuve la demande : licence + fiche serveur + partenaire principal en une transaction. Les identifiants de la
+     * licence ne sont montres qu'une fois, a l'ADMIN Serveur, dans le message de l'ecran (jamais journalises). Tout autre
+     * echec que les refus metier connus donne un message fixe : aucun texte technique n'est renvoye.
+     */
+    @PostMapping("/{id}/approuver")
+    public String approuver(@PathVariable Long id, Authentication authentication, RedirectAttributes ra) {
+        requireMaster();
+        try {
+            DemandeServeurService.Approbation a = service.approuver(id, authentication.getName());
+            ra.addFlashAttribute("successMessage", "Demande approuvée : serveur et licence créés. Identifiants à transmettre "
+                    + "pour installer la machine (affichés une seule fois) : identifiant « " + a.login()
+                    + " », mot de passe « " + a.motDePasse() + " ».");
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            ra.addFlashAttribute("errorMessage", e.getMessage());
+        } catch (RuntimeException e) {
+            log.warn("Approbation de la demande {} echouee : {}", id, e.getClass().getSimpleName());
+            ra.addFlashAttribute("errorMessage", "L'approbation a échoué : rien n'a été enregistré. Réessayez plus tard.");
         }
         return PAGE;
     }

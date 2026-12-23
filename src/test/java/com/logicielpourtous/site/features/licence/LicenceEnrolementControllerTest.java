@@ -72,6 +72,45 @@ class LicenceEnrolementControllerTest {
     }
 
     @Test
+    void enregistrer_serveurReserveParApprobation_estAdopteSansConsommerUnSecondSiege() throws Exception {
+        CompteLicence compte = compteAvecQuota(1);
+        LicenceServeur reserve = new LicenceServeur();
+        reserve.setCompteId(compte.getId());
+        reserve.setRole(ServerRole.PARTNER);
+        reserve.setStatut(LicenceServeur.LicenceServeurStatut.ACTIF);
+        reserve.setPartenairePrincipalSiren("732829320");
+        reserve.setPartenairePrincipalRaisonSociale("Societe Reservee");
+        reserve.setPartenairePrincipalEmail("contact@exemple.test");
+        reserve = licenceServeurRepository.save(reserve);
+        String identifiant = UUID.randomUUID().toString();
+
+        mockMvc.perform(enregistrer(compte.getLogin(), MOT_DE_PASSE, "PARTNER", identifiant))
+                .andExpect(status().isOk());
+
+        assertThat(licenceServeurRepository.findByCompteId(compte.getId())).hasSize(1);
+        LicenceServeur adopte = licenceServeurRepository.findById(reserve.getId()).orElseThrow();
+        assertThat(adopte.getIdentifiantInstallationStable()).isEqualTo(identifiant);
+        assertThat(adopte.getPartenairePrincipalSiren()).isEqualTo("732829320");
+        assertThat(adopte.getCodeEnrolement()).isNotBlank();
+    }
+
+    @Test
+    void enregistrer_serveurReserve_refuseUnRoleDifferent() throws Exception {
+        CompteLicence compte = compteAvecQuota(1);
+        LicenceServeur reserve = new LicenceServeur();
+        reserve.setCompteId(compte.getId());
+        reserve.setRole(ServerRole.PARTNER);
+        reserve.setStatut(LicenceServeur.LicenceServeurStatut.ACTIF);
+        licenceServeurRepository.save(reserve);
+
+        mockMvc.perform(enregistrer(compte.getLogin(), MOT_DE_PASSE, "CLIENT", UUID.randomUUID().toString()))
+                .andExpect(status().isConflict());
+
+        assertThat(licenceServeurRepository.findByCompteId(compte.getId()).get(0).getIdentifiantInstallationStable())
+                .isNull();
+    }
+
+    @Test
     void enregistrer_quotaReached_isRejectedClearly() throws Exception {
         CompteLicence compte = compteAvecQuota(1);
         mockMvc.perform(enregistrer(compte.getLogin(), MOT_DE_PASSE, "PARTNER", UUID.randomUUID().toString()))

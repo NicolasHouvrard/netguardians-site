@@ -87,11 +87,15 @@ l'administrateur, sans notion de demande.
   `IdentiteCourante` ne permet pas de le distinguer).
 - Sur le Maître, l'admin de la société globale est « admin principal » : la résolution du partenaire par défaut y renvoie la
   société globale (les autres serveurs gardent la règle de la v1.40 : SIREN reçu, échec fermé).
-- La demande de nouveau serveur est un type de demande distinct, stocké sur le Maître à réception ; elle n'ouvre aucune
-  licence automatiquement.
-  **Décidé par l'utilisateur (2026-12-23) : la demande n'est qu'un signal** (SIREN, raison sociale, e-mail, motif du
-  demandeur). La société globale crée ensuite le serveur à la main depuis l'écran du Maître et choisit librement le futur
-  principal ; le demandeur n'en devient pas automatiquement le principal (pas de transfert, pas de SIREN principal sur deux serveurs).
+- La demande de nouveau serveur est un type de demande distinct, stockée sur le Maître à réception.
+  **Décidé par l'utilisateur (2026-12-23, remplace le « choix B »)** : la société globale (ADMIN Serveur) peut **approuver**
+  la demande ; le Maître crée alors en une transaction une licence à un siège (compte de licence), la fiche serveur PARTNER
+  réservée (sans identifiant d'installation) et désigne le demandeur comme partenaire principal (SIREN, raison sociale,
+  e-mail de la demande). Échec = rien d'écrit, demande RECUE, message fixe ; un SIREN déjà principal d'un autre serveur est
+  refusé. Les identifiants de la licence sont montrés une seule fois à l'ADMIN Serveur ; aucune clé API n'est générée : le
+  premier enrôlement de la machine adopte la fiche réservée sans consommer de siège. Le refus et « marquer traitée »
+  (serveur créé à la main) restent. Garde pluggable `ApprobationServeur` (manuelle par défaut) pour brancher plus tard un
+  paiement ou une règle automatique.
 - Le premier enrôlement n'a lieu qu'une fois : si la société du principal existe déjà (même SIREN), le serveur ne crée rien.
 
 - **Client qui devient partenaire** : on **convertit** sa société existante (capacité PARTENAIRE ajoutée, tenant créé, son
