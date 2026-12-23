@@ -32,7 +32,7 @@
 
 ---
 
-### Tâche 1 : Capacité GLOBALE et société globale (Maître)
+### Task 1: Capacité GLOBALE et société globale (Maître)
 
 **Fichiers :**
 - Créer : `src/main/resources/db/migration/V26__societe_globale_et_principal_a_creer.sql`
@@ -52,7 +52,7 @@
 - [ ] **Étape 5 :** lancer `SocieteGlobaleServiceTest,SocieteGlobaleAdminControllerTest,PartenaireReferentServicePrincipalTest,ModularityTests` : tout vert.
 - [ ] **Étape 6 : commit** « feat: capacite GLOBALE et societe globale du Maitre ».
 
-### Tâche 2 : Le Maître enregistre le futur principal avec le serveur
+### Task 2: Le Maître enregistre le futur principal avec le serveur
 
 **Fichiers :**
 - Créer : `src/main/resources/db/migration/V27__principal_a_creer_colonnes.sql`
@@ -67,7 +67,7 @@
 - [ ] **Étape 1 : tests qui échouent :** `definirEnregistreSirenRaisonSocialeEtEmail`, `emailInvalideEstRefuse`, `sirenSansEmailOuSansRaisonSocialeEstRefuse`, `toutVideEfface`, `unNonAdminServeurRecoitUn403` (écran).
 - [ ] **Étape 2 :** lancer, constater l'échec. **Étape 3 :** migration, entité, service, formulaire de l'écran de fédération (colonnes raison sociale et e-mail à côté du SIREN). **Étape 4 :** lancer les classes touchées, vert. **Étape 5 : commit** « feat: le Maitre enregistre raison sociale et e-mail du futur partenaire principal ».
 
-### Tâche 3 : Route de lecture étendue et lecture côté serveur
+### Task 3: Route de lecture étendue et lecture côté serveur
 
 **Fichiers :** `features/licence/PartenairePrincipalController.java`, `features/licence/LicenceClient.java` (`PartenairePrincipalLu`), `features/licence/ReglageServeur.java`, `V28__reglages_serveur_principal_a_creer.sql` (colonnes locales `reglages_serveur.partenaire_principal_raison_sociale`, `partenaire_principal_email`), `features/licence/SynchronisationPartenairePrincipal.java` ; tests `PartenairePrincipalControllerTest`, `LicenceClientPartenairePrincipalTest`, `SynchronisationPartenairePrincipalTest` (existent : étendre).
 
@@ -77,7 +77,7 @@
 
 - [ ] **Étape 1 : tests qui échouent :** `laRouteRenvoieSirenRaisonSocialeEtEmailDuServeurAppelant`, `unServeurNeVoitQueSesPropresValeurs`, `lecteurParseLesTroisChampsEtRefuseUnTypeInvalide`, `lasynchroniseEnregistreLesTroisChampsEtNeLesEffacePasSiLeMaitreRepondNull`. **Étape 2 :** constater l'échec. **Étape 3 :** implémenter. **Étape 4 :** lancer les 3 classes + `ModularityTests`, vert. **Étape 5 : commit** « feat: la route partenaire-principal transmet raison sociale et e-mail ».
 
-### Tâche 4 : Création du principal au premier enrôlement (serveur)
+### Task 4: Création du principal au premier enrôlement (serveur)
 
 **Fichiers :** créer `features/clients/CreationPartenairePrincipalService.java` ; modifier `features/licence/SynchronisationPartenairePrincipal.java`, `features/licence/SynchronisationPartenairePrincipalScheduler.java` ; tests `CreationPartenairePrincipalServiceTest`, `SynchronisationPartenairePrincipalCreationTest`.
 
@@ -88,7 +88,7 @@
 
 - [ ] **Étape 1 : tests qui échouent :** `creeSocieteTenantEtPremierManagerEnUneTransaction`, `rejoueNeCreeRien`, `deuxAppelsSimultanesNeCreentQuUnPartenaire` (deux threads), `societeClienteSansCapacitePartenaireNEstPasTouchee`, `donneesIncompletesNeCreentRien`, `uneErreurEnCoursDeCreationAnnuleToutLeSchemaCompris`, `lePartenairePrincipalCreeResolveSurLeSirenRecu` (`partenaireDefaut()` renvoie sa société). **Étape 2 :** constater l'échec. **Étape 3 :** implémenter. **Étape 4 :** lancer les 2 classes + `PartenaireReferentServicePrincipalTest` + `ModularityTests`, vert. **Étape 5 : commit** « feat: le serveur cree son partenaire principal au premier enrolement ».
 
-### Tâche 5 : Table des demandes, garde de validation, dépôt et refus
+### Task 5: Table des demandes, garde de validation, dépôt et refus
 
 **Fichiers :** `V29__demandes_partenariat.sql` ; créer dans `features/clients/` : `DemandePartenariat.java`, `DemandePartenariatRepository.java`, `ValidationDemandePartenariat.java`, `ValidationManuelle.java`, `DemandePartenariatService.java` ; tests `DemandePartenariatServiceTest`.
 
@@ -98,7 +98,7 @@
 
 - [ ] **Étape 1 : tests qui échouent :** `deposerParClientCreeUneDemandeEnAttente`, `lasocieteVientDeLaSessionPasDuFormulaire` (l'API ne prend pas de SIREN pour la source CLIENT), `unSecondDepotOuvertSurLeMemeSirenEstRefuse`, `sirenInvalideRefuse`, `societeDejaPartenaireRefusee`, `saisieParPrincipalRefuseSirenOuEmailDejaConnus`, `refuserEnregistreMotifAuteurEtDate`, `aucuneDroitNiCreationAvantAcceptation` (aucune capacité/tenant créé par le dépôt). **Étape 2 :** constater l'échec. **Étape 3 :** implémenter. **Étape 4 :** lancer, vert. **Étape 5 : commit** « feat: demandes de partenariat (depot, refus, garde de validation) ».
 
-### Tâche 6 : Acceptation d'une demande (création ou conversion)
+### Task 6: Acceptation d'une demande (création ou conversion)
 
 **Fichiers :** modifier `DemandePartenariatService.java` ; créer `features/clients/ConversionClientEnPartenaireService.java` ; tests `DemandePartenariatAcceptationTest`.
 
@@ -108,7 +108,7 @@
 
 - [ ] **Étape 1 : tests qui échouent :** `accepterUneDemandeClientConvertitSaSocieteEtCreeLeTenant`, `accepterUneDemandePrincipalCreeSocieteTenantEtManager`, `accepterDeuxFoisNeCreeQuUnPartenaire` (deux threads), `uneGardeQuiRefuseNEcritRien`, `uneErreurDeCreationLaisseLaDemandeEnAttente`, `lePartenaireAcceptéEstRattachéAuPrincipal` (`tenants.tenant_partenaire_id` et lien). **Étape 2 :** constater l'échec. **Étape 3 :** implémenter. **Étape 4 :** lancer, vert + `ModularityTests`. **Étape 5 : commit** « feat: acceptation d'une demande de partenariat (creation ou conversion) ».
 
-### Tâche 7 : Écrans — demandes (principal) et demande (client)
+### Task 7: Écrans — demandes (principal) et demande (client)
 
 **Fichiers :** créer `features/clients/DemandesPartenariatPrincipalController.java`, `features/espace/` ou le module de l'espace client existant pour `DemandePartenariatClientController` (lire où vivent les écrans `/espace/**` et suivre leur modèle), gabarits `templates/feature/clients/demandes-partenariat.html`, `templates/feature/espace/demande-partenariat.html` ; `SecurityConfig` ; tests `DemandesPartenariatPrincipalControllerTest`, `DemandePartenariatClientControllerTest`.
 
@@ -116,7 +116,7 @@
 
 - [ ] **Étape 1 : tests qui échouent :** `unAdminNonPrincipalRecoitUn403`, `l_admin_principal_voit_accepte_et_refuse`, `unClientNeVoitQueSaDemande`, `unClientNePeutPasDeposerPourUneAutreSociete`, `lesFormulairesSontEchappes`, `latuileApparaitSeulementPourLAdminPrincipal`. **Étape 2 :** constater l'échec. **Étape 3 :** implémenter. **Étape 4 :** lancer ces classes + `AppsAdviceTest,AccueilSansPlateformeTest`, vert. **Étape 5 : commit** « feat: ecrans des demandes de partenariat ».
 
-### Tâche 8 : Demande de nouveau serveur (principal → Maître)
+### Task 8: Demande de nouveau serveur (principal → Maître)
 
 **Fichiers :** `V30__demandes_serveur.sql` ; créer `features/licence/DemandeServeur.java`, `DemandeServeurRepository.java`, `DemandeServeurController.java` (route `POST /api/licence/demandes-serveur`), `DemandeServeurAdminController.java` (écran Maître `/intra/licence/demandes-serveur`, `ADMIN_SERVEUR`), gabarit ; `LicenceClient.envoyerDemandeServeur(...)` ; côté serveur, action « demander un nouveau serveur » dans l'écran du principal (tâche 7) ; `SecurityConfig` (route API avant `denyAll`, écran avant `/intra/**`) ; tests `DemandeServeurControllerTest`, `DemandeServeurAdminControllerTest`, `LicenceClientDemandeServeurTest`.
 
@@ -124,7 +124,7 @@
 
 - [ ] **Étape 1 : tests qui échouent :** `uneDemandeEstEnregistreeAvecLeServeurDeLaCle`, `unServeurRevoqueEstRefuse`, `leCorpsNePeutPasChangerLeServeurAppelant`, `lasixiemeDemandeOuverteEstRefusee`, `sirenInvalideRefuse`, `unSimpleAdminNeVoitPasLEcranMaitre` (403), `uneDemandeTraiteeNeCreeAucuneLicence`. **Étape 2 :** constater l'échec. **Étape 3 :** implémenter. **Étape 4 :** lancer, vert + `ModularityTests`. **Étape 5 : commit** « feat: demande de nouveau serveur du principal au Maitre ».
 
-### Tâche 9 : Vérification d'ensemble
+### Task 9: Vérification d'ensemble
 
 **Fichiers :** aucun nouveau ; mise à jour de la spec si une décision a bougé.
 
