@@ -13,7 +13,7 @@
 ## Contraintes globales
 
 - Dépôt PUBLIC : aucun commentaire, message de commit ou doc versionné ne décrit une faille non corrigée.
-- Migrations Flyway nouvelles uniquement (`V26` à `V30`, une par tâche qui en a besoin, dans l'ordre : T1 V26, T2 V27, T3 V28, T5 V29, T8 V30) ; `V25` ne doit plus être modifiée (somme de contrôle).
+- Migrations Flyway nouvelles uniquement (`V26` à `V32`, une par tâche qui en a besoin, dans l'ordre : T1 V26, T2 V27, T3 V28, T5 V29, T8 V32 (V30 et V31 sont prises par la correction de T4 et T5 : V31 = creation_autorisee)) ; `V25` ne doit plus être modifiée (somme de contrôle).
 - Les ids de tenant/société sont locaux à chaque base : tout ce qui voyage entre serveurs est identifié par SIREN (9 chiffres, somme de Luhn, normalisation déjà écrite dans `PartenairePrincipalMaitreService` et `NumerosSociete.chiffres`).
 - Le Maître ne pousse jamais ; le serveur appelant est déduit de la clé de licence (principal `Long` posé par `LicenceApiKeyAuthFilter`), jamais du corps. Toute route `/api/licence/**` nouvelle est déclarée dans `SecurityConfig` avant `denyAll`.
 - Commentaires, messages et textes d'écran en français ; commits en français terminés par `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
@@ -118,7 +118,7 @@
 
 ### Task 8: Demande de nouveau serveur (principal → Maître)
 
-**Fichiers :** `V30__demandes_serveur.sql` ; créer `features/licence/DemandeServeur.java`, `DemandeServeurRepository.java`, `DemandeServeurController.java` (route `POST /api/licence/demandes-serveur`), `DemandeServeurAdminController.java` (écran Maître `/intra/licence/demandes-serveur`, `ADMIN_SERVEUR`), gabarit ; `LicenceClient.envoyerDemandeServeur(...)` ; côté serveur, action « demander un nouveau serveur » dans l'écran du principal (tâche 7) ; `SecurityConfig` (route API avant `denyAll`, écran avant `/intra/**`) ; tests `DemandeServeurControllerTest`, `DemandeServeurAdminControllerTest`, `LicenceClientDemandeServeurTest`.
+**Fichiers :** `V32__demandes_serveur.sql` ; créer `features/licence/DemandeServeur.java`, `DemandeServeurRepository.java`, `DemandeServeurController.java` (route `POST /api/licence/demandes-serveur`), `DemandeServeurAdminController.java` (écran Maître `/intra/licence/demandes-serveur`, `ADMIN_SERVEUR`), gabarit ; `LicenceClient.envoyerDemandeServeur(...)` ; côté serveur, action « demander un nouveau serveur » dans l'écran du principal (tâche 7) ; `SecurityConfig` (route API avant `denyAll`, écran avant `/intra/**`) ; tests `DemandeServeurControllerTest`, `DemandeServeurAdminControllerTest`, `LicenceClientDemandeServeurTest`.
 
 **Interfaces :** corps `{siren, raisonSociale, email, motif}` ; serveur appelant déduit de la clé (serveur ACTIF et rôle PARTNER, sinon 403) ; statuts `RECUE, TRAITEE, REFUSEE` ; stockage `demandes_serveur(id, licence_serveur_id, siren, raison_sociale, email, motif, statut, cree_a, traitee_par, traitee_a)` ; le Maître n'ouvre AUCUNE licence automatiquement (traitement manuel de l'ADMIN Serveur, qui crée le serveur à la main) ; limite : au plus 5 demandes `RECUE` par serveur.
 
