@@ -220,14 +220,17 @@ public class LicenceClient implements com.logicielpourtous.site.features.commun.
         }
     }
 
-    /** SIREN du partenaire principal lu sur le Maitre ({@code null} = aucun designe) ; contenu brut, valide ensuite par l'appelant. */
-    public record PartenairePrincipalLu(String siren) {}
+    /**
+     * Partenaire principal lu sur le Maitre : SIREN ({@code null} = aucun designe), raison sociale et e-mail (chacun
+     * {@code null} si non renseigne) ; contenu brut, valide ensuite par l'appelant.
+     */
+    public record PartenairePrincipalLu(String siren, String raisonSociale, String email) {}
 
     /**
      * Lit le partenaire principal designe par le Maitre pour CE serveur ({@code GET /api/licence/partenaire-principal},
      * meme client HTTP et meme cle API que {@link #lireAdministrateurs}). Echec ferme : vide pour tout echec (pas de cle,
      * Maitre injoignable, statut autre que 200, contenu qui n'est pas exactement un objet avec une cle {@code siren}
-     * texte ou {@code null}). Ni la cle ni le contenu ne sont journalises.
+     * texte ou {@code null}, et des cles {@code raisonSociale} et {@code email} absentes, nulles ou texte). Ni la cle ni le contenu ne sont journalises.
      */
     public Optional<PartenairePrincipalLu> lirePartenairePrincipal() {
         try {
@@ -248,11 +251,25 @@ public class LicenceClient implements com.logicielpourtous.site.features.commun.
                 log.warn("Partenaire principal : contenu invalide reçu du Maître");
                 return Optional.empty();
             }
-            return Optional.of(new PartenairePrincipalLu(siren.isNull() ? null : siren.textValue()));
+            // Raison sociale et e-mail : absents (Maitre plus ancien) ou null = non renseignes ; un autre type = invalide.
+            JsonNode raisonSociale = racine.get("raisonSociale");
+            JsonNode email = racine.get("email");
+            if (!texteOuNullOuAbsent(raisonSociale) || !texteOuNullOuAbsent(email)) {
+                log.warn("Partenaire principal : contenu invalide reçu du Maître");
+                return Optional.empty();
+            }
+            return Optional.of(new PartenairePrincipalLu(
+                    siren.isNull() ? null : siren.textValue(),
+                    raisonSociale == null || raisonSociale.isNull() ? null : raisonSociale.textValue(),
+                    email == null || email.isNull() ? null : email.textValue()));
         } catch (RuntimeException e) {
             log.warn("Partenaire principal : lecture impossible auprès du Maître ({})", e.getClass().getSimpleName());
             return Optional.empty();
         }
+    }
+
+    private static boolean texteOuNullOuAbsent(JsonNode noeud) {
+        return noeud == null || noeud.isNull() || noeud.isTextual();
     }
 
     /**

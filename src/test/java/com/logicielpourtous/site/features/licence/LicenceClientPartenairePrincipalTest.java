@@ -63,7 +63,7 @@ class LicenceClientPartenairePrincipalTest {
     void litLeSiren() {
         Optional<LicenceClient.PartenairePrincipalLu> lu = client.lirePartenairePrincipal();
 
-        assertThat(lu).contains(new LicenceClient.PartenairePrincipalLu("123456789"));
+        assertThat(lu).contains(new LicenceClient.PartenairePrincipalLu("123456789", null, null));
         assertThat(cleRecue).isEqualTo("cle-de-test");
         assertThat(cheminRecu).isEqualTo("GET /api/licence/partenaire-principal");
     }
@@ -72,7 +72,27 @@ class LicenceClientPartenairePrincipalTest {
     void litNull() {
         reponse = "{\"siren\":null}";
 
-        assertThat(client.lirePartenairePrincipal()).contains(new LicenceClient.PartenairePrincipalLu(null));
+        assertThat(client.lirePartenairePrincipal()).contains(new LicenceClient.PartenairePrincipalLu(null, null, null));
+    }
+
+    @Test
+    void lecteurParseLesTroisChampsEtRefuseUnTypeInvalide() {
+        reponse = "{\"siren\":\"123456789\",\"raisonSociale\":\"Société Exemple\",\"email\":\"contact@exemple.fr\"}";
+        assertThat(client.lirePartenairePrincipal())
+                .contains(new LicenceClient.PartenairePrincipalLu("123456789", "Société Exemple", "contact@exemple.fr"));
+
+        reponse = "{\"siren\":\"123456789\",\"raisonSociale\":null,\"email\":null}";
+        assertThat(client.lirePartenairePrincipal())
+                .contains(new LicenceClient.PartenairePrincipalLu("123456789", null, null));
+
+        for (String invalide : List.of(
+                "{\"siren\":\"123456789\",\"raisonSociale\":12,\"email\":null}",
+                "{\"siren\":\"123456789\",\"raisonSociale\":null,\"email\":true}",
+                "{\"siren\":\"123456789\",\"raisonSociale\":[],\"email\":\"a@b.fr\"}",
+                "{\"siren\":\"123456789\",\"raisonSociale\":\"X\",\"email\":{}}")) {
+            reponse = invalide;
+            assertThat(client.lirePartenairePrincipal()).as("contenu %s", invalide).isEmpty();
+        }
     }
 
     @Test

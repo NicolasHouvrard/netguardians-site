@@ -34,7 +34,12 @@ class SynchronisationPartenairePrincipalTest {
     }
 
     private void maitreRepond(String siren) {
-        when(client.lirePartenairePrincipal()).thenReturn(Optional.of(new LicenceClient.PartenairePrincipalLu(siren)));
+        when(client.lirePartenairePrincipal()).thenReturn(Optional.of(new LicenceClient.PartenairePrincipalLu(siren, null, null)));
+    }
+
+    private void maitreRepond(String siren, String raisonSociale, String email) {
+        when(client.lirePartenairePrincipal())
+                .thenReturn(Optional.of(new LicenceClient.PartenairePrincipalLu(siren, raisonSociale, email)));
     }
 
     private void ligneExistante(String siren) {
@@ -54,6 +59,35 @@ class SynchronisationPartenairePrincipalTest {
         assertThat(ligne.getId()).isEqualTo(1L);
         assertThat(ligne.getPartenairePrincipalSiren()).isEqualTo("123456789");
         assertThat(ligne.getRecuA()).isAfterOrEqualTo(avant);
+    }
+
+    @Test
+    void lasynchroniseEnregistreLesTroisChampsEtNeLesEffacePasSiLeMaitreRepondNull() {
+        maitreRepond("123456789", "Société Exemple", "contact@exemple.fr");
+
+        service.synchroniser();
+
+        assertThat(ligne.getPartenairePrincipalSiren()).isEqualTo("123456789");
+        assertThat(ligne.getPartenairePrincipalRaisonSociale()).isEqualTo("Société Exemple");
+        assertThat(ligne.getPartenairePrincipalEmail()).isEqualTo("contact@exemple.fr");
+
+        // Le Maître répond null pour la raison sociale et l'e-mail : les valeurs déjà reçues restent.
+        maitreRepond("123456789", null, null);
+        service.synchroniser();
+        assertThat(ligne.getPartenairePrincipalRaisonSociale()).isEqualTo("Société Exemple");
+        assertThat(ligne.getPartenairePrincipalEmail()).isEqualTo("contact@exemple.fr");
+
+        // Un changement de raison sociale seule est enregistré, le SIREN restant identique.
+        maitreRepond("123456789", "Nouveau nom", null);
+        service.synchroniser();
+        assertThat(ligne.getPartenairePrincipalRaisonSociale()).isEqualTo("Nouveau nom");
+        assertThat(ligne.getPartenairePrincipalEmail()).isEqualTo("contact@exemple.fr");
+
+        // SIREN null : rien ne change, même si les autres champs sont renseignés.
+        maitreRepond(null, "Autre", "autre@exemple.fr");
+        service.synchroniser();
+        assertThat(ligne.getPartenairePrincipalRaisonSociale()).isEqualTo("Nouveau nom");
+        assertThat(ligne.getPartenairePrincipalEmail()).isEqualTo("contact@exemple.fr");
     }
 
     @Test

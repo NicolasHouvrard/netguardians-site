@@ -50,6 +50,51 @@ class PartenairePrincipalControllerTest {
     }
 
     @Test
+    void laRouteRenvoieSirenRaisonSocialeEtEmailDuServeurAppelant() throws Exception {
+        LicenceServeur s = serveur(LicenceServeur.LicenceServeurStatut.ACTIF, "732829320");
+        jdbc.update("update licence_serveurs set partenaire_principal_raison_sociale = ?, partenaire_principal_email = ? where id = ?",
+                "Société Exemple", "contact@exemple.fr", s.getId());
+        entityManager.flush();
+        entityManager.clear();
+
+        JsonNode corps = appeler(s.getId());
+
+        assertThat(corps.path("siren").asText()).isEqualTo("732829320");
+        assertThat(corps.path("raisonSociale").asText()).isEqualTo("Société Exemple");
+        assertThat(corps.path("email").asText()).isEqualTo("contact@exemple.fr");
+    }
+
+    @Test
+    void lesValeursAbsentesSontRenvoyeesNull() throws Exception {
+        LicenceServeur s = serveur(LicenceServeur.LicenceServeurStatut.ACTIF, null);
+        JsonNode corps = appeler(s.getId());
+        assertThat(corps.has("raisonSociale")).isTrue();
+        assertThat(corps.get("raisonSociale").isNull()).isTrue();
+        assertThat(corps.has("email")).isTrue();
+        assertThat(corps.get("email").isNull()).isTrue();
+    }
+
+    @Test
+    void unServeurNeVoitQueSesPropresValeurs() throws Exception {
+        LicenceServeur a = serveur(LicenceServeur.LicenceServeurStatut.ACTIF, "732829320");
+        LicenceServeur b = serveur(LicenceServeur.LicenceServeurStatut.ACTIF, "552100554");
+        jdbc.update("update licence_serveurs set partenaire_principal_raison_sociale = ?, partenaire_principal_email = ? where id = ?",
+                "Alpha", "alpha@exemple.fr", a.getId());
+        jdbc.update("update licence_serveurs set partenaire_principal_raison_sociale = ?, partenaire_principal_email = ? where id = ?",
+                "Beta", "beta@exemple.fr", b.getId());
+        entityManager.flush();
+        entityManager.clear();
+
+        JsonNode ca = appeler(a.getId());
+        JsonNode cb = appeler(b.getId());
+
+        assertThat(ca.path("raisonSociale").asText()).isEqualTo("Alpha");
+        assertThat(ca.path("email").asText()).isEqualTo("alpha@exemple.fr");
+        assertThat(cb.path("raisonSociale").asText()).isEqualTo("Beta");
+        assertThat(cb.path("email").asText()).isEqualTo("beta@exemple.fr");
+    }
+
+    @Test
     void renvoieNullQuandRienNEstDesigne() throws Exception {
         LicenceServeur s = serveur(LicenceServeur.LicenceServeurStatut.ACTIF, null);
         JsonNode corps = appeler(s.getId());

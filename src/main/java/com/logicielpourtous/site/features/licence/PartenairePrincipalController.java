@@ -1,7 +1,7 @@
 package com.logicielpourtous.site.features.licence;
 
 import java.time.Instant;
-import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.slf4j.Logger;
@@ -16,10 +16,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * {@code GET /api/licence/partenaire-principal} : le SIREN du partenaire principal designe par le
- * Maitre pour le serveur appelant. L'appelant est resolu depuis le principal ({@code Long}) pose par
- * {@link LicenceApiKeyAuthFilter}, jamais depuis la requete : un serveur ne voit que son propre SIREN.
- * Corps {@code {"siren": "..."}}, ou {@code {"siren": null}} si rien n'est designe. Chaque lecture
+ * {@code GET /api/licence/partenaire-principal} : le SIREN, la raison sociale et l'e-mail du partenaire
+ * principal designe par le Maitre pour le serveur appelant. L'appelant est resolu depuis le principal ({@code Long}) pose par
+ * {@link LicenceApiKeyAuthFilter}, jamais depuis la requete : un serveur ne voit que ses propres valeurs.
+ * Corps {@code {"siren", "raisonSociale", "email"}}, chaque valeur pouvant etre {@code null}. Chaque lecture
  * enregistre la date de lecture du serveur appelant.
  */
 @RestController
@@ -48,12 +48,17 @@ public class PartenairePrincipalController {
             log.warn("Appel licence refuse : appelant {} n'est pas un serveur actif", serveurId);
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
-        // Ecriture de la seule colonne de date, puis lecture du SIREN en base : la valeur renvoyee est
-        // celle de la base apres l'ecriture, jamais celle d'une entite chargee plus tot.
+        // Ecriture de la seule colonne de date, puis lecture des valeurs en base : elles sont celles de la base
+        // apres l'ecriture (le contexte de persistance est vide par la requete), jamais celles d'une entite
+        // chargee plus tot.
         licenceServeurRepository.marquerPartenairePrincipalLu(serveurId, Instant.now());
-        String siren = licenceServeurRepository.findPartenairePrincipalSirenById(serveurId).orElse(null);
+        LicenceServeur relu = licenceServeurRepository.findById(serveurId).orElse(null);
+        Map<String, Object> corps = new LinkedHashMap<>();
+        corps.put("siren", relu == null ? null : relu.getPartenairePrincipalSiren());
+        corps.put("raisonSociale", relu == null ? null : relu.getPartenairePrincipalRaisonSociale());
+        corps.put("email", relu == null ? null : relu.getPartenairePrincipalEmail());
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(Collections.singletonMap("siren", siren));
+                .body(corps);
     }
 }

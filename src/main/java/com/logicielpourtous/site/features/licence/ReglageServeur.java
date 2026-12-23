@@ -25,6 +25,14 @@ public class ReglageServeur {
     @Column(name = "partenaire_principal_siren", length = 9)
     private String partenairePrincipalSiren;
 
+    /** Raison sociale du futur partenaire principal recue du Maitre ; {@code null} = non renseignee. */
+    @Column(name = "partenaire_principal_raison_sociale", length = 255)
+    private String partenairePrincipalRaisonSociale;
+
+    /** E-mail du futur partenaire principal recu du Maitre ; {@code null} = non renseigne. */
+    @Column(name = "partenaire_principal_email", length = 255)
+    private String partenairePrincipalEmail;
+
     @Column(name = "recu_a", nullable = false)
     private Instant recuA = Instant.now();
 }
