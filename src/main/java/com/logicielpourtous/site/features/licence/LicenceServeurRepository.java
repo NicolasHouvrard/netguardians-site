@@ -44,6 +44,10 @@ public interface LicenceServeurRepository extends JpaRepository<LicenceServeur, 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<LicenceServeur> findByCodeEnrolement(String codeEnrolement);
 
+    /** Lecture avec verrou d'ecriture de la ligne du serveur (serialise les depots de demandes d'un meme serveur). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<LicenceServeur> findWithLockById(Long id);
+
     Optional<LicenceServeur> findByCleApiHash(String cleApiHash);
 
     boolean existsByOidcClientIdAndIdNot(String oidcClientId, Long id);

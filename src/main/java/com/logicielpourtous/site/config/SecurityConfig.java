@@ -171,6 +171,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/licence/comptes/*").hasRole(LicenceApiKeyAuthFilter.ROLE)
                 // Partenaire principal : un serveur tire le SIREN que le Maitre lui a designe (deduit de sa cle).
                 .requestMatchers(HttpMethod.GET, "/api/licence/partenaire-principal").hasRole(LicenceApiKeyAuthFilter.ROLE)
+                // Demande de nouveau serveur : un serveur PARTNER signale son besoin au Maitre (DemandeServeurController ;
+                // serveur deduit de la cle, role PARTNER verifie par le service).
+                .requestMatchers(HttpMethod.POST, "/api/licence/demandes-serveur").hasRole(LicenceApiKeyAuthFilter.ROLE)
                 .anyRequest().denyAll()
             )
             .exceptionHandling(ex -> ex
@@ -413,6 +416,8 @@ public class SecurityConfig {
                 .requestMatchers("/intra/licence/federation", "/intra/licence/federation/**").hasRole("ADMIN_SERVEUR")
                 // Societe globale du Maitre : meme reserve (ADMIN Serveur).
                 .requestMatchers("/intra/licence/societe-globale", "/intra/licence/societe-globale/**").hasRole("ADMIN_SERVEUR")
+                // Demandes de nouveau serveur recues par le Maitre : meme reserve (ADMIN Serveur).
+                .requestMatchers("/intra/licence/demandes-serveur", "/intra/licence/demandes-serveur/**").hasRole("ADMIN_SERVEUR")
                 // Tout autre ecran de l'intranet : administrateurs seulement.
                 .requestMatchers("/intra/**").hasRole("ADMIN")
                 .requestMatchers("/espace", "/espace/**").hasAnyRole("ADMIN", "CLIENT", "GESTIONNAIRE")

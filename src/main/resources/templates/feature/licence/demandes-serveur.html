@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{intra-layout}">
+<head><title>Demandes de nouveau serveur</title></head>
+<body>
+<div layout:fragment="content">
+
+    <div class="d-flex align-items-center gap-3 mb-4">
+        <h4 class="mb-0"><i class="fas fa-server me-2 text-primary"></i>Demandes de nouveau serveur</h4>
+        <a th:href="@{/intra/licence/federation}" class="btn btn-sm btn-outline-secondary ms-auto">
+            <i class="fas fa-project-diagram me-1"></i>Fédération des serveurs
+        </a>
+    </div>
+
+    <div th:if="${successMessage}" class="alert alert-success alert-dismissible fade show">
+        <span th:text="${successMessage}"></span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+    <div th:if="${errorMessage}" class="alert alert-danger alert-dismissible fade show">
+        <span th:text="${errorMessage}"></span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+
+    <p class="text-muted small">
+        Une demande est un simple signal d'un partenaire principal. La marquer « traitée » n'ouvre aucune licence :
+        créez le serveur à la main, puis marquez la demande.
+    </p>
+
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-white border-0 pt-3 pb-2">
+            <h6 class="fw-bold mb-0">Demandes reçues</h6>
+        </div>
+        <div class="card-body">
+            <p th:if="${#lists.isEmpty(recues)}" class="mb-0 text-muted">Aucune demande en attente.</p>
+            <table th:unless="${#lists.isEmpty(recues)}" class="table align-middle mb-0">
+                <thead>
+                <tr><th>Date</th><th>Serveur</th><th>SIREN</th><th>Raison sociale</th><th>Contact</th><th>Motif</th><th></th></tr>
+                </thead>
+                <tbody>
+                <tr th:each="d : ${recues}">
+                    <td th:text="${#temporals.format(d.creeA, 'dd/MM/yyyy HH:mm')}"></td>
+                    <td th:text="${'#' + d.licenceServeurId}"></td>
+                    <td th:text="${d.siren}"></td>
+                    <td th:text="${d.raisonSociale}"></td>
+                    <td th:text="${d.email}"></td>
+                    <td style="white-space: pre-wrap" th:text="${d.motif}"></td>
+                    <td class="text-end text-nowrap">
+                        <form th:action="@{/intra/licence/demandes-serveur/{id}/traiter(id=${d.id})}" method="post" class="d-inline">
+                            <button type="submit" class="btn btn-sm btn-success">Marquer traitée</button>
+                        </form>
+                        <form th:action="@{/intra/licence/demandes-serveur/{id}/refuser(id=${d.id})}" method="post" class="d-inline">
+                            <button type="submit" class="btn btn-sm btn-outline-danger">Refuser</button>
+                        </form>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-white border-0 pt-3 pb-2">
+            <h6 class="fw-bold mb-0">Dernières demandes tranchées</h6>
+        </div>
+        <div class="card-body">
+            <p th:if="${#lists.isEmpty(tranchees)}" class="mb-0 text-muted">Aucune.</p>
+            <table th:unless="${#lists.isEmpty(tranchees)}" class="table table-sm align-middle mb-0">
+                <thead>
+                <tr><th>Date</th><th>Serveur</th><th>SIREN</th><th>Raison sociale</th><th>Statut</th><th>Par</th></tr>
+                </thead>
+                <tbody>
+                <tr th:each="d : ${tranchees}">
+                    <td th:text="${#temporals.format(d.creeA, 'dd/MM/yyyy HH:mm')}"></td>
+                    <td th:text="${'#' + d.licenceServeurId}"></td>
+                    <td th:text="${d.siren}"></td>
+                    <td th:text="${d.raisonSociale}"></td>
+                    <td th:text="${d.statut}"></td>
+                    <td th:text="${d.traiteePar}"></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+</body>
+</html>

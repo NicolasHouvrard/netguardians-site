@@ -57,6 +57,7 @@ public class LicenceClient implements com.logicielpourtous.site.features.commun.
     private static final String ADMINISTRATEURS_PATH = "/api/licence/administrateurs";
     private static final String COMPTES_PATH = "/api/licence/comptes";
     private static final String PARTENAIRE_PRINCIPAL_PATH = "/api/licence/partenaire-principal";
+    private static final String DEMANDES_SERVEUR_PATH = "/api/licence/demandes-serveur";
 
     private static final Logger log = LoggerFactory.getLogger(LicenceClient.class);
 
@@ -265,6 +266,50 @@ public class LicenceClient implements com.logicielpourtous.site.features.commun.
         } catch (RuntimeException e) {
             log.warn("Partenaire principal : lecture impossible auprès du Maître ({})", e.getClass().getSimpleName());
             return Optional.empty();
+        }
+    }
+
+    /** Issue de l'envoi d'une demande de nouveau serveur au Maitre. */
+    public enum ResultatDemandeServeur { ENVOYEE, LIMITE_ATTEINTE, REFUSEE, INDISPONIBLE }
+
+    /**
+     * Signale au Maitre qu'un nouveau serveur est souhaite ({@code POST /api/licence/demandes-serveur}, meme cle API que les
+     * autres appels ; le serveur demandeur est deduit de la cle cote Maitre, jamais du corps). Jamais rejouee
+     * automatiquement. 200 = {@link ResultatDemandeServeur#ENVOYEE}, 429 = {@code LIMITE_ATTEINTE}, 400 ou 403 =
+     * {@code REFUSEE}, tout autre echec (pas de cle, Maitre injoignable, 5xx) = {@code INDISPONIBLE}. Ni la cle ni le
+     * contenu ne sont journalises.
+     */
+    public ResultatDemandeServeur envoyerDemandeServeur(String siren, String raisonSociale, String email, String motif) {
+        try {
+            String cle = requireCleApi();
+            Map<String, Object> champs = new java.util.LinkedHashMap<>();
+            champs.put("siren", siren);
+            champs.put("raisonSociale", raisonSociale);
+            champs.put("email", email);
+            champs.put("motif", motif);
+            ResponseEntity<String> reponse = restClientComptes.post()
+                    .uri(DEMANDES_SERVEUR_PATH)
+                    .header(LicenceApiKeyAuthFilter.HEADER, cle)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(write(champs))
+                    .retrieve()
+                    .toEntity(String.class);
+            if (reponse != null && reponse.getStatusCode().value() == 200) {
+                return ResultatDemandeServeur.ENVOYEE;
+            }
+            log.warn("Demande de serveur : réponse inattendue du Maître ({})",
+                    reponse == null ? "aucune" : reponse.getStatusCode().value());
+            return ResultatDemandeServeur.INDISPONIBLE;
+        } catch (RestClientResponseException e) {
+            int code = e.getStatusCode().value();
+            log.warn("Demande de serveur : refusée ou en échec côté Maître ({})", code);
+            if (code == 429) {
+                return ResultatDemandeServeur.LIMITE_ATTEINTE;
+            }
+            return code == 400 || code == 403 ? ResultatDemandeServeur.REFUSEE : ResultatDemandeServeur.INDISPONIBLE;
+        } catch (RuntimeException e) {
+            log.warn("Demande de serveur : appel impossible auprès du Maître ({})", e.getClass().getSimpleName());
+            return ResultatDemandeServeur.INDISPONIBLE;
         }
     }
 
