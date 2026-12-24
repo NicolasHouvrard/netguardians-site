@@ -199,7 +199,10 @@ public class FicheAcces implements com.logicielpourtous.site.features.commun.Adm
         try {
             // Societe active explicite : la session doit etre dans le tenant proprietaire (meme regle que le perimetre
             // partenaire, appelee et non dupliquee).
-            return moi.societeId().equals(referent.partenaireDefaut()) && perimetrePartenaire(moi, moi.societeId());
+            // Echec ferme : sans tenant proprietaire, le role dedie ne suffit pas.
+            Long proprietaire = registre.findById(moi.societeId()).map(SocieteIdentite::getProprietaireTenantId).orElse(null);
+            return moi.societeId().equals(referent.partenaireDefaut()) && proprietaire != null
+                    && perimetrePartenaire(moi, moi.societeId());
         }
         catch (PartenaireDefautAbsentException e) {
             return false;

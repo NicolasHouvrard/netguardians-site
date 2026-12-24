@@ -100,7 +100,8 @@ public class ManagersService {
         }
         if (membres.isEmpty()) {
             rolesAAttribuer.add(roleManager());
-            if (estPartenairePrincipal(societeId)) {
+            if (estPartenairePrincipal(societeId) && proprietaireTenantId != null
+                    && proprietaireTenantId.equals(tenant.getId())) {
                 // Le premier gestionnaire du principal recoit le role dedie (jamais demande par l'appelant : la garde
                 // ci-dessus refuse tout role d'un type autre que CLIENT).
                 rolesAAttribuer.add(roles.findByName(ROLE_MANAGER_PRINCIPAL).orElseThrow(() -> new IllegalStateException(
@@ -150,12 +151,12 @@ public class ManagersService {
             return 0;
         }
         List<Appartenance> membres = appartenances.findBySocieteIdOrderById(principal);
-        if (membres.stream().anyMatch(a -> eligible(a, proprietaire) && porteLeRoleDedie(a))) {
+        if (membres.stream().anyMatch(a -> eligible(a, proprietaire, null) && porteLeRoleDedie(a))) {
             return 0;
         }
         int donnes = 0;
         for (Appartenance a : membres) {
-            if (eligible(a, proprietaire)) {
+            if (eligible(a, proprietaire, null) && !a.isRolePrincipalRevoque()) {
                 a.getRoles().add(dedie);
                 appartenances.save(a);
                 users.findById(a.getUserId()).ifPresent(u -> poserSurLaFicheSiSeuleAppartenance(u, dedie));
@@ -171,21 +172,38 @@ public class ManagersService {
      */
     @Transactional
     public boolean estManagerDuPrincipal(Long userId) {
+        return estManagerDuPrincipal(userId, null);
+    }
+
+    /**
+     * Comme {@link #estManagerDuPrincipal(Long)}, mais pour une personne a appartenance unique, les roles de fiche
+     * pris en compte sont {@code rolesDeFiche} (roles A VENIR, avant enregistrement) quand ils sont fournis.
+     */
+    @Transactional
+    public boolean estManagerDuPrincipal(Long userId, Set<Role> rolesDeFiche) {
         Long principal = principalOuNull();
         if (userId == null || principal == null) {
             return false;
         }
         Long proprietaire = proprietaireDuPrincipal(principal);
         return proprietaire != null && appartenances.findBySocieteIdOrderById(principal).stream()
-                .anyMatch(a -> userId.equals(a.getUserId()) && eligible(a, proprietaire));
+                .anyMatch(a -> userId.equals(a.getUserId()) && eligible(a, proprietaire, rolesDeFiche));
     }
 
-    /** Retire le role dedie du principal de toutes les appartenances de la personne et de sa fiche. */
+    /**
+     * Retire le role dedie du principal de toutes les appartenances de la personne et de sa fiche. Les appartenances qui
+     * le portaient (toutes si {@code explicite}) sont marquees « revoque » : le rattrapage ne le leur redonne jamais.
+     */
     @Transactional
-    public void retirerRolePrincipal(Long userId) {
+    public void retirerRolePrincipal(Long userId, boolean explicite) {
         exiger(userId, "L'utilisateur doit etre renseigne.");
         List<Appartenance> siennes = appartenances.findByUserIdOrderById(userId);
-        siennes.forEach(a -> a.getRoles().removeIf(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName())));
+        for (Appartenance a : siennes) {
+            if (porteLeRoleDedie(a) || explicite) {
+                a.setRolePrincipalRevoque(true);
+            }
+            a.getRoles().removeIf(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName()));
+        }
         appartenances.saveAll(siennes);
         users.findById(userId).ifPresent(u -> {
             u.getRoles().removeIf(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName()));
@@ -225,7 +243,7 @@ public class ManagersService {
      * Membre manager du tenant proprietaire, compte actif ; avec une seule appartenance, ses roles effectifs sont ceux de
      * sa fiche : elle doit aussi porter le role manager.
      */
-    private boolean eligible(Appartenance a, Long proprietaire) {
+    private boolean eligible(Appartenance a, Long proprietaire, Set<Role> rolesDeFiche) {
         if (a.getTenant() == null || !proprietaire.equals(a.getTenant().getId()) || !estManager(a)) {
             return false;
         }
@@ -234,7 +252,8 @@ public class ManagersService {
             return false;
         }
         if (appartenances.findByUserIdOrderById(u.getId()).size() == 1) {
-            return u.getRoles().stream().anyMatch(r -> ROLE_MANAGER.equals(r.getName()));
+            return (rolesDeFiche != null ? rolesDeFiche : u.getRoles()).stream()
+                    .anyMatch(r -> ROLE_MANAGER.equals(r.getName()));
         }
         return true;
     }
@@ -242,7 +261,12 @@ public class ManagersService {
     /** Retire le role dedie des appartenances donnees ; de la fiche si la personne n'a que cette appartenance. */
     private void retirerRoleDedie(Long userId, List<Appartenance> siennes) {
         boolean seuleAppartenance = appartenances.findByUserIdOrderById(userId).size() == 1;
-        siennes.forEach(a -> a.getRoles().removeIf(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName())));
+        for (Appartenance a : siennes) {
+            if (porteLeRoleDedie(a)) {
+                a.setRolePrincipalRevoque(true);
+            }
+            a.getRoles().removeIf(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName()));
+        }
         if (seuleAppartenance) {
             users.findById(userId).ifPresent(u -> {
                 u.getRoles().removeIf(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName()));

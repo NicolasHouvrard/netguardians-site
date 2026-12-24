@@ -61,6 +61,7 @@ class DemandeServeurPrincipalControllerTest {
         tenant = TenantsDeTest.nouveau(tenants);
         principal = societe("732829320");
         jdbc.update("INSERT INTO societe_capacites (societe_id, capacite) VALUES (?, 'PARTENAIRE')", principal);
+        jdbc.update("UPDATE societes_identites SET proprietaire_tenant_id = ? WHERE id = ?", tenant.getId(), principal);
         autre = societe("834567892");
         doReturn(principal).when(referent).partenaireDefaut();
         doReturn(true).when(referent).principalEstDesigne();

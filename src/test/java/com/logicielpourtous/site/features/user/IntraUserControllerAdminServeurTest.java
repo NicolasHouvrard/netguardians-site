@@ -77,10 +77,13 @@ class IntraUserControllerAdminServeurTest {
     }
 
     private ResultActions majRoles(User cible, String... params) throws Exception {
-        Role roleUser = roleRepository.findByName("ROLE_USER").orElseThrow();
+        return majRolesAvec(cible, "ROLE_USER", params);
+    }
+
+    private ResultActions majRolesAvec(User cible, String nomRoleEnvoye, String... params) throws Exception {
         var requete = post("/intra/users/{id}/roles", cible.getId())
                 .with(user(appelant("ROLE_ADMIN"))).with(csrf())
-                .param("roleIds", String.valueOf(roleUser.getId()));
+                .param("roleIds", String.valueOf(roleRepository.findByName(nomRoleEnvoye).orElseThrow().getId()));
         for (int i = 0; i + 1 < params.length; i += 2) {
             requete = requete.param(params[i], params[i + 1]);
         }
@@ -93,9 +96,21 @@ class IntraUserControllerAdminServeurTest {
         User cible = compteEnBase(Set.of(dedie, roleRepository.findByName("ROLE_GESTIONNAIRE").orElseThrow()));
         principalAvec(cible, true);
 
+        majRolesAvec(cible, "ROLE_GESTIONNAIRE").andExpect(status().is3xxRedirection());
+
+        assertThat(rolesDe(cible)).contains("ROLE_GESTIONNAIRE_PRINCIPAL", "ROLE_GESTIONNAIRE");
+    }
+
+    @Test
+    void decocherRoleGestionnaireRetireAussiLeRoleDuGestionnairePrincipal() throws Exception {
+        Role dedie = roleRepository.findByName("ROLE_GESTIONNAIRE_PRINCIPAL").orElseThrow();
+        User cible = compteEnBase(Set.of(dedie, roleRepository.findByName("ROLE_GESTIONNAIRE").orElseThrow()));
+        principalAvec(cible, true);
+
+        // ROLE_GESTIONNAIRE decoche (seul ROLE_USER est envoye), sans la case de retrait.
         majRoles(cible).andExpect(status().is3xxRedirection());
 
-        assertThat(rolesDe(cible)).contains("ROLE_GESTIONNAIRE_PRINCIPAL", "ROLE_USER");
+        assertThat(rolesDe(cible)).doesNotContain("ROLE_GESTIONNAIRE_PRINCIPAL", "ROLE_GESTIONNAIRE");
     }
 
     @Test
@@ -119,8 +134,10 @@ class IntraUserControllerAdminServeurTest {
 
         assertThat(rolesDe(cible)).doesNotContain("ROLE_GESTIONNAIRE_PRINCIPAL");
         assertThat(appartenanceRepository.findByUserIdOrderById(cible.getId()))
-                .allSatisfy(a -> assertThat(a.getRoles()).extracting(Role::getName)
-                        .doesNotContain("ROLE_GESTIONNAIRE_PRINCIPAL"));
+                .allSatisfy(a -> {
+                    assertThat(a.getRoles()).extracting(Role::getName).doesNotContain("ROLE_GESTIONNAIRE_PRINCIPAL");
+                    assertThat(a.isRolePrincipalRevoque()).isTrue();
+                });
     }
 
     @Test

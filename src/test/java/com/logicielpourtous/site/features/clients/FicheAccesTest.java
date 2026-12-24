@@ -158,11 +158,23 @@ class FicheAccesTest {
 
     @Test
     void ecransDuPrincipal_lAdminDuPrincipalEtLeGestionnairePrincipalPassent() {
+        Long tenantProprietaire = TenantsDeTest.premier(jdbc, new java.util.ArrayList<>());
+        jdbc.update("UPDATE societes_identites SET proprietaire_tenant_id = ? WHERE id = ?", tenantProprietaire, partenaire);
         agir(partenaire, "ROLE_ADMIN");
         assertThat(acces.peutGererEcransPrincipal()).isTrue();
         agir(null, "ROLE_ADMIN");
         assertThat(acces.peutGererEcransPrincipal()).isTrue();
-        agir(partenaire, "ROLE_GESTIONNAIRE", "ROLE_GESTIONNAIRE_PRINCIPAL");
+        agirDansTenant(partenaire, tenantProprietaire, "ROLE_GESTIONNAIRE", "ROLE_GESTIONNAIRE_PRINCIPAL");
+        assertThat(acces.peutGererEcransPrincipal()).isTrue();
+    }
+
+    @Test
+    void ecransDuPrincipal_leRoleDedieEstRefuseSansTenantProprietaire() {
+        // Echec ferme : societe principale sans tenant proprietaire (partenaire n'en a pas dans cette installation).
+        agirDansTenant(partenaire, 1L, "ROLE_GESTIONNAIRE", "ROLE_GESTIONNAIRE_PRINCIPAL");
+        assertThat(acces.peutGererEcransPrincipal()).isFalse();
+        // L'ADMIN n'est pas concerne : meme regle qu'avant.
+        agir(partenaire, "ROLE_ADMIN");
         assertThat(acces.peutGererEcransPrincipal()).isTrue();
     }
 

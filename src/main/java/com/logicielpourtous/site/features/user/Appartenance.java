@@ -61,6 +61,10 @@ public class Appartenance implements java.io.Serializable {
     )
     private Set<Role> roles = new HashSet<>();
 
+    /** Le role dedie du principal a ete revoque explicitement : le rattrapage ne le redonne pas (V36). */
+    @Column(name = "role_principal_revoque", nullable = false)
+    private boolean rolePrincipalRevoque;
+
     @Column(name = "cree_a", nullable = false)
     private Instant creeA;
 

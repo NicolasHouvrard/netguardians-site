@@ -242,14 +242,15 @@ public class IntraUserController {
             // Le role dedie du principal ne s'accorde jamais ici ; il n'est conserve que si la cible reste manager du
             // principal et que l'ADMIN ne demande pas explicitement son retrait.
             nouveaux.removeIf(r -> ROLE_GESTIONNAIRE_PRINCIPAL.equals(r.getName()));
-            boolean conserve = !retirerGestionnairePrincipal && managers.estManagerDuPrincipal(user.getId());
+            // Eligibilite evaluee sur les roles A VENIR (nouveaux), pas sur l'etat actuel du compte.
+            boolean conserve = !retirerGestionnairePrincipal && managers.estManagerDuPrincipal(user.getId(), nouveaux);
             if (conserve) {
                 user.getRoles().stream().filter(r -> ROLE_GESTIONNAIRE_PRINCIPAL.equals(r.getName())).forEach(nouveaux::add);
             }
             user.setRoles(nouveaux);
             userRepository.save(user);
             if (!conserve) {
-                managers.retirerRolePrincipal(user.getId());
+                managers.retirerRolePrincipal(user.getId(), retirerGestionnairePrincipal);
             }
         });
         ra.addFlashAttribute("successMessage", "Rôles mis à jour.");
