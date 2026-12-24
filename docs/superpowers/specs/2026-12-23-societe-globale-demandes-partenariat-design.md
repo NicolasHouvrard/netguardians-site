@@ -31,10 +31,12 @@ l'administrateur, sans notion de demande.
      premier manager) rattaché au principal ;
    - une **garde de validation** : interface dont l'implémentation actuelle est « validation manuelle du principal » ;
      la validation de paiement s'y branchera plus tard sans modifier le reste.
-4. **Demande de nouveau serveur** (livré, version réduite validée : choix B) : le **principal** d'un serveur signale au
-   Maître un besoin de nouveau serveur (SIREN, raison sociale, e-mail, motif). C'est un simple signal : la société globale
-   (ADMIN Serveur) le consulte, le marque traité ou refusé, puis crée le serveur à la main. Le principal ne crée jamais de
-   licence lui-même. Le dépôt par un client ou un partenaire, avec approbation du principal, n'est PAS livré : chantier ultérieur.
+4. **Demande de nouveau serveur** (livré) : le **principal** d'un serveur signale au Maître un besoin de nouveau serveur
+   (SIREN, raison sociale, e-mail, motif). La société globale (ADMIN Serveur) la consulte puis l'**approuve** (le Maître
+   enregistre alors tout seul la licence, la fiche serveur et le partenaire principal, voir plus bas), la refuse, ou la marque
+   traitée si elle a créé le serveur à la main. L'installation réelle de la machine reste manuelle. Le principal ne crée
+   jamais de licence lui-même. Le dépôt par un client ou un partenaire, avec approbation du principal, n'est PAS livré :
+   chantier ultérieur.
 5. Protections minimales contre les abus dès maintenant : contrôle du SIREN (somme de Luhn, déjà écrite dans
    `PartenairePrincipalMaitreService`), une seule demande ouverte par SIREN, refus si le SIREN ou l'e-mail est déjà
    utilisé (`EmailsUtilises`), une seule demande ouverte par société demandeuse.
@@ -47,7 +49,7 @@ l'administrateur, sans notion de demande.
   l'entrée la plus exposée aux abus. La table prévoit la source PUBLIC mais aucune route ne la crée.
 - Droits de gestion de la partie publique par le principal, séparation ADMIN/MANAGER, distribution des réglages SSO :
   chantiers à part.
-- Refermer l'accès des simples ADMIN du Maître à `/intra/licence/comptes` (limite I3 de la v1.40) : différé par l'utilisateur.
+- Resserrer les droits d'accès à l'écran des comptes de licence du Maître : chantier ultérieur, hors de ce périmètre.
 
 ## Anti-objectifs (échec même si « ça marche »)
 
@@ -93,7 +95,9 @@ l'administrateur, sans notion de demande.
   réservée (sans identifiant d'installation) et désigne le demandeur comme partenaire principal (SIREN, raison sociale,
   e-mail de la demande). Échec = rien d'écrit, demande RECUE, message fixe ; un SIREN déjà principal d'un autre serveur est
   refusé. Les identifiants de la licence sont montrés une seule fois à l'ADMIN Serveur ; aucune clé API n'est générée : le
-  premier enrôlement de la machine adopte la fiche réservée sans consommer de siège. Le refus et « marquer traitée »
+  premier enrôlement de la machine adopte la fiche réservée sans consommer de siège. Le compte est marqué « siège du
+  principal gratuit » (migration V37) : le serveur principal ne compte pas dans son quota, et l'unique siège reste libre pour
+  un serveur client. Le refus et « marquer traitée »
   (serveur créé à la main) restent. Garde pluggable `ApprobationServeur` (manuelle par défaut) pour brancher plus tard un
   paiement ou une règle automatique.
 - Le premier enrôlement n'a lieu qu'une fois : si la société du principal existe déjà (même SIREN), le serveur ne crée rien.
@@ -121,9 +125,12 @@ l'administrateur, sans notion de demande.
   porteur dans une autre société reçoit 403. La tuile et les contrôleurs suivent la même règle.
 - **Attribution et rattrapage du rôle dédié** : donné d'office au premier gestionnaire de la société principale, sur son
   appartenance et, si c'est sa seule appartenance, sur sa fiche (les autorités de session viennent de la fiche dans ce cas).
-  À chaque tirage périodique, un rattrapage idempotent le donne aux gestionnaires de la société principale si personne
-  ne le porte (principal déjà en place avant V35, premier gestionnaire parti). Aucun écran d'attribution par un ADMIN
-  pour l'instant ; la mise à jour des rôles de `/intra/users` ne l'efface pas. Sur un serveur sans principal désigné, le
+  À chaque tirage périodique, un rattrapage idempotent le donne aux gestionnaires éligibles de la société principale
+  (appartenance du tenant propriétaire, compte actif, ROLE_GESTIONNAIRE sur la fiche si appartenance unique) si personne
+  ne le porte ; il ne fait rien si le tenant propriétaire est inconnu. Aucun écran d'attribution par un ADMIN pour
+  l'instant. Révocation : une case « Retirer le rôle gestionnaire du partenaire principal » dans l'édition des rôles pose
+  une marque persistante (migration V36) que le rattrapage respecte ; une perte implicite (fonction de manager retirée,
+  ROLE_GESTIONNAIRE décoché) retire le rôle sans marque, et un nouvel ajout l'efface. `/intra/users` n'accorde jamais le rôle. Sur un serveur sans principal désigné, le
   repli « unique partenaire » peut donner le rôle au premier gestionnaire du premier partenaire : sans effet, la société
   est revérifiée à chaque requête.
 - **La société GLOBALE** porte uniquement la capacité GLOBALE : pas de tenant, jamais listée comme client ni comme partenaire.
