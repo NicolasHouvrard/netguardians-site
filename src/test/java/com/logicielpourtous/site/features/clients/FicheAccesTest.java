@@ -15,6 +15,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.logicielpourtous.site.support.TenantsDeTest;
+
 import com.logicielpourtous.site.features.identite.SocieteIdentiteRepository;
 import com.logicielpourtous.site.features.licence.ReglageServeurRepository;
 import com.logicielpourtous.site.sdk.IdentiteContrat;
@@ -180,6 +182,16 @@ class FicheAccesTest {
         assertThat(acces.peutGererEcransPrincipal()).isFalse();
         agir(autrePartenaire, "ROLE_ADMIN", "ROLE_GESTIONNAIRE_PRINCIPAL");
         assertThat(acces.peutGererEcransPrincipal()).isFalse();
+    }
+
+    @Test
+    void ecransDuPrincipal_leRoleDedieExigeLaSessionDuTenantProprietaire() {
+        Long tenantProprietaire = TenantsDeTest.premier(jdbc, new java.util.ArrayList<>());
+        jdbc.update("UPDATE societes_identites SET proprietaire_tenant_id = ? WHERE id = ?", tenantProprietaire, partenaire);
+        agirDansTenant(partenaire, tenantProprietaire + 1_000_000L, "ROLE_GESTIONNAIRE", "ROLE_GESTIONNAIRE_PRINCIPAL");
+        assertThat(acces.peutGererEcransPrincipal()).isFalse();
+        agirDansTenant(partenaire, tenantProprietaire, "ROLE_GESTIONNAIRE", "ROLE_GESTIONNAIRE_PRINCIPAL");
+        assertThat(acces.peutGererEcransPrincipal()).isTrue();
     }
 
     @Test
@@ -360,6 +372,10 @@ class FicheAccesTest {
         Long fiche = fiche();
         registrer(societeSansLien, fiche);
         return fiche;
+    }
+
+    private void agirDansTenant(Long societeId, Long tenantId, String... roles) {
+        when(identite.courante()).thenReturn(new IdentiteCourante(1L, Set.of(roles), societeId, tenantId, "PARTNER"));
     }
 
     private void agir(Long societeId, String... roles) {

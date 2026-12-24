@@ -37,9 +37,12 @@ public class IntraUserController {
     private final TeamRepository     teamRepository;
     private final TenantRepository   tenantRepository;
     private final PasswordEncoder    passwordEncoder;
+    private static final String ROLE_GESTIONNAIRE_PRINCIPAL = "ROLE_GESTIONNAIRE_PRINCIPAL";
+
     private final FicheAcces         ficheAcces;
     private final ServerRoleProperties serverRoleProperties;
     private final AppartenanceRepository appartenanceRepository;
+    private final com.logicielpourtous.site.features.clients.ManagersService managers;
 
     public IntraUserController(UserRepository userRepository,
                                RoleRepository roleRepository,
@@ -50,7 +53,9 @@ public class IntraUserController {
                                PasswordEncoder passwordEncoder,
                                FicheAcces ficheAcces,
                                ServerRoleProperties serverRoleProperties,
-                               AppartenanceRepository appartenanceRepository) {
+                               AppartenanceRepository appartenanceRepository,
+                               com.logicielpourtous.site.features.clients.ManagersService managers) {
+        this.managers = managers;
         this.userRepository     = userRepository;
         this.roleRepository     = roleRepository;
         this.customerRepository = customerRepository;
@@ -224,6 +229,7 @@ public class IntraUserController {
     @PostMapping("/{id}/roles")
     public String updateRoles(@PathVariable Long id,
                               @RequestParam(required = false) List<Long> roleIds,
+                              @RequestParam(required = false) boolean retirerGestionnairePrincipal,
                               @AuthenticationPrincipal CustomUserDetails current,
                               RedirectAttributes ra) {
         userRepository.findById(id).ifPresent(user -> {
@@ -233,10 +239,18 @@ public class IntraUserController {
             if (!peutGererAdminServeur(current)) {
                 user.getRoles().stream().filter(r -> AdminServeur.designe(r.getName())).forEach(nouveaux::add);
             }
-            // Le role dedie du principal n'a pas de case a cocher : une mise a jour ne l'efface jamais.
-            user.getRoles().stream().filter(r -> "ROLE_GESTIONNAIRE_PRINCIPAL".equals(r.getName())).forEach(nouveaux::add);
+            // Le role dedie du principal ne s'accorde jamais ici ; il n'est conserve que si la cible reste manager du
+            // principal et que l'ADMIN ne demande pas explicitement son retrait.
+            nouveaux.removeIf(r -> ROLE_GESTIONNAIRE_PRINCIPAL.equals(r.getName()));
+            boolean conserve = !retirerGestionnairePrincipal && managers.estManagerDuPrincipal(user.getId());
+            if (conserve) {
+                user.getRoles().stream().filter(r -> ROLE_GESTIONNAIRE_PRINCIPAL.equals(r.getName())).forEach(nouveaux::add);
+            }
             user.setRoles(nouveaux);
             userRepository.save(user);
+            if (!conserve) {
+                managers.retirerRolePrincipal(user.getId());
+            }
         });
         ra.addFlashAttribute("successMessage", "Rôles mis à jour.");
         return "redirect:/intra/users";

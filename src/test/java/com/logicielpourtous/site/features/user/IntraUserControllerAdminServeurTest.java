@@ -18,7 +18,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.logicielpourtous.site.features.auth.CustomUserDetails;
@@ -42,6 +44,8 @@ class IntraUserControllerAdminServeurTest {
     @Autowired private TenantRepository tenantRepository;
     @Autowired private UserRepository userRepository;
     @Autowired private RoleRepository roleRepository;
+    @MockitoSpyBean private com.logicielpourtous.site.features.clients.PartenaireReferentService referent;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Test
     void unAdminSansLeRoleNePeutPasLAccorder() throws Exception {
@@ -56,18 +60,81 @@ class IntraUserControllerAdminServeurTest {
         assertThat(rolesDe(cible)).doesNotContain(ADMIN_SERVEUR);
     }
 
+    /** Societe principale (tenant proprietaire = celui de la cible) ; la cible y a une appartenance, manager ou non. */
+    private void principalAvec(User cible, boolean manager) {
+        String siren = String.valueOf(700000000 + (int) (Math.random() * 90000000));
+        Long societe = jdbc.queryForObject("INSERT INTO societes_identites (siren, tva, type, proprietaire_tenant_id) "
+                + "VALUES (?, ?, 'CLIENT', ?) RETURNING id", Long.class, siren, "FR" + siren, cible.getTenant().getId());
+        Appartenance a = new Appartenance();
+        a.setUserId(cible.getId());
+        a.setTenant(cible.getTenant());
+        a.setSocieteId(societe);
+        if (manager) {
+            a.getRoles().add(roleRepository.findByName("ROLE_GESTIONNAIRE").orElseThrow());
+        }
+        appartenanceRepository.saveAndFlush(a);
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+    }
+
+    private ResultActions majRoles(User cible, String... params) throws Exception {
+        Role roleUser = roleRepository.findByName("ROLE_USER").orElseThrow();
+        var requete = post("/intra/users/{id}/roles", cible.getId())
+                .with(user(appelant("ROLE_ADMIN"))).with(csrf())
+                .param("roleIds", String.valueOf(roleUser.getId()));
+        for (int i = 0; i + 1 < params.length; i += 2) {
+            requete = requete.param(params[i], params[i + 1]);
+        }
+        return mockMvc.perform(requete);
+    }
+
     @Test
-    void laMiseAJourDesRolesConserveLeRoleDuGestionnairePrincipal() throws Exception {
+    void laMiseAJourDesRolesConserveLeRoleDuGestionnairePrincipalQuiResteManagerDuPrincipal() throws Exception {
+        Role dedie = roleRepository.findByName("ROLE_GESTIONNAIRE_PRINCIPAL").orElseThrow();
+        User cible = compteEnBase(Set.of(dedie, roleRepository.findByName("ROLE_GESTIONNAIRE").orElseThrow()));
+        principalAvec(cible, true);
+
+        majRoles(cible).andExpect(status().is3xxRedirection());
+
+        assertThat(rolesDe(cible)).contains("ROLE_GESTIONNAIRE_PRINCIPAL", "ROLE_USER");
+    }
+
+    @Test
+    void laMiseAJourDesRolesNeConservePasLeRoleSiLaCibleNEstPlusManagerDuPrincipal() throws Exception {
         Role dedie = roleRepository.findByName("ROLE_GESTIONNAIRE_PRINCIPAL").orElseThrow();
         User cible = compteEnBase(Set.of(dedie));
-        Role roleUser = roleRepository.findByName("ROLE_USER").orElseThrow();
+        principalAvec(cible, false);
+
+        majRoles(cible).andExpect(status().is3xxRedirection());
+
+        assertThat(rolesDe(cible)).doesNotContain("ROLE_GESTIONNAIRE_PRINCIPAL").contains("ROLE_USER");
+    }
+
+    @Test
+    void unAdminPeutRetirerExplicitementLeRoleDuGestionnairePrincipal() throws Exception {
+        Role dedie = roleRepository.findByName("ROLE_GESTIONNAIRE_PRINCIPAL").orElseThrow();
+        User cible = compteEnBase(Set.of(dedie, roleRepository.findByName("ROLE_GESTIONNAIRE").orElseThrow()));
+        principalAvec(cible, true);
+
+        majRoles(cible, "retirerGestionnairePrincipal", "true").andExpect(status().is3xxRedirection());
+
+        assertThat(rolesDe(cible)).doesNotContain("ROLE_GESTIONNAIRE_PRINCIPAL");
+        assertThat(appartenanceRepository.findByUserIdOrderById(cible.getId()))
+                .allSatisfy(a -> assertThat(a.getRoles()).extracting(Role::getName)
+                        .doesNotContain("ROLE_GESTIONNAIRE_PRINCIPAL"));
+    }
+
+    @Test
+    void laMiseAJourDesRolesNAccordeJamaisLeRoleDuGestionnairePrincipal() throws Exception {
+        Role dedie = roleRepository.findByName("ROLE_GESTIONNAIRE_PRINCIPAL").orElseThrow();
+        User cible = compteEnBase(Set.of());
+        principalAvec(cible, true);
 
         mockMvc.perform(post("/intra/users/{id}/roles", cible.getId())
                         .with(user(appelant("ROLE_ADMIN"))).with(csrf())
-                        .param("roleIds", String.valueOf(roleUser.getId())))
+                        .param("roleIds", String.valueOf(dedie.getId())))
                 .andExpect(status().is3xxRedirection());
 
-        assertThat(rolesDe(cible)).contains("ROLE_GESTIONNAIRE_PRINCIPAL", "ROLE_USER");
+        assertThat(rolesDe(cible)).doesNotContain("ROLE_GESTIONNAIRE_PRINCIPAL");
     }
 
     @Test

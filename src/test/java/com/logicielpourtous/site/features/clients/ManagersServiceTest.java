@@ -345,6 +345,18 @@ class ManagersServiceTest {
         assertThat(aLeRole(u2, societe, ROLE_PRINCIPAL)).isFalse();
     }
 
+
+    private void proprietaire(Long societeId, Tenant t) {
+        jdbc.update("UPDATE societes_identites SET proprietaire_tenant_id = ? WHERE id = ?",
+                t == null ? null : t.getId(), societeId);
+    }
+
+    private User gestionnaireDeFiche(User u) {
+        User charge = users.findById(u.getId()).orElseThrow();
+        charge.getRoles().add(role(MANAGER));
+        return users.saveAndFlush(charge);
+    }
+
     private boolean aLeRoleSurLaFiche(User u, String nomRole) {
         return users.findByEmailWithRoles(users.findById(u.getId()).orElseThrow().getEmail()).orElseThrow()
                 .getRoles().stream().anyMatch(r -> nomRole.equals(r.getName()));
@@ -369,6 +381,8 @@ class ManagersServiceTest {
 
     @Test
     void rattrapage_unPrincipalExistantSansRoleLeDonneAuxGestionnaires() {
+        proprietaire(societe, tenant);
+        gestionnaireDeFiche(u1);
         managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
         managers.ajouterUtilisateur(u2.getId(), societe, Set.of());
         org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
@@ -382,6 +396,8 @@ class ManagersServiceTest {
 
     @Test
     void rattrapage_estIdempotent() {
+        proprietaire(societe, tenant);
+        gestionnaireDeFiche(u1);
         managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
         org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
         assertThat(managers.rattraperRolePrincipal()).isEqualTo(1);
@@ -401,6 +417,8 @@ class ManagersServiceTest {
 
     @Test
     void rattrapage_apresDepartDuPremierGestionnaire() {
+        proprietaire(societe, tenant);
+        gestionnaireDeFiche(u2);
         org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
         managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
         managers.ajouterUtilisateur(u2.getId(), societe, Set.of(MANAGER));
@@ -411,5 +429,152 @@ class ManagersServiceTest {
 
         assertThat(aLeRole(u2, societe, ROLE_PRINCIPAL)).isTrue();
         assertThat(aLeRoleSurLaFiche(u2, ROLE_PRINCIPAL)).isTrue();
+    }
+
+    @Test
+    void rattrapage_unMembreDUnAutreTenantNeRecoitPasLeRole() {
+        Tenant autreTenant = new Tenant();
+        autreTenant.setName("Autre Tenant");
+        autreTenant.setSchemaName("test_tenant_" + UUID.randomUUID());
+        autreTenant = tenants.save(autreTenant);
+        User etranger = user("etranger");
+        etranger.setTenant(autreTenant);
+        etranger = users.saveAndFlush(etranger);
+        gestionnaireDeFiche(etranger);
+        gestionnaireDeFiche(u1);
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        managers.ajouterUtilisateur(etranger.getId(), societe, Set.of(MANAGER));
+        proprietaire(societe, tenant);
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+
+        assertThat(managers.rattraperRolePrincipal()).isEqualTo(1);
+
+        assertThat(aLeRole(u1, societe, ROLE_PRINCIPAL)).isTrue();
+        assertThat(aLeRole(etranger, societe, ROLE_PRINCIPAL)).isFalse();
+    }
+
+    @Test
+    void rattrapage_unDetenteurDUnAutreTenantNeCompteJamaisCommeDetenteur() {
+        Tenant autreTenant = new Tenant();
+        autreTenant.setName("Autre Tenant 2");
+        autreTenant.setSchemaName("test_tenant_" + UUID.randomUUID());
+        autreTenant = tenants.save(autreTenant);
+        User etranger = user("etranger2");
+        etranger.setTenant(autreTenant);
+        etranger = users.saveAndFlush(etranger);
+        managers.ajouterUtilisateur(etranger.getId(), societe, Set.of());
+        // Le premier membre (autre tenant) a recu le role par la voie d'office ; il ne compte pas : on rattrape u1.
+        Appartenance a = appartenances.findByUserIdAndSocieteId(etranger.getId(), societe).get(0);
+        a.getRoles().add(role(ROLE_PRINCIPAL));
+        appartenances.saveAndFlush(a);
+        gestionnaireDeFiche(u1);
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of(MANAGER));
+        proprietaire(societe, tenant);
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+
+        assertThat(managers.rattraperRolePrincipal()).isEqualTo(1);
+        assertThat(aLeRole(u1, societe, ROLE_PRINCIPAL)).isTrue();
+    }
+
+    @Test
+    void rattrapage_sansTenantProprietaireNeFaitRien() {
+        gestionnaireDeFiche(u1);
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        proprietaire(societe, null);
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+        assertThat(managers.rattraperRolePrincipal()).isZero();
+        assertThat(aLeRole(u1, societe, ROLE_PRINCIPAL)).isFalse();
+    }
+
+    @Test
+    void rattrapage_ignoreLesComptesInactifs() {
+        gestionnaireDeFiche(u1);
+        gestionnaireDeFiche(u2);
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        managers.ajouterUtilisateur(u2.getId(), societe, Set.of(MANAGER));
+        User inactif = users.findById(u1.getId()).orElseThrow();
+        inactif.setActive(false);
+        users.saveAndFlush(inactif);
+        proprietaire(societe, tenant);
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+
+        assertThat(managers.rattraperRolePrincipal()).isEqualTo(1);
+
+        assertThat(aLeRole(u1, societe, ROLE_PRINCIPAL)).isFalse();
+        assertThat(aLeRole(u2, societe, ROLE_PRINCIPAL)).isTrue();
+    }
+
+    @Test
+    void rattrapage_unDetenteurInactifNeCompteJamaisCommeDetenteur() {
+        gestionnaireDeFiche(u1);
+        gestionnaireDeFiche(u2);
+        proprietaire(societe, tenant);
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        managers.ajouterUtilisateur(u2.getId(), societe, Set.of(MANAGER));
+        User inactif = users.findById(u1.getId()).orElseThrow();
+        inactif.setActive(false);
+        users.saveAndFlush(inactif);
+
+        assertThat(managers.rattraperRolePrincipal()).isEqualTo(1);
+        assertThat(aLeRole(u2, societe, ROLE_PRINCIPAL)).isTrue();
+    }
+
+    @Test
+    void rattrapage_uneSeuleAppartenanceExigeAussiLeRoleGestionnaireSurLaFiche() {
+        // u1 : manager sur l'appartenance mais sans ROLE_GESTIONNAIRE sur sa fiche (session sans ce role).
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        proprietaire(societe, tenant);
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+        assertThat(managers.rattraperRolePrincipal()).isZero();
+        assertThat(aLeRole(u1, societe, ROLE_PRINCIPAL)).isFalse();
+    }
+
+    @Test
+    void retirerLeRoleManagerRetireAussiLeRoleDuPrincipalDeLAppartenanceEtDeLaFiche() {
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        managers.ajouterUtilisateur(u2.getId(), societe, Set.of(MANAGER));
+        assertThat(aLeRoleSurLaFiche(u1, ROLE_PRINCIPAL)).isTrue();
+
+        managers.retirerRoleManager(u1.getId(), societe);
+
+        assertThat(aLeRole(u1, societe, ROLE_PRINCIPAL)).isFalse();
+        assertThat(aLeRoleSurLaFiche(u1, ROLE_PRINCIPAL)).isFalse();
+    }
+
+    @Test
+    void retirerUnUtilisateurRetireLeRoleDuPrincipalDeSaFiche() {
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        managers.ajouterUtilisateur(u2.getId(), societe, Set.of(MANAGER));
+        assertThat(aLeRoleSurLaFiche(u1, ROLE_PRINCIPAL)).isTrue();
+
+        managers.retirerUtilisateur(u1.getId(), societe);
+
+        assertThat(aLeRoleSurLaFiche(u1, ROLE_PRINCIPAL)).isFalse();
+    }
+
+    @Test
+    void retirerLeRoleDUnePersonneAvecPlusieursAppartenancesNeToucheQuALAppartenance() {
+        Long autre = societe("MG4", "FRMG4", null);
+        managers.ajouterUtilisateur(u1.getId(), autre, Set.of());
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        managers.ajouterUtilisateur(u2.getId(), societe, Set.of(MANAGER));
+        managers.retirerRoleManager(u1.getId(), societe);
+        assertThat(aLeRole(u1, societe, ROLE_PRINCIPAL)).isFalse();
+    }
+
+    @Test
+    void estGestionnaireDuPrincipal() {
+        gestionnaireDeFiche(u1);
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        proprietaire(societe, tenant);
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+        assertThat(managers.estManagerDuPrincipal(u1.getId())).isTrue();
+        assertThat(managers.estManagerDuPrincipal(u2.getId())).isFalse();
+        org.mockito.Mockito.doThrow(new PartenaireDefautAbsentException("absent")).when(referent).partenaireDefaut();
+        assertThat(managers.estManagerDuPrincipal(u1.getId())).isFalse();
     }
 }

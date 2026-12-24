@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,6 +31,8 @@ import com.logicielpourtous.site.features.user.UserRepository;
  */
 @Service
 public class ManagersService {
+
+    private static final Logger log = LoggerFactory.getLogger(ManagersService.class);
 
     /** Role manager d'une societe cliente (decision du proprietaire) : la seule source du nom. */
     public static final String ROLE_MANAGER = "ROLE_GESTIONNAIRE";
@@ -128,31 +132,30 @@ public class ManagersService {
 
     /**
      * Rattrapage idempotent : si personne dans la societe du partenaire principal n'a le role dedie, il est donne a ses
-     * membres manager (appartenance, et fiche quand c'est leur seule appartenance). Ne fait rien si le principal est
-     * introuvable ou si la migration du role n'est pas appliquee.
+     * membres manager eligibles (appartenance, et fiche quand c'est leur seule appartenance). Echec ferme : rien si le
+     * principal est introuvable, si la societe n'a pas de tenant proprietaire (avertissement), ou si la migration du
+     * role n'est pas appliquee.
      *
      * @return le nombre de membres qui ont recu le role
      */
     @Transactional
     public int rattraperRolePrincipal() {
-        Long principal;
-        try {
-            principal = referent.partenaireDefaut();
-        }
-        catch (PartenaireDefautAbsentException e) {
-            return 0;
-        }
+        Long principal = principalOuNull();
         Role dedie = roles.findByName(ROLE_MANAGER_PRINCIPAL).orElse(null);
         if (principal == null || dedie == null) {
             return 0;
         }
+        Long proprietaire = proprietaireDuPrincipal(principal);
+        if (proprietaire == null) {
+            return 0;
+        }
         List<Appartenance> membres = appartenances.findBySocieteIdOrderById(principal);
-        if (membres.stream().anyMatch(a -> a.getRoles().stream().anyMatch(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName())))) {
+        if (membres.stream().anyMatch(a -> eligible(a, proprietaire) && porteLeRoleDedie(a))) {
             return 0;
         }
         int donnes = 0;
         for (Appartenance a : membres) {
-            if (estManager(a)) {
+            if (eligible(a, proprietaire)) {
                 a.getRoles().add(dedie);
                 appartenances.save(a);
                 users.findById(a.getUserId()).ifPresent(u -> poserSurLaFicheSiSeuleAppartenance(u, dedie));
@@ -160,6 +163,92 @@ public class ManagersService {
             }
         }
         return donnes;
+    }
+
+    /**
+     * Vrai si la personne est manager eligible de la societe du partenaire principal (tenant proprietaire, compte actif,
+     * roles effectifs). Faux si le principal est introuvable ou sans tenant proprietaire.
+     */
+    @Transactional
+    public boolean estManagerDuPrincipal(Long userId) {
+        Long principal = principalOuNull();
+        if (userId == null || principal == null) {
+            return false;
+        }
+        Long proprietaire = proprietaireDuPrincipal(principal);
+        return proprietaire != null && appartenances.findBySocieteIdOrderById(principal).stream()
+                .anyMatch(a -> userId.equals(a.getUserId()) && eligible(a, proprietaire));
+    }
+
+    /** Retire le role dedie du principal de toutes les appartenances de la personne et de sa fiche. */
+    @Transactional
+    public void retirerRolePrincipal(Long userId) {
+        exiger(userId, "L'utilisateur doit etre renseigne.");
+        List<Appartenance> siennes = appartenances.findByUserIdOrderById(userId);
+        siennes.forEach(a -> a.getRoles().removeIf(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName())));
+        appartenances.saveAll(siennes);
+        users.findById(userId).ifPresent(u -> {
+            u.getRoles().removeIf(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName()));
+            users.save(u);
+        });
+    }
+
+    private Long principalOuNull() {
+        try {
+            return referent.partenaireDefaut();
+        }
+        catch (PartenaireDefautAbsentException e) {
+            return null;
+        }
+    }
+
+    /** Tenant proprietaire du principal, relu sous verrou ; {@code null} (avertissement) si absent : echec ferme. */
+    private Long proprietaireDuPrincipal(Long principal) {
+        Long proprietaire;
+        try {
+            proprietaire = verrouillerSociete(principal);
+        }
+        catch (IllegalArgumentException e) {
+            return null;
+        }
+        if (proprietaire == null) {
+            log.warn("Partenaire principal (societe {}) sans tenant proprietaire : role dedie non accorde", principal);
+        }
+        return proprietaire;
+    }
+
+    private static boolean porteLeRoleDedie(Appartenance a) {
+        return a.getRoles().stream().anyMatch(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName()));
+    }
+
+    /**
+     * Membre manager du tenant proprietaire, compte actif ; avec une seule appartenance, ses roles effectifs sont ceux de
+     * sa fiche : elle doit aussi porter le role manager.
+     */
+    private boolean eligible(Appartenance a, Long proprietaire) {
+        if (a.getTenant() == null || !proprietaire.equals(a.getTenant().getId()) || !estManager(a)) {
+            return false;
+        }
+        User u = users.findById(a.getUserId()).orElse(null);
+        if (u == null || !u.isActive()) {
+            return false;
+        }
+        if (appartenances.findByUserIdOrderById(u.getId()).size() == 1) {
+            return u.getRoles().stream().anyMatch(r -> ROLE_MANAGER.equals(r.getName()));
+        }
+        return true;
+    }
+
+    /** Retire le role dedie des appartenances donnees ; de la fiche si la personne n'a que cette appartenance. */
+    private void retirerRoleDedie(Long userId, List<Appartenance> siennes) {
+        boolean seuleAppartenance = appartenances.findByUserIdOrderById(userId).size() == 1;
+        siennes.forEach(a -> a.getRoles().removeIf(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName())));
+        if (seuleAppartenance) {
+            users.findById(userId).ifPresent(u -> {
+                u.getRoles().removeIf(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName()));
+                users.save(u);
+            });
+        }
     }
 
     /**
@@ -242,6 +331,7 @@ public class ManagersService {
         if (nombreManagers(membres) < 2) {
             throw new DernierManagerException("Impossible de retirer le dernier manager : une societe doit toujours avoir un manager.");
         }
+        retirerRoleDedie(userId, siennes);
         for (Appartenance a : siennes) {
             a.getRoles().removeIf(r -> ROLE_MANAGER.equals(r.getName()));
             appartenances.save(a);
@@ -263,6 +353,7 @@ public class ManagersService {
             throw new DernierManagerException("Impossible de retirer le dernier manager de la societe : "
                     + "nommez d'abord un autre manager.");
         }
+        retirerRoleDedie(userId, siennes);
         appartenances.deleteAll(siennes);
     }
 

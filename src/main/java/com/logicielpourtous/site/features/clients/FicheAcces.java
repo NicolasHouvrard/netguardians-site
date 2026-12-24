@@ -197,7 +197,9 @@ public class FicheAcces implements com.logicielpourtous.site.features.commun.Adm
             return false;
         }
         try {
-            return moi.societeId().equals(referent.partenaireDefaut());
+            // Societe active explicite : la session doit etre dans le tenant proprietaire (meme regle que le perimetre
+            // partenaire, appelee et non dupliquee).
+            return moi.societeId().equals(referent.partenaireDefaut()) && perimetrePartenaire(moi, moi.societeId());
         }
         catch (PartenaireDefautAbsentException e) {
             return false;
