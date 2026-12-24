@@ -35,6 +35,9 @@ public interface LicenceServeurRepository extends JpaRepository<LicenceServeur, 
 
     long countByCompteIdAndStatut(Long compteId, LicenceServeur.LicenceServeurStatut statut);
 
+    /** Decompte des sieges d'un compte dont le principal est gratuit : tous les ACTIF sauf ceux de ce role. */
+    long countByCompteIdAndStatutAndRoleNot(Long compteId, LicenceServeur.LicenceServeurStatut statut, ServerRole role);
+
     boolean existsByCompteIdAndRoleAndStatut(Long compteId, ServerRole role, LicenceServeur.LicenceServeurStatut statut);
 
     /**

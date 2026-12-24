@@ -241,8 +241,7 @@ public class LicenceEnrolementController {
                 serveur.setAdresseDeclaree(body.adresseDeclaree());
             }
         } else {
-            long actifs = licenceServeurRepository.countByCompteIdAndStatut(
-                    compte.getId(), LicenceServeur.LicenceServeurStatut.ACTIF);
+            long actifs = siegesOccupes(compte);
             if (actifs >= compte.getNombreServeursAutorises()) {
                 log.warn("Enrolement licence refuse : quota atteint pour le compte {}", compte.getId());
                 return ResponseEntity.status(HttpStatus.CONFLICT).build();
@@ -379,8 +378,7 @@ public class LicenceEnrolementController {
                 return ResponseEntity.status(HttpStatus.GONE).build();
             }
 
-            long actifs = licenceServeurRepository.countByCompteIdAndStatut(
-                    compte.getId(), LicenceServeur.LicenceServeurStatut.ACTIF);
+            long actifs = siegesOccupes(compte);
             if (actifs >= compte.getNombreServeursAutorises()) {
                 log.warn("Enrolement licence refuse : quota atteint pour le compte {} (jeton {})", compte.getId(), jeton.getId());
                 return ResponseEntity.status(HttpStatus.CONFLICT).build();
@@ -442,6 +440,8 @@ public class LicenceEnrolementController {
         return licenceServeurRepository.findByCompteId(compteId).stream()
                 .filter(s -> s.getRole() == ServerRole.PARTNER && s.getStatut() == LicenceServeur.LicenceServeurStatut.ACTIF)
                 .map(LicenceServeur::getAdresseDeclaree)
+                // Un PARTNER sans adresse declaree : null (et non une NullPointerException de findFirst).
+                .filter(java.util.Objects::nonNull)
                 .findFirst()
                 .orElse(null);
     }
@@ -621,6 +621,19 @@ public class LicenceEnrolementController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(Map.of("cleApi", cleApi));
+    }
+
+    /**
+     * Sieges occupes d'un compte : tous les serveurs ACTIF, sauf le serveur PARTNER (le principal) d'un compte ouvert
+     * par l'approbation d'une demande de serveur, dont le siege est gratuit.
+     */
+    private long siegesOccupes(CompteLicence compte) {
+        if (compte.isSiegePrincipalGratuit()) {
+            return licenceServeurRepository.countByCompteIdAndStatutAndRoleNot(compte.getId(),
+                    LicenceServeur.LicenceServeurStatut.ACTIF, ServerRole.PARTNER);
+        }
+        return licenceServeurRepository.countByCompteIdAndStatut(compte.getId(),
+                LicenceServeur.LicenceServeurStatut.ACTIF);
     }
 
     private static boolean isBlank(String s) {

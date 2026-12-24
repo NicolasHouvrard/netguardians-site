@@ -83,6 +83,8 @@ class DemandeServeurApprobationTest {
         CompteLicence compte = comptes.findById(cree.getCompteId()).orElseThrow();
         assertThat(compte.isActif()).isTrue();
         assertThat(compte.getNombreServeursAutorises()).isEqualTo(1);
+        // Le siege du principal est gratuit : le siege unique reste disponible pour un serveur client.
+        assertThat(compte.isSiegePrincipalGratuit()).isTrue();
         assertThat(compte.getLogin()).isEqualTo(res.login());
         assertThat(passwordEncoder.matches(res.motDePasse(), compte.getMotDePasseHash())).isTrue();
         assertThat(compte.getMotDePasseHash()).isNotEqualTo(res.motDePasse());

@@ -58,6 +58,13 @@ public class CompteLicence {
 
     private boolean actif = true;
 
+    /**
+     * {@code true} pour un compte ouvert par l'approbation d'une demande de serveur : le serveur PARTNER (le principal)
+     * n'occupe pas de siege, seuls les autres serveurs ACTIF comptent dans {@link #nombreServeursAutorises}.
+     */
+    @Column(name = "siege_principal_gratuit", nullable = false)
+    private boolean siegePrincipalGratuit;
+
     private Instant creeA;
 
     @PrePersist

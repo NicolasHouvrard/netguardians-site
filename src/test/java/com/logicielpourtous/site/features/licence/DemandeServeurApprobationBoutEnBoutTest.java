@@ -43,6 +43,7 @@ class DemandeServeurApprobationBoutEnBoutTest {
     @Autowired private DemandeServeurRepository demandes;
     @Autowired private LicenceServeurRepository serveurs;
     @Autowired private CompteLicenceRepository comptes;
+    @Autowired private JetonClientRepository jetons;
     @Autowired private CreationPartenairePrincipalService creation;
     @Autowired private ServerRoleProperties role;
     @Autowired private JdbcTemplate jdbc;
@@ -86,6 +87,10 @@ class DemandeServeurApprobationBoutEnBoutTest {
             }
         }
         demandes.deleteAllById(demandesCreees);
+        for (Long compteCree : comptesCrees) {
+            serveurs.deleteAll(serveurs.findByCompteId(compteCree));
+            jetons.deleteAll(jetons.findAll().stream().filter(j -> compteCree.equals(j.getCompteId())).toList());
+        }
         serveurs.deleteAllById(serveursCrees);
         comptes.deleteAllById(comptesCrees);
     }
@@ -129,6 +134,19 @@ class DemandeServeurApprobationBoutEnBoutTest {
             assertThat(lu.path("raisonSociale").asText()).isEqualTo("Societe Bout En Bout");
             assertThat(lu.path("email").asText()).isEqualTo(email);
 
+            // Le siege du principal est gratuit : ce PARTNER peut enroler un serveur client avec un jeton de son compte.
+            JetonClient jeton = new JetonClient();
+            jeton.setCompteId(comptes.findByLogin(a.login()).orElseThrow().getId());
+            jeton.setCustomerId(601L);
+            jeton.setCode("jeton-" + UUID.randomUUID());
+            jeton.setExpireA(java.time.Instant.now().plus(1, java.time.temporal.ChronoUnit.HOURS));
+            jeton.setUtilise(false);
+            jetons.save(jeton);
+            mockMvc.perform(post("/api/licence/enregistrer").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"jeton\":\"" + jeton.getCode() + "\",\"identifiantInstallationStable\":\""
+                                    + UUID.randomUUID() + "\"}"))
+                    .andExpect(status().isOk());
+
             // Le serveur reel (role PARTNER) cree alors la societe principale a partir de ce qu'il vient de lire.
             role.setRole("PARTNER");
             assertThat(creation.creerSiAbsent(lu.path("siren").asText(), lu.path("raisonSociale").asText(),
@@ -144,7 +162,8 @@ class DemandeServeurApprobationBoutEnBoutTest {
         LicenceServeur fiche = serveurs.findAll().stream()
                 .filter(s -> siren.equals(s.getPartenairePrincipalSiren())).findFirst().orElseThrow();
         assertThat(comptes.findById(fiche.getCompteId()).orElseThrow().getNombreServeursAutorises()).isEqualTo(1);
-        assertThat(serveurs.findByCompteId(fiche.getCompteId())).hasSize(1);
+        // Le principal adopte plus le serveur client enrole par jeton (retire au nettoyage via le compte).
+        assertThat(serveurs.findByCompteId(fiche.getCompteId())).hasSize(2);
         assertThat(fiche.getIdentifiantInstallationStable()).isNotNull();
 
         for (ILoggingEvent e : journal.list) {

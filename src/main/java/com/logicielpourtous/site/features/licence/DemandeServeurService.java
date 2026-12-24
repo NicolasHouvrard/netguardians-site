@@ -108,6 +108,8 @@ public class DemandeServeurService {
         compte.setTypeAbonnement(CompteLicence.TypeAbonnement.ILLIMITE);
         compte.setFrequence(CompteLicence.Frequence.ANNUEL);
         compte.setNombreServeursAutorises(1);
+        // Siege du principal gratuit : le siege unique reste disponible pour un serveur client.
+        compte.setSiegePrincipalGratuit(true);
         compte.setActif(true);
         compte = comptes.save(compte);
 

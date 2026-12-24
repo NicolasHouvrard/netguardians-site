@@ -95,6 +95,41 @@ class LicenceEnrolementControllerTest {
     }
 
     @Test
+    void siegeDuPrincipalApprouve_gratuit_unServeurClientSEnroleParJeton() throws Exception {
+        CompteLicence compte = compteAvecQuota(1);
+        compte.setSiegePrincipalGratuit(true);
+        compteLicenceRepository.save(compte);
+        enrolerServeur(compte.getId(), ServerRole.PARTNER, LicenceCles.generate(),
+                LicenceServeur.LicenceServeurStatut.ACTIF);
+
+        mockMvc.perform(enregistrerAvecJeton(jeton(compte, 501L).getCode(), UUID.randomUUID().toString()))
+                .andExpect(status().isOk());
+        // Le siege gratuit n'est pas un siege de plus : un 2e serveur client depasse le quota.
+        mockMvc.perform(enregistrerAvecJeton(jeton(compte, 502L).getCode(), UUID.randomUUID().toString()))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void compteNonIssuDUneApprobation_comptePartnerEtClientCommeAvant() throws Exception {
+        CompteLicence compte = compteAvecQuota(1);
+        enrolerServeur(compte.getId(), ServerRole.PARTNER, LicenceCles.generate(),
+                LicenceServeur.LicenceServeurStatut.ACTIF);
+
+        mockMvc.perform(enregistrerAvecJeton(jeton(compte, 503L).getCode(), UUID.randomUUID().toString()))
+                .andExpect(status().isConflict());
+    }
+
+    private JetonClient jeton(CompteLicence compte, Long customerId) {
+        JetonClient jeton = new JetonClient();
+        jeton.setCompteId(compte.getId());
+        jeton.setCustomerId(customerId);
+        jeton.setCode("jeton-" + UUID.randomUUID());
+        jeton.setExpireA(Instant.now().plus(1, ChronoUnit.HOURS));
+        jeton.setUtilise(false);
+        return jetonClientRepository.save(jeton);
+    }
+
+    @Test
     void enregistrer_serveurReserveRevoque_est401EtNeCreeRien() throws Exception {
         CompteLicence compte = compteAvecQuota(1);
         LicenceServeur reserve = new LicenceServeur();
