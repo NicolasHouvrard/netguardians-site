@@ -49,6 +49,9 @@ public class PartenairePrincipalMaitreService {
         this.tenantRepository = tenantRepository;
     }
 
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+
     private static final int LONGUEUR_MAX = 255;
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
@@ -81,6 +84,16 @@ public class PartenairePrincipalMaitreService {
             }
             if (mail.length() > LONGUEUR_MAX || !EMAIL.matcher(mail).matches()) {
                 throw new IllegalArgumentException("E-mail du partenaire principal invalide.");
+            }
+        }
+        if (siren != null) {
+            // Un SIREN, un seul serveur actif : verrou de transaction (partage par tous les chemins de designation) puis
+            // controle, pour que deux designations simultanees du meme SIREN ne passent pas toutes les deux.
+            entityManager.createNativeQuery("select 1 from pg_advisory_xact_lock(hashtext('principal-siren'))")
+                    .getSingleResult();
+            if (licenceServeurRepository.existsByPartenairePrincipalSirenAndIdNotAndStatut(
+                    siren, serveurId, LicenceServeur.LicenceServeurStatut.ACTIF)) {
+                throw new IllegalStateException("Ce SIREN est déjà partenaire principal d'un autre serveur.");
             }
         }
         String ancien = serveur.getPartenairePrincipalSiren();

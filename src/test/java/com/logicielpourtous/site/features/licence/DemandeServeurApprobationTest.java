@@ -34,6 +34,7 @@ class DemandeServeurApprobationTest {
     @Autowired private LicenceServeurRepository serveurs;
     @Autowired private CompteLicenceRepository comptes;
     @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private PartenairePrincipalMaitreService principal;
 
     private final List<Long> demandesCreees = new ArrayList<>();
     private final List<Long> serveursCrees = new ArrayList<>();
@@ -149,6 +150,52 @@ class DemandeServeurApprobationTest {
         assertThat(serveurs.count()).isEqualTo(serveursAvant);
         assertThat(comptes.count()).isEqualTo(comptesAvant);
         assertThat(demandes.findById(seconde.getId()).orElseThrow().getStatut()).isEqualTo(DemandeServeur.RECUE);
+    }
+
+    @Test
+    void deuxDemandesDifferentesDuMemeSirenApprouveesEnParalleleNeCreentQuUnServeur() throws Exception {
+        String siren = sirenValide();
+        DemandeServeur a = demande(siren, "Societe A");
+        DemandeServeur b = demande(siren, "Societe B");
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch depart = new CountDownLatch(1);
+        List<Future<Boolean>> resultats = new ArrayList<>();
+        for (DemandeServeur d : List.of(a, b)) {
+            resultats.add(pool.submit(() -> {
+                depart.await();
+                try {
+                    service.approuver(d.getId(), "admin");
+                    return true;
+                } catch (RuntimeException e) {
+                    return false;
+                }
+            }));
+        }
+        depart.countDown();
+        int reussites = 0;
+        for (Future<Boolean> f : resultats) {
+            if (f.get()) {
+                reussites++;
+            }
+        }
+        pool.shutdown();
+
+        assertThat(reussites).isEqualTo(1);
+        assertThat(serveurs.findAll().stream().filter(s -> siren.equals(s.getPartenairePrincipalSiren())).count())
+                .isEqualTo(1);
+    }
+
+    @Test
+    void approuverPuisDesignerALaMainLeMemeSirenAilleursEstRefuse() {
+        String siren = sirenValide();
+        DemandeServeur d = demande(siren, "Societe Approuvee");
+        service.approuver(d.getId(), "admin");
+        LicenceServeur autre = serveurs.findById(d.getLicenceServeurId()).orElseThrow();
+
+        assertThatThrownBy(() -> principal.definir(autre.getId(), siren, "Autre", "x@y.fr", "admin"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("déjà partenaire principal");
+        assertThat(serveurs.findById(autre.getId()).orElseThrow().getPartenairePrincipalSiren()).isNull();
     }
 
     @Test

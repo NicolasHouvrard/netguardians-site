@@ -78,6 +78,23 @@ class FederationAdminControllerPartenairePrincipalTest {
     }
 
     @Test
+    void unSirenDejaPrincipalAilleursAfficheUnMessageSansRienEcrire() throws Exception {
+        LicenceServeur premier = serveur();
+        LicenceServeur second = serveur();
+        for (LicenceServeur s : new LicenceServeur[] {premier, second}) {
+            mockMvc.perform(post(PAGE + "/serveurs/{id}/partenaire-principal", s.getId())
+                    .with(user(principal("ADMIN", "ADMIN_SERVEUR"))).with(csrf())
+                    .param("siren", "732829320").param("raisonSociale", "Dupont SARL")
+                    .param("email", "contact@dupont.fr"));
+        }
+
+        assertThat(licenceServeurRepository.findById(premier.getId()).orElseThrow().getPartenairePrincipalSiren())
+                .isEqualTo("732829320");
+        assertThat(licenceServeurRepository.findById(second.getId()).orElseThrow().getPartenairePrincipalSiren())
+                .isNull();
+    }
+
+    @Test
     void emailInvalideAfficheUneErreurSansRienEcrire() throws Exception {
         LicenceServeur serveur = serveur();
 

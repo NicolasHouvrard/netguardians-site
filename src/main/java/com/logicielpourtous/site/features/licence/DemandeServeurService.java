@@ -8,9 +8,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.logicielpourtous.site.features.commun.ServerRole;
 
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
-
 /**
  * Demandes de nouveau serveur (Maitre). Le depot est reserve a un serveur ACTIF de role PARTNER, a raison de
  * {@value #MAX_OUVERTES} demandes {@code RECUE} au plus par serveur. L'ADMIN Serveur peut approuver (licence + fiche
@@ -42,9 +39,6 @@ public class DemandeServeurService {
     private final PasswordEncoder passwordEncoder;
     private final PartenairePrincipalMaitreService partenairePrincipal;
     private final ApprobationServeur garde;
-
-    @PersistenceContext
-    private EntityManager entityManager;
 
     public DemandeServeurService(DemandeServeurRepository demandes, LicenceServeurRepository serveurs,
                                  CompteLicenceRepository comptes, PasswordEncoder passwordEncoder,
@@ -100,12 +94,8 @@ public class DemandeServeurService {
         if (!garde.approuvable(d)) {
             throw new IllegalStateException("Cette demande ne peut pas être approuvée pour le moment.");
         }
-        // Un SIREN, un seul serveur principal : verrou de transaction pour que deux demandes du meme SIREN, approuvees
-        // en meme temps, ne passent pas toutes les deux le controle.
-        entityManager.createNativeQuery("select pg_advisory_xact_lock(hashtext('principal-siren'))").getSingleResult();
-        if (serveurs.existsByPartenairePrincipalSiren(d.getSiren())) {
-            throw new IllegalStateException("Ce SIREN est déjà partenaire principal d'un autre serveur.");
-        }
+        // « Un SIREN, un seul serveur principal » : verrou et controle sont dans la designation du principal, appelee
+        // plus bas dans cette meme transaction (tout echec annule la licence et la fiche deja ecrites).
 
         String login = "serveur-" + d.getSiren() + "-" + d.getId();
         if (comptes.findByLogin(login).isPresent()) {

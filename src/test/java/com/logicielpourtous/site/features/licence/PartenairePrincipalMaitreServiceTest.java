@@ -54,6 +54,43 @@ class PartenairePrincipalMaitreServiceTest {
     }
 
     @Test
+    void unSirenDejaPrincipalAilleursEstRefuseEtRienNEstEcrit() {
+        LicenceServeur premier = serveur();
+        LicenceServeur second = serveur();
+        service.definir(premier.getId(), "732829320", "Dupont SARL", "a@b.fr", "admin@x.fr");
+
+        assertThatThrownBy(() -> service.definir(second.getId(), "732 829 320", "Autre SARL", "c@d.fr", "admin@x.fr"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("déjà partenaire principal");
+
+        assertThat(relu(second).getPartenairePrincipalSiren()).isNull();
+        assertThat(relu(premier).getPartenairePrincipalSiren()).isEqualTo("732829320");
+    }
+
+    @Test
+    void redesignerLeMemeSirenSurLeMemeServeurResteAutorise() {
+        LicenceServeur s = serveur();
+        service.definir(s.getId(), "732829320", "Dupont SARL", "a@b.fr", "admin@x.fr");
+
+        service.definir(s.getId(), "732829320", "Dupont SAS", "e@f.fr", "admin@x.fr");
+
+        assertThat(relu(s).getPartenairePrincipalRaisonSociale()).isEqualTo("Dupont SAS");
+    }
+
+    @Test
+    void unSirenDUnServeurRevoqueEstLibre() {
+        LicenceServeur ancien = serveur();
+        service.definir(ancien.getId(), "732829320", "Dupont SARL", "a@b.fr", "admin@x.fr");
+        ancien.setStatut(LicenceServeur.LicenceServeurStatut.REVOQUE);
+        licenceServeurRepository.saveAndFlush(ancien);
+        LicenceServeur nouveau = serveur();
+
+        service.definir(nouveau.getId(), "732829320", "Dupont SARL", "a@b.fr", "admin@x.fr");
+
+        assertThat(relu(nouveau).getPartenairePrincipalSiren()).isEqualTo("732829320");
+    }
+
+    @Test
     void videEfface() {
         LicenceServeur s = serveur();
         service.definir(s.getId(), "732829320", "Dupont SARL", "a@b.fr", "admin@x.fr");

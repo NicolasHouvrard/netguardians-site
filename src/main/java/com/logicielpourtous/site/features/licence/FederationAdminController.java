@@ -136,7 +136,7 @@ public class FederationAdminController {
         try {
             partenairePrincipalService.definir(id, siren, raisonSociale, email, authentication.getName());
             ra.addFlashAttribute("successMessage", "Partenaire principal enregistré.");
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException | IllegalStateException e) {
             ra.addFlashAttribute("errorMessage", e.getMessage());
         }
         return PAGE;

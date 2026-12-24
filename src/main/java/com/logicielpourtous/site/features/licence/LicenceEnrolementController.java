@@ -204,6 +204,10 @@ public class LicenceEnrolementController {
         Optional<LicenceServeur> existant = licenceServeurRepository
                 .findByCompteIdAndIdentifiantInstallationStable(compte.getId(), body.identifiantInstallationStable());
 
+        Optional<LicenceServeur> reserve = existant.isPresent() ? Optional.empty()
+                : licenceServeurRepository
+                        .findFirstByCompteIdAndIdentifiantInstallationStableIsNullAndCleApiHashIsNull(compte.getId());
+
         LicenceServeur serveur;
         if (existant.isPresent()) {
             // Idempotence : un redemarrage/reinstall de la MEME machine retrouve son LicenceServeur,
@@ -219,13 +223,15 @@ public class LicenceEnrolementController {
             if (isBlank(serveur.getAdresseDeclaree()) && !isBlank(body.adresseDeclaree())) {
                 serveur.setAdresseDeclaree(body.adresseDeclaree());
             }
-        } else if (licenceServeurRepository.findFirstByCompteIdAndIdentifiantInstallationStableIsNullAndStatut(
-                compte.getId(), LicenceServeur.LicenceServeurStatut.ACTIF).isPresent()) {
-            // Fiche reservee par l'approbation d'une demande de serveur : la machine reelle l'adopte (elle ne consomme
-            // pas un siege de plus) a condition de demander le role prevu.
-            serveur = licenceServeurRepository
-                    .findFirstByCompteIdAndIdentifiantInstallationStableIsNullAndStatut(
-                            compte.getId(), LicenceServeur.LicenceServeurStatut.ACTIF).orElseThrow();
+        } else if (reserve.isPresent()) {
+            // Fiche reservee par l'approbation d'une demande de serveur (sans identifiant ni cle API) : la machine reelle
+            // l'adopte (elle ne consomme pas un siege de plus) a condition de demander le role prevu. Une reservation
+            // revoquee refuse l'enrolement : on ne retombe jamais sur la creation d'une fiche neuve.
+            serveur = reserve.get();
+            if (serveur.getStatut() != LicenceServeur.LicenceServeurStatut.ACTIF) {
+                log.warn("Enrolement licence refuse : fiche reservee {} revoquee", serveur.getId());
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+            }
             if (serveur.getRole() != body.roleVoulu()) {
                 log.warn("Enrolement licence refuse : role different de la fiche reservee du compte {}", compte.getId());
                 return ResponseEntity.status(HttpStatus.CONFLICT).build();

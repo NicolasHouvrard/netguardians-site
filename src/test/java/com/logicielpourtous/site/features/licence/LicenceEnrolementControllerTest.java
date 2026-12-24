@@ -95,6 +95,39 @@ class LicenceEnrolementControllerTest {
     }
 
     @Test
+    void enregistrer_serveurReserveRevoque_est401EtNeCreeRien() throws Exception {
+        CompteLicence compte = compteAvecQuota(1);
+        LicenceServeur reserve = new LicenceServeur();
+        reserve.setCompteId(compte.getId());
+        reserve.setRole(ServerRole.PARTNER);
+        reserve.setStatut(LicenceServeur.LicenceServeurStatut.REVOQUE);
+        licenceServeurRepository.save(reserve);
+
+        mockMvc.perform(enregistrer(compte.getLogin(), MOT_DE_PASSE, "PARTNER", UUID.randomUUID().toString()))
+                .andExpect(status().isUnauthorized());
+
+        assertThat(licenceServeurRepository.findByCompteId(compte.getId())).hasSize(1);
+    }
+
+    @Test
+    void enregistrer_ficheSansIdentifiantMaisDejaPourvueDUneCle_neSAdoptePas() throws Exception {
+        CompteLicence compte = compteAvecQuota(1);
+        LicenceServeur ancienne = new LicenceServeur();
+        ancienne.setCompteId(compte.getId());
+        ancienne.setRole(ServerRole.PARTNER);
+        ancienne.setStatut(LicenceServeur.LicenceServeurStatut.ACTIF);
+        ancienne.setCleApiHash(LicenceCles.hash("cle-existante"));
+        ancienne = licenceServeurRepository.save(ancienne);
+
+        mockMvc.perform(enregistrer(compte.getLogin(), MOT_DE_PASSE, "PARTNER", UUID.randomUUID().toString()))
+                .andExpect(status().isConflict());
+
+        LicenceServeur apres = licenceServeurRepository.findById(ancienne.getId()).orElseThrow();
+        assertThat(apres.getIdentifiantInstallationStable()).isNull();
+        assertThat(apres.getCleApiHash()).isEqualTo(LicenceCles.hash("cle-existante"));
+    }
+
+    @Test
     void enregistrer_serveurReserve_refuseUnRoleDifferent() throws Exception {
         CompteLicence compte = compteAvecQuota(1);
         LicenceServeur reserve = new LicenceServeur();
