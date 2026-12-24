@@ -230,6 +230,7 @@ class ManagersServiceTest {
 
     @Test
     void sansTenantDeSocieteOnRetombeSurLeTenantDeLUtilisateur() {
+        proprietaire(societe, null);
         Appartenance a = managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
         assertThat(a.getTenant().getId()).isEqualTo(tenant.getId());
     }
@@ -610,16 +611,61 @@ class ManagersServiceTest {
     }
 
     @Test
-    void rattrapage_uneRevocationDuSeulManagerResteDefinitive() {
+    void rattrapage_uneRevocationExpliciteDuSeulManagerEstRespecteeSansEnfermerLaSociete() {
         gestionnaireDeFiche(u1);
+        gestionnaireDeFiche(u2);
         org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
         managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
         managers.retirerRolePrincipal(u1.getId(), true);
 
         assertThat(managers.rattraperRolePrincipal()).isZero();
-        assertThat(managers.rattraperRolePrincipal()).isZero();
         assertThat(aLeRole(u1, societe, ROLE_PRINCIPAL)).isFalse();
         assertThat(aLeRoleSurLaFiche(u1, ROLE_PRINCIPAL)).isFalse();
+
+        // Pas d'impasse : un nouveau manager (nouvelle appartenance, sans marque) recoit le role au rattrapage suivant.
+        managers.ajouterUtilisateur(u2.getId(), societe, Set.of(MANAGER));
+        assertThat(managers.rattraperRolePrincipal()).isEqualTo(1);
+        assertThat(aLeRole(u2, societe, ROLE_PRINCIPAL)).isTrue();
+        assertThat(aLeRole(u1, societe, ROLE_PRINCIPAL)).isFalse();
+    }
+
+    @Test
+    void retirerLeRoleManagerOuLUtilisateurNePoseAucuneMarqueDeRevocation() {
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        managers.ajouterUtilisateur(u2.getId(), societe, Set.of(MANAGER));
+        managers.ajouterUtilisateur(u3.getId(), societe, Set.of(MANAGER));
+        assertThat(aLeRole(u1, societe, ROLE_PRINCIPAL)).isTrue();
+
+        managers.retirerRoleManager(u1.getId(), societe);
+        assertThat(appartenances.findByUserIdAndSocieteId(u1.getId(), societe))
+                .allSatisfy(a -> assertThat(a.isRolePrincipalRevoque()).isFalse());
+        assertThat(aLeRole(u1, societe, ROLE_PRINCIPAL)).isFalse();
+
+        // u1 est de nouveau manager (reintegre) : le rattrapage peut lui rendre le role, rien ne le bloque.
+        Appartenance a = appartenances.findByUserIdAndSocieteId(u1.getId(), societe).get(0);
+        a.getRoles().add(role(MANAGER));
+        appartenances.saveAndFlush(a);
+        gestionnaireDeFiche(u1);
+        gestionnaireDeFiche(u2);
+        gestionnaireDeFiche(u3);
+        assertThat(managers.rattraperRolePrincipal()).isGreaterThanOrEqualTo(1);
+        assertThat(aLeRole(u1, societe, ROLE_PRINCIPAL)).isTrue();
+
+        managers.retirerUtilisateur(u2.getId(), societe);
+        assertThat(appartenances.findByUserIdAndSocieteId(u2.getId(), societe)).isEmpty();
+    }
+
+    @Test
+    void unePerteImpliciteNeMarquePasEtLeRattrapageLaRepare() {
+        gestionnaireDeFiche(u1);
+        org.mockito.Mockito.doReturn(societe).when(referent).partenaireDefaut();
+        managers.ajouterUtilisateur(u1.getId(), societe, Set.of());
+        managers.retirerRolePrincipal(u1.getId(), false);
+        assertThat(appartenances.findByUserIdAndSocieteId(u1.getId(), societe))
+                .allSatisfy(a -> assertThat(a.isRolePrincipalRevoque()).isFalse());
+        assertThat(managers.rattraperRolePrincipal()).isEqualTo(1);
+        assertThat(aLeRole(u1, societe, ROLE_PRINCIPAL)).isTrue();
     }
 
     @Test

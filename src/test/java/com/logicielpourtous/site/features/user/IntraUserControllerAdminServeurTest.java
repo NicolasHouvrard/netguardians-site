@@ -111,6 +111,23 @@ class IntraUserControllerAdminServeurTest {
         majRoles(cible).andExpect(status().is3xxRedirection());
 
         assertThat(rolesDe(cible)).doesNotContain("ROLE_GESTIONNAIRE_PRINCIPAL", "ROLE_GESTIONNAIRE");
+        // Perte implicite : aucune marque de revocation (le rattrapage pourra le rendre).
+        assertThat(appartenanceRepository.findByUserIdOrderById(cible.getId()))
+                .allSatisfy(a -> assertThat(a.isRolePrincipalRevoque()).isFalse());
+    }
+
+    @Test
+    void laCreationDeCompteNAccordeJamaisLeRoleDuGestionnairePrincipal() throws Exception {
+        Role dedie = roleRepository.findByName("ROLE_GESTIONNAIRE_PRINCIPAL").orElseThrow();
+        String email = "nouveau-" + UUID.randomUUID() + "@logicielpourtous.com";
+
+        mockMvc.perform(post("/intra/users").with(user(appelant("ROLE_ADMIN"))).with(csrf())
+                        .param("fullName", "Nouveau").param("email", email).param("password", "Motdepasse-123")
+                        .param("roleIds", String.valueOf(dedie.getId())))
+                .andExpect(status().is3xxRedirection());
+
+        User cree = userRepository.findByEmail(email).orElseThrow();
+        assertThat(rolesDe(cree)).doesNotContain("ROLE_GESTIONNAIRE_PRINCIPAL");
     }
 
     @Test

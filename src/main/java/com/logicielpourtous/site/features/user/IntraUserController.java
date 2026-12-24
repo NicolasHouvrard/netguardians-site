@@ -163,7 +163,9 @@ public class IntraUserController {
         user.setPassword(passwordEncoder.encode(password));
         user.setActive(true);
         user.setTenant(tenant);
-        user.setRoles(resolveRoles(roleIds, current));
+        Set<Role> rolesCrees = resolveRoles(roleIds, current);
+        rolesCrees.removeIf(r -> ROLE_GESTIONNAIRE_PRINCIPAL.equals(r.getName())); // jamais accorde ici
+        user.setRoles(rolesCrees);
         userRepository.save(user);
 
         // Création du contact associé si un client est sélectionné

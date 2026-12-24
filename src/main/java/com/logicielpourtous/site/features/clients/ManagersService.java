@@ -191,15 +191,17 @@ public class ManagersService {
     }
 
     /**
-     * Retire le role dedie du principal de toutes les appartenances de la personne et de sa fiche. Les appartenances qui
-     * le portaient (toutes si {@code explicite}) sont marquees « revoque » : le rattrapage ne le leur redonne jamais.
+     * Retire le role dedie du principal de toutes les appartenances de la personne et de sa fiche. Si {@code explicite} (case de
+     * l'ADMIN), ses appartenances sont marquees « revoque » : le rattrapage ne le leur redonne pas.
      */
     @Transactional
     public void retirerRolePrincipal(Long userId, boolean explicite) {
         exiger(userId, "L'utilisateur doit etre renseigne.");
         List<Appartenance> siennes = appartenances.findByUserIdOrderById(userId);
         for (Appartenance a : siennes) {
-            if (porteLeRoleDedie(a) || explicite) {
+            // La marque n'est posee que pour un retrait explicite de l'ADMIN : toute perte implicite laisse le rattrapage
+            // rendre le role si la personne redevient eligible.
+            if (explicite) {
                 a.setRolePrincipalRevoque(true);
             }
             a.getRoles().removeIf(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName()));
@@ -261,12 +263,8 @@ public class ManagersService {
     /** Retire le role dedie des appartenances donnees ; de la fiche si la personne n'a que cette appartenance. */
     private void retirerRoleDedie(Long userId, List<Appartenance> siennes) {
         boolean seuleAppartenance = appartenances.findByUserIdOrderById(userId).size() == 1;
-        for (Appartenance a : siennes) {
-            if (porteLeRoleDedie(a)) {
-                a.setRolePrincipalRevoque(true);
-            }
-            a.getRoles().removeIf(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName()));
-        }
+        // Perte implicite (retrait du statut de manager ou de la personne) : aucune marque de revocation.
+        siennes.forEach(a -> a.getRoles().removeIf(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName())));
         if (seuleAppartenance) {
             users.findById(userId).ifPresent(u -> {
                 u.getRoles().removeIf(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName()));
