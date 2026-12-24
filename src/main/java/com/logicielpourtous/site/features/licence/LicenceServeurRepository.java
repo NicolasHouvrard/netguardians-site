@@ -55,6 +55,7 @@ public interface LicenceServeurRepository extends JpaRepository<LicenceServeur, 
      * identifiant d'installation ni cle API, quel que soit son statut (une fiche revoquee reste une reservation revoquee).
      * Le premier enrolement du compte l'adopte.
      */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<LicenceServeur> findFirstByCompteIdAndIdentifiantInstallationStableIsNullAndCleApiHashIsNull(Long compteId);
 
     /** Un autre serveur ACTIF porte-t-il deja ce SIREN comme partenaire principal ? (un SIREN, un serveur actif) */
@@ -66,6 +67,16 @@ public interface LicenceServeurRepository extends JpaRepository<LicenceServeur, 
      * Enregistre la date de lecture du partenaire principal en ne touchant QUE cette colonne : une
      * designation faite entre-temps n'est pas ecrasee par une ancienne valeur chargee en memoire.
      */
+    /**
+     * Ecrit les seules trois colonnes du partenaire principal (une revocation validee en parallele n'est pas annulee par
+     * l'ecriture de la ligne entiere). A appeler apres {@link #findWithLockById}, dans la meme transaction.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update LicenceServeur s set s.partenairePrincipalSiren = :siren, "
+            + "s.partenairePrincipalRaisonSociale = :raison, s.partenairePrincipalEmail = :email where s.id = :id")
+    int ecrirePartenairePrincipal(@Param("id") Long id, @Param("siren") String siren, @Param("raison") String raison,
+                                  @Param("email") String email);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update LicenceServeur s set s.partenairePrincipalLuA = :quand where s.id = :id")
     int marquerPartenairePrincipalLu(@Param("id") Long id, @Param("quand") java.time.Instant quand);

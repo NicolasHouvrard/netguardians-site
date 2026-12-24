@@ -146,9 +146,13 @@ public class CompteLicenceAdminController {
     }
 
     @PostMapping("/{compteId}/serveurs/{serveurId}/revoquer")
+    @org.springframework.transaction.annotation.Transactional
     public String revokeLicenceServeur(@PathVariable Long compteId, @PathVariable Long serveurId, RedirectAttributes ra) {
         requireMaster();
-        LicenceServeur serveur = serveurDuCompteOuNotFound(compteId, serveurId);
+        serveurDuCompteOuNotFound(compteId, serveurId);
+        // Chargement verrouille puis ecriture : serialise avec l'enrolement et la designation du principal.
+        LicenceServeur serveur = licenceServeurRepository.findWithLockById(serveurId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         serveur.setStatut(LicenceServeur.LicenceServeurStatut.REVOQUE);
         // Task 6 : une revocation est un changement d'etat qui doit etre PROPAGE au PARTNER de ce
         // compte (-> SecondaryServer local revoque) au prochain sondage — remet notifiePartenaire a

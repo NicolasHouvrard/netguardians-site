@@ -61,8 +61,15 @@ public class PartenairePrincipalMaitreService {
      */
     @Transactional
     public void definir(Long serveurId, String sirenBrut, String raisonSociale, String email, String auteur) {
-        LicenceServeur serveur = licenceServeurRepository.findById(serveurId)
+        // Verrou global d'abord (ordre unique : jamais de verrou de ligne avant lui), puis ligne du serveur verrouillee :
+        // une revocation concurrente est vue, et n'est jamais annulee par cette ecriture.
+        entityManager.createNativeQuery("select 1 from pg_advisory_xact_lock(hashtext('principal-siren'))")
+                .getSingleResult();
+        LicenceServeur serveur = licenceServeurRepository.findWithLockById(serveurId)
                 .orElseThrow(() -> new IllegalArgumentException("Serveur introuvable."));
+        if (serveur.getStatut() != LicenceServeur.LicenceServeurStatut.ACTIF) {
+            throw new IllegalStateException("Ce serveur est révoqué : le partenaire principal n'est pas modifiable.");
+        }
         String siren = NumerosSociete.chiffres(sirenBrut);
         String raison = nettoyer(raisonSociale);
         String mail = nettoyer(email);
@@ -87,20 +94,15 @@ public class PartenairePrincipalMaitreService {
             }
         }
         if (siren != null) {
-            // Un SIREN, un seul serveur actif : verrou de transaction (partage par tous les chemins de designation) puis
-            // controle, pour que deux designations simultanees du meme SIREN ne passent pas toutes les deux.
-            entityManager.createNativeQuery("select 1 from pg_advisory_xact_lock(hashtext('principal-siren'))")
-                    .getSingleResult();
+            // Un SIREN, un seul serveur actif : controle sous le verrou global pris ci-dessus, pour que deux
+            // designations simultanees du meme SIREN ne passent pas toutes les deux.
             if (licenceServeurRepository.existsByPartenairePrincipalSirenAndIdNotAndStatut(
                     siren, serveurId, LicenceServeur.LicenceServeurStatut.ACTIF)) {
                 throw new IllegalStateException("Ce SIREN est déjà partenaire principal d'un autre serveur.");
             }
         }
         String ancien = serveur.getPartenairePrincipalSiren();
-        serveur.setPartenairePrincipalSiren(siren);
-        serveur.setPartenairePrincipalRaisonSociale(raison);
-        serveur.setPartenairePrincipalEmail(mail);
-        licenceServeurRepository.save(serveur);
+        licenceServeurRepository.ecrirePartenairePrincipal(serveurId, siren, raison, mail);
         log.info("Partenaire principal : auteur={} serveur={} ancien={} nouveau={}", auteur, serveurId, ancien, siren);
     }
 

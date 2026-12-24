@@ -1,0 +1,146 @@
+package com.logicielpourtous.site.features.licence;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import com.logicielpourtous.site.features.commun.ServerRole;
+
+/**
+ * Une revocation validee pendant qu'un autre chemin lit la meme fiche n'est jamais annulee ni ignoree : la lecture de la
+ * fiche reservee (enrolement) et la designation du principal attendent la revocation (verrou de ligne) puis la voient.
+ * Non transactionnel : les deux fils utilisent de vraies transactions, les lignes sont nettoyees ensuite.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+class RevocationConcurrenteTest {
+
+    private static final String MOT_DE_PASSE = "mdp-" + UUID.randomUUID();
+
+    @Autowired private MockMvc mockMvc;
+    @Autowired private LicenceServeurRepository serveurs;
+    @Autowired private CompteLicenceRepository comptes;
+    @Autowired private PartenairePrincipalMaitreService principal;
+    @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private PlatformTransactionManager tm;
+
+    private Long compteId;
+    private Long serveurId;
+
+    @AfterEach
+    void nettoyer() {
+        if (serveurId != null) {
+            serveurs.deleteById(serveurId);
+        }
+        if (compteId != null) {
+            comptes.deleteById(compteId);
+        }
+        // Un enrolement qui aurait cree une fiche neuve la laisserait orpheline : on la retire aussi.
+        if (compteId != null) {
+            serveurs.deleteAll(serveurs.findByCompteId(compteId));
+        }
+    }
+
+    @Test
+    void uneRevocationEnCoursEstVueParLEnrolementDeLaFicheReservee() throws Exception {
+        CompteLicence c = compte();
+        LicenceServeur reserve = reserve(c);
+        CountDownLatch verrouPris = new CountDownLatch(1);
+        CompletableFuture<Void> revocation = revoquerApresUnDelai(reserve.getId(), verrouPris);
+        assertThat(verrouPris.await(30, TimeUnit.SECONDS)).isTrue();
+
+        int statut = mockMvc.perform(post("/api/licence/enregistrer").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"login\":\"" + c.getLogin() + "\",\"motDePasse\":\"" + MOT_DE_PASSE
+                                + "\",\"roleVoulu\":\"PARTNER\",\"identifiantInstallationStable\":\""
+                                + UUID.randomUUID() + "\",\"adresseDeclaree\":\"192.168.1.10\"}"))
+                .andReturn().getResponse().getStatus();
+        revocation.get(30, TimeUnit.SECONDS);
+
+        assertThat(statut).isEqualTo(401);
+        LicenceServeur apres = serveurs.findById(reserve.getId()).orElseThrow();
+        assertThat(apres.getStatut()).isEqualTo(LicenceServeur.LicenceServeurStatut.REVOQUE);
+        assertThat(apres.getIdentifiantInstallationStable()).isNull();
+    }
+
+    @Test
+    void uneRevocationEnCoursEstVueParLaDesignationDuPrincipal() throws Exception {
+        CompteLicence c = compte();
+        LicenceServeur reserve = reserve(c);
+        CountDownLatch verrouPris = new CountDownLatch(1);
+        CompletableFuture<Void> revocation = revoquerApresUnDelai(reserve.getId(), verrouPris);
+        assertThat(verrouPris.await(30, TimeUnit.SECONDS)).isTrue();
+
+        assertThatThrownBy(() -> principal.definir(reserve.getId(), DemandeServeurApprobationTest.sirenValide(),
+                "Societe", "contact@exemple.test", "admin")).isInstanceOf(IllegalStateException.class);
+        revocation.get(30, TimeUnit.SECONDS);
+
+        LicenceServeur apres = serveurs.findById(reserve.getId()).orElseThrow();
+        assertThat(apres.getStatut()).isEqualTo(LicenceServeur.LicenceServeurStatut.REVOQUE);
+        assertThat(apres.getPartenairePrincipalSiren()).isNull();
+    }
+
+    @Test
+    void definirRefuseUnServeurRevoque() {
+        CompteLicence c = compte();
+        LicenceServeur reserve = reserve(c);
+        reserve.setStatut(LicenceServeur.LicenceServeurStatut.REVOQUE);
+        serveurs.saveAndFlush(reserve);
+
+        assertThatThrownBy(() -> principal.definir(reserve.getId(), DemandeServeurApprobationTest.sirenValide(),
+                "Societe", "contact@exemple.test", "admin")).isInstanceOf(IllegalStateException.class);
+    }
+
+    /** Fil qui verrouille la fiche, signale, attend 1,5 s puis la revoque et valide : la lecture concurrente doit patienter. */
+    private CompletableFuture<Void> revoquerApresUnDelai(Long id, CountDownLatch verrouPris) {
+        return CompletableFuture.runAsync(() -> new TransactionTemplate(tm).executeWithoutResult(t -> {
+            LicenceServeur s = serveurs.findWithLockById(id).orElseThrow();
+            verrouPris.countDown();
+            try {
+                Thread.sleep(1500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            s.setStatut(LicenceServeur.LicenceServeurStatut.REVOQUE);
+            serveurs.saveAndFlush(s);
+        }));
+    }
+
+    private CompteLicence compte() {
+        CompteLicence c = new CompteLicence();
+        c.setLogin("compte-licence-" + UUID.randomUUID());
+        c.setMotDePasseHash(passwordEncoder.encode(MOT_DE_PASSE));
+        c.setTypeAbonnement(CompteLicence.TypeAbonnement.ILLIMITE);
+        c.setFrequence(CompteLicence.Frequence.MENSUEL);
+        c.setNombreServeursAutorises(1);
+        c.setActif(true);
+        c = comptes.save(c);
+        compteId = c.getId();
+        return c;
+    }
+
+    private LicenceServeur reserve(CompteLicence c) {
+        LicenceServeur s = new LicenceServeur();
+        s.setCompteId(c.getId());
+        s.setRole(ServerRole.PARTNER);
+        s.setStatut(LicenceServeur.LicenceServeurStatut.ACTIF);
+        s = serveurs.saveAndFlush(s);
+        serveurId = s.getId();
+        return s;
+    }
+}
