@@ -16,6 +16,7 @@ import jakarta.persistence.LockModeType;
 public interface LicenceServeurRepository extends JpaRepository<LicenceServeur, Long> {
 
     /** Cle d'idempotence : retrouve l'installation existante pour ne pas consommer un 2e siege. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<LicenceServeur> findByCompteIdAndIdentifiantInstallationStable(Long compteId,
                                                                             String identifiantInstallationStable);
 
@@ -64,10 +65,6 @@ public interface LicenceServeurRepository extends JpaRepository<LicenceServeur, 
     boolean existsByOidcClientIdAndIdNot(String oidcClientId, Long id);
 
     /**
-     * Enregistre la date de lecture du partenaire principal en ne touchant QUE cette colonne : une
-     * designation faite entre-temps n'est pas ecrasee par une ancienne valeur chargee en memoire.
-     */
-    /**
      * Ecrit les seules trois colonnes du partenaire principal (une revocation validee en parallele n'est pas annulee par
      * l'ecriture de la ligne entiere). A appeler apres {@link #findWithLockById}, dans la meme transaction.
      */
@@ -77,6 +74,19 @@ public interface LicenceServeurRepository extends JpaRepository<LicenceServeur, 
     int ecrirePartenairePrincipal(@Param("id") Long id, @Param("siren") String siren, @Param("raison") String raison,
                                   @Param("email") String email);
 
+    /**
+     * Revoque la fiche et la remet a notifier au partenaire, en ne touchant QUE ces deux colonnes (une ecriture validee en
+     * parallele sur d'autres colonnes n'est pas ecrasee). A appeler apres {@link #findWithLockById}.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update LicenceServeur s set s.statut = com.logicielpourtous.site.features.licence.LicenceServeur$LicenceServeurStatut.REVOQUE, "
+            + "s.notifiePartenaire = false where s.id = :id")
+    int revoquer(@Param("id") Long id);
+
+    /**
+     * Enregistre la date de lecture du partenaire principal en ne touchant QUE cette colonne : une
+     * designation faite entre-temps n'est pas ecrasee par une ancienne valeur chargee en memoire.
+     */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update LicenceServeur s set s.partenairePrincipalLuA = :quand where s.id = :id")
     int marquerPartenairePrincipalLu(@Param("id") Long id, @Param("quand") java.time.Instant quand);

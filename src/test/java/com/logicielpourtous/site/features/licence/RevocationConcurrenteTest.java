@@ -2,9 +2,14 @@ package com.logicielpourtous.site.features.licence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -20,7 +25,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.logicielpourtous.site.features.auth.CustomUserDetails;
 import com.logicielpourtous.site.features.commun.ServerRole;
+import com.logicielpourtous.site.features.commun.Tenant;
+import com.logicielpourtous.site.features.role.Role;
+import com.logicielpourtous.site.features.user.User;
 
 /**
  * Une revocation validee pendant qu'un autre chemin lit la meme fiche n'est jamais annulee ni ignoree : la lecture de la
@@ -96,6 +105,49 @@ class RevocationConcurrenteTest {
     }
 
     @Test
+    void laRevocationParL_ecranNAnnulePasUneEcritureValideeEnParallele() throws Exception {
+        CompteLicence c = compte();
+        LicenceServeur serveur = reserve(c);
+        CountDownLatch verrouPris = new CountDownLatch(1);
+        // Un autre chemin valide l'identifiant d'installation pendant que la revocation attend le verrou.
+        CompletableFuture<Void> ecriture = ecrireApresUnDelai(serveur.getId(), verrouPris,
+                s -> s.setIdentifiantInstallationStable("machine-adoptee"));
+        assertThat(verrouPris.await(30, TimeUnit.SECONDS)).isTrue();
+
+        mockMvc.perform(post("/intra/licence/comptes/" + c.getId() + "/serveurs/" + serveur.getId() + "/revoquer")
+                .with(user(admin())).with(csrf())).andReturn();
+        ecriture.get(30, TimeUnit.SECONDS);
+
+        LicenceServeur apres = serveurs.findById(serveur.getId()).orElseThrow();
+        assertThat(apres.getStatut()).isEqualTo(LicenceServeur.LicenceServeurStatut.REVOQUE);
+        assertThat(apres.isNotifiePartenaire()).isFalse();
+        assertThat(apres.getIdentifiantInstallationStable()).isEqualTo("machine-adoptee");
+    }
+
+    @Test
+    void unReenrolementDeLaMemeMachineNAnnulePasUneRevocationValideeEnParallele() throws Exception {
+        CompteLicence c = compte();
+        LicenceServeur serveur = reserve(c);
+        serveur.setIdentifiantInstallationStable("machine-connue");
+        serveurs.saveAndFlush(serveur);
+        CountDownLatch verrouPris = new CountDownLatch(1);
+        CompletableFuture<Void> revocation = revoquerApresUnDelai(serveur.getId(), verrouPris);
+        assertThat(verrouPris.await(30, TimeUnit.SECONDS)).isTrue();
+
+        int statut = mockMvc.perform(post("/api/licence/enregistrer").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"login\":\"" + c.getLogin() + "\",\"motDePasse\":\"" + MOT_DE_PASSE
+                                + "\",\"roleVoulu\":\"PARTNER\",\"identifiantInstallationStable\":\"machine-connue\","
+                                + "\"adresseDeclaree\":\"192.168.1.10\"}"))
+                .andReturn().getResponse().getStatus();
+        revocation.get(30, TimeUnit.SECONDS);
+
+        assertThat(statut).isEqualTo(401);
+        LicenceServeur apres = serveurs.findById(serveur.getId()).orElseThrow();
+        assertThat(apres.getStatut()).isEqualTo(LicenceServeur.LicenceServeurStatut.REVOQUE);
+        assertThat(apres.getCodeEnrolement()).isNull();
+    }
+
+    @Test
     void definirRefuseUnServeurRevoque() {
         CompteLicence c = compte();
         LicenceServeur reserve = reserve(c);
@@ -119,6 +171,37 @@ class RevocationConcurrenteTest {
             s.setStatut(LicenceServeur.LicenceServeurStatut.REVOQUE);
             serveurs.saveAndFlush(s);
         }));
+    }
+
+    private CompletableFuture<Void> ecrireApresUnDelai(Long id, CountDownLatch verrouPris, Consumer<LicenceServeur> ecriture) {
+        return CompletableFuture.runAsync(() -> new TransactionTemplate(tm).executeWithoutResult(t -> {
+            LicenceServeur s = serveurs.findWithLockById(id).orElseThrow();
+            verrouPris.countDown();
+            try {
+                Thread.sleep(1500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            ecriture.accept(s);
+            serveurs.saveAndFlush(s);
+        }));
+    }
+
+    /** Administrateur de session (tenant non persiste : rien a nettoyer). */
+    private static CustomUserDetails admin() {
+        Tenant tenant = new Tenant();
+        tenant.setName("Test Tenant");
+        tenant.setSchemaName("test_tenant_" + UUID.randomUUID());
+        User user = new User();
+        user.setEmail("rc-test-" + UUID.randomUUID() + "@logicielpourtous.com");
+        user.setPassword("test");
+        user.setFullName("Test");
+        user.setActive(true);
+        user.setTenant(tenant);
+        Set<Role> roles = new HashSet<>();
+        roles.add(new Role("ADMIN", "ADMIN", "ESN"));
+        user.setRoles(roles);
+        return new CustomUserDetails(user);
     }
 
     private CompteLicence compte() {

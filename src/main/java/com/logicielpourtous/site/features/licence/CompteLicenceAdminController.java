@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Transactional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -146,20 +147,17 @@ public class CompteLicenceAdminController {
     }
 
     @PostMapping("/{compteId}/serveurs/{serveurId}/revoquer")
-    @org.springframework.transaction.annotation.Transactional
+    @Transactional
     public String revokeLicenceServeur(@PathVariable Long compteId, @PathVariable Long serveurId, RedirectAttributes ra) {
         requireMaster();
-        serveurDuCompteOuNotFound(compteId, serveurId);
-        // Chargement verrouille puis ecriture : serialise avec l'enrolement et la designation du principal.
-        LicenceServeur serveur = licenceServeurRepository.findWithLockById(serveurId)
+        // Verrou d'abord (aucune lecture prealable de la fiche dans cette transaction : sinon on garderait l'instance
+        // perimee), puis verification d'appartenance au compte, puis ecriture ciblee des deux colonnes de revocation.
+        // Task 6 : une revocation doit etre PROPAGEE au PARTNER de ce compte au prochain sondage : notifiePartenaire=false
+        // la fait reapparaitre dans GET /api/licence/nouveaux-serveurs (voir LicenceServeur#isNotifiePartenaire).
+        licenceServeurRepository.findWithLockById(serveurId)
+                .filter(s -> compteId.equals(s.getCompteId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        serveur.setStatut(LicenceServeur.LicenceServeurStatut.REVOQUE);
-        // Task 6 : une revocation est un changement d'etat qui doit etre PROPAGE au PARTNER de ce
-        // compte (-> SecondaryServer local revoque) au prochain sondage — remet notifiePartenaire a
-        // false (meme si ce serveur avait deja ete notifie a sa creation) pour qu'il reapparaisse
-        // dans GET /api/licence/nouveaux-serveurs (voir LicenceServeur#isNotifiePartenaire).
-        serveur.setNotifiePartenaire(false);
-        licenceServeurRepository.save(serveur);
+        licenceServeurRepository.revoquer(serveurId);
         ra.addFlashAttribute("successMessage", "Serveur révoqué.");
         return "redirect:/intra/licence/comptes/" + compteId;
     }
