@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Choix du mode d'affichage : le mode courant vient du serveur (cookie, compte ou défaut du site). Les clics sont
+     traités par /js/mode-choix.js. -->
+<div th:fragment="choix" class="socle-mode-choix" role="group" aria-label="Mode d'affichage"
+     th:with="courant=${@themeMode.choixAffiche()}">
+    <button type="button" class="socle-mode-btn" data-mode-choix="auto" aria-label="Mode d'affichage automatique"
+            th:attr="aria-pressed=${courant == 'auto'}">Automatique</button>
+    <button type="button" class="socle-mode-btn" data-mode-choix="clair" aria-label="Mode d'affichage clair"
+            th:attr="aria-pressed=${courant == 'clair'}">Clair</button>
+    <button type="button" class="socle-mode-btn" data-mode-choix="sombre" aria-label="Mode d'affichage sombre"
+            th:attr="aria-pressed=${courant == 'sombre'}">Sombre</button>
+</div>
+</body>
+</html>

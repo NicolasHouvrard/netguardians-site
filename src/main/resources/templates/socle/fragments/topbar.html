@@ -58,6 +58,13 @@
 <!-- Partie droite commune. L'objet connecté n'est pas toujours un CustomUserDetails (connexion unique, jeton) :
      le nom complet et « plusieursSocietes » ne sont lus que pour ce type, sinon l'identifiant sert de nom. -->
 <div th:fragment="droite" class="socle-topbar-fin">
+    <div sec:authorize="!isAuthenticated()" class="dropdown socle-mode">
+        <button type="button" class="socle-topbar-btn" data-bs-toggle="dropdown" aria-expanded="false"
+                aria-label="Mode d'affichage" title="Mode d'affichage">
+            <i class="bi bi-circle-half"></i>
+        </button>
+        <div class="dropdown-menu dropdown-menu-end p-2" th:insert="~{socle/fragments/mode-affichage :: choix}"></div>
+    </div>
     <a sec:authorize="!isAuthenticated()" class="socle-topbar-btn" href="/login">Se connecter</a>
     <a sec:authorize="!isAuthenticated()" class="socle-topbar-btn" href="/register">S'enregistrer</a>
     <th:block sec:authorize="isAuthenticated()"
@@ -89,6 +96,8 @@
                 <th:block sec:authorize="!hasRole('SELECTION_SOCIETE')">
                     <li><a class="dropdown-item" href="/mon-compte">Mon compte</a></li>
                     <li th:if="${plusieurs}"><a class="dropdown-item" href="/choisir-societe">Changer de société</a></li>
+                    <li><hr class="dropdown-divider"></li>
+                    <li class="px-3 py-1" th:insert="~{socle/fragments/mode-affichage :: choix}"></li>
                     <li><hr class="dropdown-divider"></li>
                 </th:block>
                 <li>

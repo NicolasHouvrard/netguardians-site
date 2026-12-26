@@ -58,6 +58,25 @@ public class ThemeMode {
         }
     }
 
+    /**
+     * Choix a mettre en avant dans le controle de la barre : {@code "clair"}, {@code "sombre"} ou {@code "auto"}
+     * (meme resolution que {@link #valeur()}, sans changer celle-ci). Ne leve jamais ; repli {@code "auto"}.
+     */
+    public String choixAffiche() {
+        try {
+            if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes)) {
+                return "auto";
+            }
+            return switch (valeur()) {
+                case "light" -> "clair";
+                case "dark" -> "sombre";
+                default -> "auto";
+            };
+        } catch (RuntimeException e) {
+            return "auto";
+        }
+    }
+
     private String resoudre(HttpServletRequest requete) {
         String choisi = depuisCookie(requete);
         if (choisi == null) {

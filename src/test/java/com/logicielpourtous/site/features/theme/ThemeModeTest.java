@@ -166,4 +166,22 @@ class ThemeModeTest {
             journal.setLevel(avant);
         }
     }
+
+    @Test
+    void choixAffiche_distingueLesTroisChoix() {
+        requete("sombre");
+        assertThat(mode.choixAffiche()).isEqualTo("sombre");
+        RequestContextHolder.resetRequestAttributes();
+        requete("clair");
+        assertThat(mode.choixAffiche()).isEqualTo("clair");
+        RequestContextHolder.resetRequestAttributes();
+        requete("auto");
+        assertThat(mode.choixAffiche()).isEqualTo("auto");
+    }
+
+    @Test
+    void choixAffiche_horsRequete_repliSurAuto() {
+        RequestContextHolder.resetRequestAttributes();
+        assertThat(mode.choixAffiche()).isEqualTo("auto");
+    }
 }
