@@ -1,0 +1,125 @@
+package com.logicielpourtous.site.features.ui;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.Set;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.logicielpourtous.site.features.auth.CustomUserDetails;
+import com.logicielpourtous.site.features.commun.Tenant;
+import com.logicielpourtous.site.features.commun.TenantRepository;
+import com.logicielpourtous.site.features.role.Role;
+import com.logicielpourtous.site.features.role.RoleRepository;
+import com.logicielpourtous.site.features.user.User;
+import com.logicielpourtous.site.features.user.UserRepository;
+
+/** La barre commune greffée sur les quatre anciens gabarits (public, intranet, administration, espace). */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Transactional
+class BarreAnciensGabaritsTest {
+
+	@DynamicPropertySource
+	static void proprietes(DynamicPropertyRegistry registre) {
+		registre.add("app.plateforme.actif", () -> "true");
+		registre.add("app.plateforme.signature-obligatoire", () -> "false");
+	}
+
+	@Autowired
+	private MockMvc mvc;
+
+	@Autowired
+	private TenantRepository tenantRepository;
+
+	@Autowired
+	private RoleRepository roleRepository;
+
+	@Autowired
+	private UserRepository userRepository;
+
+	private String page(String chemin, RequestPostProcessor identite) throws Exception {
+		var requete = identite == null ? get(chemin) : get(chemin).with(identite);
+		return mvc.perform(requete).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+	}
+
+	private static int occurrences(String texte, String motif) {
+		int n = 0;
+		for (int i = texte.indexOf(motif); i >= 0; i = texte.indexOf(motif, i + motif.length())) {
+			n++;
+		}
+		return n;
+	}
+
+	private static void assertBarreSurAncienGabarit(String html) {
+		assertThat(html).contains("socle-topbar").contains("avec-barre").doesNotContain("navbar-dark")
+				.doesNotContain("/css/socle.css").contains("/css/barre.css").contains("/css/theme.css");
+		assertThat(occurrences(html, "class=\"socle-topbar\"")).as("une seule barre").isEqualTo(1);
+	}
+
+	@Test
+	void public_visiteurVoitLeMenuDuSiteEtSeConnecter() throws Exception {
+		String html = page("/", null);
+		assertThat(html).contains("socle-topbar").contains("Se connecter").doesNotContain("navbar-dark");
+		assertThat(html).contains("avec-barre").contains("/css/barre.css").contains("/css/theme.css")
+				.doesNotContain("/css/socle.css");
+		assertThat(occurrences(html, "class=\"socle-topbar\"")).isEqualTo(1);
+	}
+
+	@Test
+	void public_connecteVoitMenuDuSiteEtEspaces() throws Exception {
+		String html = page("/blog", user(compte("CLIENT")));
+		assertThat(html).contains("Espaces").contains("Mon compte").contains("socle-menu-module");
+		assertThat(occurrences(html, "bootstrap.bundle")).as("un seul Bootstrap JS").isEqualTo(1);
+		assertThat(occurrences(html, "bootstrap.min.css")).as("un seul Bootstrap CSS").isEqualTo(1);
+		assertThat(occurrences(html, "class=\"socle-topbar\"")).isEqualTo(1);
+	}
+
+	@Test
+	void intra_afficheLaBarre() throws Exception {
+		String html = page("/intra/customers", user(compte("ADMIN")));
+		assertBarreSurAncienGabarit(html);
+		assertThat(html).contains("intra-topnav");
+	}
+
+	@Test
+	void admin_afficheLaBarre() throws Exception {
+		assertBarreSurAncienGabarit(page("/admin/sso-config", user(compte("ADMIN"))));
+	}
+
+	@Test
+	void espace_afficheLaBarre() throws Exception {
+		String html = page("/espace/profile", user(compte("CLIENT")));
+		assertBarreSurAncienGabarit(html);
+		assertThat(html).contains("espace-topnav").contains("href=\"/espace/profile\"");
+	}
+
+	private CustomUserDetails compte(String role) {
+		Tenant tenant = new Tenant();
+		tenant.setName("Test Tenant");
+		tenant.setSchemaName("test_tenant_" + UUID.randomUUID());
+		tenant = tenantRepository.save(tenant);
+
+		User user = new User();
+		user.setEmail("ancien-gabarit-" + UUID.randomUUID() + "@logicielpourtous.com");
+		user.setPassword("test");
+		user.setFullName("Test " + role);
+		user.setActive(true);
+		user.setTenant(tenant);
+		Role r = roleRepository.findByName(role).orElseGet(() -> roleRepository.save(new Role(role, role, "ESN")));
+		user.setRoles(new java.util.HashSet<>(Set.of(r)));
+		return new CustomUserDetails(userRepository.saveAndFlush(user));
+	}
+}
