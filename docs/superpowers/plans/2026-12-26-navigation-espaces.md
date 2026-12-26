@@ -26,7 +26,7 @@ locales dans le socle), JUnit 5, AssertJ, MockMvc.
 - Le menu n'est **jamais** un contrôle d'accès : aucune route n'est modifiée ni ouverte ; `SecurityConfig` n'est pas touché.
 - Échec fermé : toute erreur de calcul des espaces donne une liste vide, jamais une erreur HTTP.
 - La barre n'utilise que des variables du thème (`--socle-*`) : `ThemeSocleCssTest` l'impose pour `socle.css` et doit l'imposer aussi pour `barre.css`.
-- Décision prise en préparant ce plan (à reporter dans la spec, tâche 4) : `theme.css` ne contient que `:root{ --socle-… }` (voir `ThemeService`) : le
+- Décision prise en préparant ce plan (reportée dans la spec) : `theme.css` ne contient que `:root{ --socle-… }` (voir `ThemeService`) : le
   charger dans les anciens gabarits n'a **aucun effet** sur leur contenu, et la barre y est ainsi aux couleurs du thème réglé par l'administrateur. La spec
   disait de ne pas le charger : cette précision la corrige.
 - Constat qui précise la spec : `/espace` redirige vers `/accueil` (il n'y a plus de tableau de bord de l'espace client). « Mon espace client » mène donc à
@@ -185,3 +185,35 @@ Chacun a son test dans la tâche indiquée.
 - [ ] **Step 5: Suite complète par groupes** (`groupes.sh` : une exécution à la fois, lire les journaux, plus `ModularityTests` à part) pour s'assurer qu'aucun écran n'est cassé ; aucune modification d'un test existant sans raison documentée.
 - [ ] **Step 6: Vérification visuelle (à faire par le propriétaire après déploiement, consignée dans le message de fin)** : ouvrir cinq écrans types (un public, `/intra/customers`, `/admin/apparence`, `/espace/profile`, `/accueil`), constater que le contenu n'a pas changé, que la barre est aux couleurs du thème, et que le menu « Espaces » mène à `/` (site public), à `/accueil?espace=client` et, pour un partenaire, à la liste des clients.
 - [ ] **Step 7: Commit** : « feat: barre commune sur les anciens gabarits, suppression de l'ancienne navbar ».
+
+---
+
+### Task 5: Pont du thème vers les anciens écrans (Apparence règle tout le site)
+
+Décision du propriétaire (2026-12-26) : le module **Apparence** règle les couleurs et les polices de **tout** le site. Après la tâche 4, la barre suit le thème,
+mais le contenu des anciens écrans garde l'allure de Bootstrap. Cette tâche fait reprendre au contenu des anciens gabarits les réglages **de base** du thème
+(police, taille, couleurs de texte, de fond, de bordure et principale, arrondis, bouton principal) en réglant les variables CSS de Bootstrap 5.3
+(`--bs-*`). Les mises en page ne changent pas. **Limites assumées** : les couleurs écrites en dur dans `style.css` ou dans des styles en ligne (par exemple le
+fond de la barre secondaire `intra-topnav`) et les utilitaires Bootstrap fondés sur des triplets RGB (`text-primary`, `bg-primary`, `btn-outline-primary`) ne
+suivent pas le thème ; ils le suivront à mesure que les écrans migrent vers `socle/layout.html`.
+
+**Files:**
+- Create: `src/main/resources/static/css/polices.css` (les six `@font-face` — Inter, Roboto, Source Sans 3 en 400 et 700 — **déplacés** de `socle.css`, adresses relatives des fichiers de police inchangées ou corrigées)
+- Create: `src/main/resources/static/css/pont-theme.css`
+- Modify: `src/main/resources/static/css/socle.css` (retrait des `@font-face`), `src/main/resources/templates/socle/layout.html` (charge `polices.css`), les quatre anciens gabarits (chargent `polices.css` puis `pont-theme.css`, **après** `style.css`)
+- Test: `src/test/java/com/logicielpourtous/site/features/theme/ThemeSocleCssTest.java`, `src/test/java/com/logicielpourtous/site/features/ui/BarreAnciensGabaritsTest.java`
+
+**Interfaces:**
+- Consumes : les clés du thème `couleur-primaire`, `couleur-fond`, `couleur-texte`, `couleur-bordure`, `police`, `taille-texte`, `arrondi`, `bouton-arrondi`, `bouton-primaire-fond` (variables `--socle-<clé>` définies par `theme.css`) ; la classe `avec-barre` du corps (tâche 4).
+- Produit : `pont-theme.css` dont **toutes** les règles sont sous `body.avec-barre` ; il règle au minimum `--bs-body-font-family`, `--bs-body-font-size`, `--bs-body-color`, `--bs-body-bg`, `--bs-border-color`,
+  `--bs-border-radius`, `--bs-link-color`, et, pour `.btn-primary`, `--bs-btn-bg`, `--bs-btn-border-color`, `--bs-btn-hover-bg`, `--bs-btn-hover-border-color`, `--bs-btn-active-bg`, `--bs-btn-border-radius`, chacun avec une valeur de repli identique à la valeur actuelle de Bootstrap
+  (`var(--socle-couleur-texte, #212529)` etc.), de sorte que **sans thème posé** l'aspect des anciens écrans ne bouge pas de façon notable.
+
+- [ ] **Step 1: Écrire les tests qui échouent.**
+  Dans `ThemeSocleCssTest` : `pontTheme_variablesDuThemeSeulement` (chaque `var(--socle-…)` de `pont-theme.css` est une clé du thème ou une variable dérivée) ; `pontTheme_toutesLesReglesSousLeCorpsAvecBarre` (chaque sélecteur commence par `body.avec-barre`) ; `polices_lesSixFontFaceSontDansPolicesCss_etPlusDansSocleCss` (six `@font-face` dans `polices.css`, aucun dans `socle.css`, et chaque fichier de police référencé existe sous `static/css/fonts/`).
+  Dans `BarreAnciensGabaritsTest` : pour chacun des quatre écrans types, la page contient `/css/polices.css` et `/css/pont-theme.css`, et `pont-theme.css` est chargé **après** `/css/style.css` ; la page de l'écran Apparence (socle) contient `/css/polices.css`.
+- [ ] **Step 2: Lancer pour voir l'échec** : `-Dtest=ThemeSocleCssTest`, `-Dtest=BarreAnciensGabaritsTest`.
+- [ ] **Step 3: Implémenter** les deux feuilles et les chargements. Ne **pas** surcharger de règles de mise en page (marges, tailles de composants) : seulement des variables Bootstrap et la police/taille du corps.
+- [ ] **Step 4: Relancer** les classes ci-dessus, puis `ApparenceControllerTest`, `ThemeCssControllerTest` (s'il existe) et les tests des écrans touchés, une classe à la fois ; vérifier qu'aucune sortie de `theme.css` n'est modifiée (le pont ne lit que ce que le thème publie déjà).
+- [ ] **Step 5: Commit** : « feat: les anciens écrans reprennent les réglages de base du thème (police, couleurs, boutons) ».
+- [ ] **Step 6: Vérification visuelle (propriétaire)** : sur les cinq écrans types, changer la police et la couleur principale dans Apparence ; la police, la taille, le fond, le texte, les bordures et le bouton principal des écrans doivent suivre ; noter les éléments qui ne suivent pas (couleurs en dur) pour une migration ultérieure.

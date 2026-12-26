@@ -81,7 +81,7 @@ Charger la nouvelle barre dans un ancien gabarit et vérifier que les écrans de
 l'administration et du public s'affichent encore correctement. C'est le risque majeur du chantier.
 
 - **Critère de réussite** : comparaison visuelle de **cinq écrans types** (un par ancien gabarit, plus `/accueil`), avant et
-  après, sans changement de couleur ni de mise en page de leur contenu.
+  après, sans changement de mise en page de leur contenu (les couleurs et polices de base suivent désormais le thème, voir « Apparence règle tout le site »).
 - **Parade prévue** : séparer de `socle.css` une feuille **propre à la barre** (`barre.css`), dont toutes les règles sont cadrées sous
   `.socle-topbar` (classe déjà en place), et ne **pas** charger dans les anciens gabarits le reste de `socle.css`. Le thème
   réglable (`theme.css`) **est** chargé : il ne contient que des variables `:root{ --socle-… }`, que les anciens écrans
@@ -171,3 +171,12 @@ La migration des écrans vers `socle/layout.html` n'est pas une tâche de ce cha
 - Libellés exacts et icônes du menu « Espaces ».
 - Mise en page mobile de la barre publique (menu du site replié).
 - L'espace tel que le client le voit, ouvert par son partenaire (chantier à part, voir les non-objectifs).
+
+## Apparence règle tout le site (décision du propriétaire, 2026-12-26)
+
+Le module **Apparence** règle les couleurs et les polices de tout le site. La barre suit déjà le thème (variables `--socle-*`). Pour que le
+contenu des anciens écrans le suive aussi, une feuille « pont » (`pont-theme.css`, cadrée sous `body.avec-barre`) règle les variables CSS de
+Bootstrap 5.3 à partir des réglages de base du thème : police, taille du texte, couleurs de texte, de fond, de bordure et principale, arrondis,
+bouton principal. Les `@font-face` passent dans une feuille partagée (`polices.css`). **Limites assumées** : les couleurs écrites en dur
+(`style.css`, styles en ligne) et les utilitaires Bootstrap à triplets RGB ne suivent pas le thème ; ils le suivront à mesure que les écrans
+migrent vers le socle. Les mises en page ne changent pas. C'est la tâche 5 du plan.
