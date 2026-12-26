@@ -15,5 +15,5 @@ tar czf - --exclude=site-data/postgres -C /var/lib site-data | chiffrer "$R/site
 # garde-fou : une sauvegarde vide est une erreur
 for f in "$R"/*-$D.*.gpg; do [ -s "$f" ] || { echo "VIDE: $f" >&2; exit 1; }; done
 find "$R" -name '*.gpg' -mtime +7 -delete
-chown -R ubuntu:ubuntu "$R"; chmod 600 "$R"/*.gpg
+find -P "$R" -maxdepth 1 -type f -name '*.gpg' -exec chown ubuntu:ubuntu {} + -exec chmod 600 {} +
 echo "OK $D"

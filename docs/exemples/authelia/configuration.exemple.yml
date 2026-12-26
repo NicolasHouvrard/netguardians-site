@@ -73,6 +73,15 @@ totp:
 
 # identity_validation.reset_password.jwt_secret : AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE (a fournir quand meme)
 
+# Enregistrer ou changer un second facteur passe par une « session elevee » : par defaut, un code envoye par e-mail suffit. Sans cette
+# exigence, quelqu'un qui controle la boite e-mail d'un utilisateur (et connait son mot de passe) pourrait enregistrer SON propre second
+# facteur et contourner celui qui existe deja. Avec « require_second_factor: true », il faut presenter le second facteur existant ;
+# « skip_second_factor » (par defaut vrai) laisse un utilisateur qui n'en a encore aucun faire son premier enrolement.
+# Noms des cles a verifier dans la documentation de la version d'Authelia installee (4.39).
+identity_validation:
+  elevated_session:
+    require_second_factor: true
+
 # --- Fournisseur OpenID Connect : UN client confidentiel par serveur du site --------------------------------
 identity_providers:
   oidc:
