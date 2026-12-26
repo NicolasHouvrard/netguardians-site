@@ -117,10 +117,14 @@ supprimés **quand les quatre gabarits ont adopté la barre**.
 Un service du cœur, **sans état et en lecture seule**, renvoie la liste des espaces de la personne courante. Il lit
 l'identité par `IdentiteContrat#courante()` (jamais la requête) et les droits par les contrats publics du SDK (pas par les
 services internes de `features/clients`), **une seule fois par requête** (même principe paresseux qu'`AppsAdvice`). Règles :
+- **Mes applications** (ajout de la relecture finale) : pour tout connecté hors sélection de société, vers `/accueil`, en tête de
+  liste : l'ancien bouton « Mon Espace » avait disparu de la barre publique, et il fallait deux clics pour revenir à l'accueil.
 - **Site public** : toujours.
-- **Mon espace client** : si la personne est rattachée à une société cliente (lien client existant), y compris un
-  partenaire qui est lui-même client de son partenaire principal. Un administrateur **sans** société cliente ne voit pas
-  cette entrée. L'adresse est celle de l'espace client existant.
+- **Mon espace client** : **règle réellement appliquée** : la personne a un rôle CLIENT ou GESTIONNAIRE et n'a pas ROLE_ADMIN,
+  c'est-à-dire la même condition que les applications de l'espace client de l'accueil (`Apps#tuilesClient()`), de sorte que la
+  barre et la grille de `/accueil?espace=client` restent cohérentes. **Écart avec la première rédaction** : elle promettait
+  l'entrée à un partenaire client de son partenaire principal ; il la voit seulement si ses rôles dans la société active
+  comprennent CLIENT ou GESTIONNAIRE. À confirmer en conditions réelles ; c'est un écart de fermeture, pas d'ouverture.
 - **Espace de mes clients** : si le plugin `clients` est **actif** et que la personne a la capacité PARTENAIRE et le droit
   `clients.lire` ; l'adresse est la liste du plugin (`/p/clients/liste`). Le plugin absent, en maintenance ou refusé :
   l'entrée n'existe pas.
@@ -180,3 +184,11 @@ Bootstrap 5.3 à partir des réglages de base du thème : police, taille du text
 bouton principal. Les `@font-face` passent dans une feuille partagée (`polices.css`). **Limites assumées** : les couleurs écrites en dur
 (`style.css`, styles en ligne) et les utilitaires Bootstrap à triplets RGB ne suivent pas le thème ; ils le suivront à mesure que les écrans
 migrent vers le socle. Les mises en page ne changent pas. C'est la tâche 5 du plan.
+
+## Ce que les tests ne prouvent pas (à regarder à l'œil après déploiement)
+
+Rendu des cinq écrans types (un public, `/intra/customers`, `/admin/sso-config`, `/espace/profile`, `/accueil`) sans changement de mise en page de
+leur contenu ; menus déroulants de la barre (alignement à droite, ouverture au clic, au-dessus du contenu et sous les modales) ; affichage mobile
+(menu public replié, boutons réduits aux icônes) et navigation au clavier ; mélange de couleurs des anciens écrans avec le thème (fond, police,
+liens, bouton principal) ; parcours des trois entrées du menu « Espaces » ; pages d'erreur 403 et 404 vues par un connecté ; aperçu de l'écran
+Apparence ; sélection de société.
