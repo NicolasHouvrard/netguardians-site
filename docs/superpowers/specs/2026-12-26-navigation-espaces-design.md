@@ -82,10 +82,14 @@ l'administration et du public s'affichent encore correctement. C'est le risque m
 
 - **Critère de réussite** : comparaison visuelle de **cinq écrans types** (un par ancien gabarit, plus `/accueil`), avant et
   après, sans changement de couleur ni de mise en page de leur contenu.
-- **Parade prévue** : séparer de `socle.css` une feuille **propre à la barre**, dont toutes les règles sont cadrées sous
-  `.socle-topbar` (classe déjà en place), et ne **pas** charger dans les anciens gabarits le reste de `socle.css` ni `theme.css`
-  (le thème réglable par l'administrateur). Leurs couleurs actuelles ne changent donc pas ; la barre porte ses propres valeurs
-  par défaut quand le thème est absent.
+- **Parade prévue** : séparer de `socle.css` une feuille **propre à la barre** (`barre.css`), dont toutes les règles sont cadrées sous
+  `.socle-topbar` (classe déjà en place), et ne **pas** charger dans les anciens gabarits le reste de `socle.css`. Le thème
+  réglable (`theme.css`) **est** chargé : il ne contient que des variables `:root{ --socle-… }`, que les anciens écrans
+  n'utilisent pas, donc leur contenu ne change pas, et la barre y a les couleurs du thème réglé par l'administrateur (précision
+  apportée en écrivant le plan ; la première rédaction disait de ne pas le charger).
+- **Constat sur l'espace client** : `/espace` redirige vers `/accueil` (il n'y a plus de tableau de bord de l'espace client). « Mon
+  espace client » mène donc à `/accueil?espace=client`, qui n'affiche que les applications de la zone CLIENT ; le filtre est une
+  petite addition à l'accueil, sans aucun changement de droit.
 - Les anciens gabarits chargent Bootstrap 5.3 depuis un CDN avec Font Awesome ; le socle charge des feuilles locales
   (`bootstrap.min.css`, `bootstrap-icons`). L'essai tranche quelle source l'emporte dans un écran ancien, sans charger deux
   versions de Bootstrap dans la même page. Les icônes de la barre sont des `bi-*` : s'assurer que `bootstrap-icons` est
