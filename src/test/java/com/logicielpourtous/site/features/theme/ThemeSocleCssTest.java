@@ -18,6 +18,15 @@ class ThemeSocleCssTest {
     private static final Set<String> CLES_SANS_USAGE_CSS = Set.of(
             "liste-densite", "liste-lignes-alternees", "fiche-statut-style");
 
+    /**
+     * Cles ajoutees par le chantier des themes clair et sombre. Les cles {@code sombre-*} ne sont jamais des variables
+     * CSS sous leur nom : le bloc sombre de theme.css redefinit les variables de la cle claire. {@code mode-defaut} est
+     * lu par le serveur. {@code couleur-surface} sera consommee par socle.css lors de la reprise des feuilles de style.
+     */
+    private static boolean sansUsageCssPourLInstant(String cle) {
+        return cle.equals("mode-defaut") || cle.equals("couleur-surface") || cle.startsWith("sombre-");
+    }
+
     private static String socleCss() throws Exception {
         try (InputStream in = ThemeSocleCssTest.class.getResourceAsStream("/static/css/socle.css")) {
             assertThat(in).as("socle.css introuvable sur le classpath").isNotNull();
@@ -81,7 +90,7 @@ class ThemeSocleCssTest {
         Set<String> utilisees = variablesUtilisees(socleCss());
         utilisees.addAll(variablesUtilisees(barreCss()));
         for (String cle : ThemeValeurs.cles()) {
-            if (!CLES_SANS_USAGE_CSS.contains(cle)) {
+            if (!CLES_SANS_USAGE_CSS.contains(cle) && !sansUsageCssPourLInstant(cle)) {
                 assertThat(utilisees).as("la cle de theme --socle-" + cle + " n'est utilisee nulle part dans socle.css ni barre.css").contains(cle);
             }
         }

@@ -142,6 +142,7 @@ class ThemeServiceTest {
         assertThat(e.valeur()).isEqualTo("#123456");
     }
 
+    private static final String BLOC_SOMBRE = ":root[data-bs-theme=dark]{\n";
     private static final Pattern LIGNE = Pattern.compile("--socle-([a-z0-9-]+):[A-Za-z0-9#(),.' \\-]+;");
 
     @Test
@@ -149,9 +150,13 @@ class ThemeServiceTest {
         service.definir(ADMIN_A, "couleur-primaire", "#AABBCC");
         service.definir(ADMIN_A, "police", "roboto");
         String css = service.css();
-        String corps = css.substring(":root{".length(), css.length() - "}\n".length());
+        String entreBlocs = "}\n" + BLOC_SOMBRE;
+        int coupure = css.indexOf(entreBlocs);
+        assertThat(coupure).isPositive();
+        String corpsClair = css.substring(":root{".length(), coupure);
+        String corpsSombre = css.substring(coupure + entreBlocs.length(), css.length() - "}\n".length());
         List<String> cles = new ArrayList<>();
-        for (String l : corps.split("\n")) {
+        for (String l : corpsClair.split("\n")) {
             if (l.isEmpty()) {
                 continue;
             }
@@ -160,8 +165,20 @@ class ThemeServiceTest {
             cles.add(m.group(1));
         }
         List<String> attendues = new ArrayList<>(ThemeValeurs.cles());
+        attendues.removeAll(ThemeValeurs.clesSombres());
         attendues.addAll(ThemeValeurs.nomsVariablesDerivees());
         assertThat(cles).containsExactlyElementsOf(attendues);
+        List<String> clesSombres = new ArrayList<>();
+        for (String l : corpsSombre.split("\n")) {
+            if (l.isEmpty()) {
+                continue;
+            }
+            Matcher m = LIGNE.matcher(l);
+            assertThat(m.matches()).as(l).isTrue();
+            clesSombres.add(m.group(1));
+        }
+        assertThat(clesSombres).containsExactlyElementsOf(
+                ThemeValeurs.clesSombres().stream().map(ThemeValeurs::cleClaire).toList());
         assertThat(css).doesNotContain("<").doesNotContain("url(").doesNotContain("@import").doesNotContain("/*");
     }
 
@@ -185,8 +202,8 @@ class ThemeServiceTest {
         }
         String css = service.css();
         assertThat(css).doesNotContain("url(").doesNotContain("<");
-        assertThat(css.chars().filter(c -> c == '{').count()).isEqualTo(1);
-        assertThat(css.chars().filter(c -> c == '}').count()).isEqualTo(1);
+        assertThat(css.chars().filter(c -> c == '{').count()).isEqualTo(2);
+        assertThat(css.chars().filter(c -> c == '}').count()).isEqualTo(2);
     }
 
     @Test
@@ -246,5 +263,125 @@ class ThemeServiceTest {
         assertThat(v2).isNotEqualTo(v1);
         service.reinitialiser(ADMIN_A, "couleur-fond");
         assertThat(service.versionCss()).isEqualTo(v0);
+    }
+
+    // ---------- deux blocs : palette claire puis palette sombre ----------
+
+    @Test
+    void themeCss_contientLesDeuxBlocsDansLOrdre() {
+        String css = service.css();
+        int clair = css.indexOf(":root{\n");
+        int sombre = css.indexOf(BLOC_SOMBRE);
+        assertThat(clair).isZero();
+        assertThat(sombre).isGreaterThan(clair);
+        assertThat(css.indexOf(":root{", 1)).isEqualTo(-1);
+        assertThat(css.indexOf(BLOC_SOMBRE, sombre + 1)).isEqualTo(-1);
+        assertThat(css).endsWith("}\n").doesNotContain("\"");
+    }
+
+    @Test
+    void blocClair_neContientAucuneVariableSombre() {
+        String css = service.css();
+        assertThat(css).doesNotContain("--socle-sombre-").doesNotContain("var(--socle-sombre-");
+        String clair = css.substring(0, css.indexOf(BLOC_SOMBRE));
+        assertThat(clair).contains("--socle-couleur-surface:#ffffff;").contains("--socle-mode-defaut:clair;")
+                .contains("--socle-tuile-fond:var(--socle-couleur-surface);");
+    }
+
+    @Test
+    void blocSombre_redefinitLes13Couleurs() {
+        String css = service.css();
+        String sombre = css.substring(css.indexOf(BLOC_SOMBRE));
+        for (String cs : ThemeValeurs.clesSombres()) {
+            assertThat(sombre).contains("--socle-" + ThemeValeurs.cleClaire(cs) + ":");
+        }
+        assertThat(sombre).doesNotContain("--socle-sombre-").doesNotContain("--socle-mode-defaut")
+                .contains("--socle-tuile-fond:var(--socle-couleur-surface);");
+        assertThat(sombre.lines().filter(l -> l.startsWith("--socle-")).count()).isEqualTo(ThemeValeurs.clesSombres().size());
+        // un réglage sombre modifié est publié sous le nom de la clé claire, uniquement dans le bloc sombre
+        service.definir(ADMIN_A, "sombre-couleur-fond", "#0a0b0c");
+        String css2 = service.css();
+        assertThat(css2.substring(css2.indexOf(BLOC_SOMBRE))).contains("--socle-couleur-fond:#0a0b0c;");
+        assertThat(css2.substring(0, css2.indexOf(BLOC_SOMBRE))).doesNotContain("#0a0b0c");
+    }
+
+    private static final String LIGNE_OK = "--socle-couleur-fond:#ffffff;\n";
+    private static final String CLAIR_OK = ":root{\n" + LIGNE_OK + "}\n";
+    private static final String SOMBRE_OK = BLOC_SOMBRE + LIGNE_OK + "}\n";
+
+    @Test
+    void sain_accepteLesDeuxBlocs_etRefuseUnTroisieme() {
+        assertThat(ThemeService.sain(CLAIR_OK + SOMBRE_OK)).isTrue();
+        assertThat(ThemeService.sain(CLAIR_OK + SOMBRE_OK + SOMBRE_OK)).isFalse();
+        assertThat(ThemeService.sain(CLAIR_OK + SOMBRE_OK + CLAIR_OK)).isFalse();
+        assertThat(ThemeService.sain(CLAIR_OK + CLAIR_OK)).isFalse();
+        assertThat(ThemeService.sain(SOMBRE_OK + CLAIR_OK)).isFalse();
+        assertThat(ThemeService.sain(CLAIR_OK)).isFalse();
+        assertThat(ThemeService.sain(SOMBRE_OK)).isFalse();
+        assertThat(ThemeService.sain(CLAIR_OK + BLOC_SOMBRE + "}\n")).isFalse();
+    }
+
+    @Test
+    void sain_refuseUnSelecteurInattendu() {
+        for (String sel : List.of(":root[onclick=x]{", ":root[data-bs-theme=light]{", ":root[data-bs-theme=\"dark\"]{",
+                ":root[data-bs-theme=dark] a{", "body[data-bs-theme=dark]{", ":root[data-bs-theme=dark][x=y]{",
+                ":root[data-bs-theme=dark]{x=1;")) {
+            assertThat(ThemeService.sain(CLAIR_OK + sel + "\n" + LIGNE_OK + "}\n")).as(sel).isFalse();
+        }
+        // la validation d'une ligne de variable ne s'est pas relâchée : ni crochet ni égale dans une valeur
+        assertThat(ThemeService.sain(CLAIR_OK + BLOC_SOMBRE + "--socle-couleur-fond:#fff[a];\n}\n")).isFalse();
+        assertThat(ThemeService.sain(CLAIR_OK + BLOC_SOMBRE + "--socle-couleur-fond:a=b;\n}\n")).isFalse();
+        assertThat(ThemeService.sain(CLAIR_OK + BLOC_SOMBRE + "--socle-couleur-fond:url(x);\n}\n")).isFalse();
+        assertThat(ThemeService.sain(CLAIR_OK + BLOC_SOMBRE + "--socle-couleur-fond:#fff;/*x*/\n}\n")).isFalse();
+    }
+
+    @Test
+    void reglageEnregistreSansLesNouvellesCles_reprendLesDefauts() {
+        // thème enregistré avant ce chantier : uniquement des clés anciennes en base
+        jdbc.update("INSERT INTO theme_reglages (cle, valeur) VALUES ('couleur-primaire', '#123456')");
+        jdbc.update("INSERT INTO theme_reglages (cle, valeur) VALUES ('arrondi', '5')");
+        Map<String, ThemeService.Etat> etat = service.reglages();
+        for (String nouvelle : List.of("couleur-surface", "mode-defaut", "sombre-couleur-fond", "sombre-couleur-texte",
+                "sombre-bouton-primaire-fond", "sombre-tuile-fond")) {
+            assertThat(etat.get(nouvelle).origine()).as(nouvelle).isEqualTo(ThemeService.Origine.HERITE);
+        }
+        assertThat(etat.get("couleur-primaire").valeur()).isEqualTo("#123456");
+        String css = service.css();
+        assertThat(css).contains("--socle-couleur-primaire:#123456;").contains("--socle-couleur-surface:#ffffff;")
+                .contains(BLOC_SOMBRE);
+        assertThat(css.substring(css.indexOf(BLOC_SOMBRE))).contains("--socle-couleur-fond:" + etat.get("sombre-couleur-fond").valeur() + ";");
+        assertThat(service.modeParDefaut()).isEqualTo("clair");
+    }
+
+    @Test
+    void repliParDefaut_produitLesDeuxBlocs() {
+        ThemeReglageRepository casse = org.mockito.Mockito.mock(ThemeReglageRepository.class);
+        org.mockito.Mockito.when(casse.findAll()).thenThrow(new IllegalStateException("base indisponible"));
+        String css = new ThemeService(source, casse, journal).css();
+        assertThat(css).startsWith(":root{\n").contains("\n" + BLOC_SOMBRE).endsWith("}\n");
+        assertThat(ThemeService.sain(css)).isTrue();
+        assertThat(css).isEqualTo(service.css());
+        assertThat(css.substring(css.indexOf(BLOC_SOMBRE))).contains("--socle-couleur-fond:");
+    }
+
+    @Test
+    void modeParDefaut_suitLeReglage() {
+        assertThat(service.modeParDefaut()).isEqualTo("clair");
+        service.definir(ADMIN_A, "mode-defaut", "sombre");
+        assertThat(service.modeParDefaut()).isEqualTo("sombre");
+        service.definir(ADMIN_A, "mode-defaut", "auto");
+        assertThat(service.modeParDefaut()).isEqualTo("auto");
+        assertThat(service.css()).contains("--socle-mode-defaut:auto;");
+    }
+
+    @Test
+    void modeParDefaut_repliClairSiLectureImpossible() {
+        ThemeReglageRepository casse = org.mockito.Mockito.mock(ThemeReglageRepository.class);
+        org.mockito.Mockito.when(casse.findAll()).thenThrow(new IllegalStateException("base indisponible"));
+        assertThat(new ThemeService(source, casse, journal).modeParDefaut()).isEqualTo("clair");
+        SourceMutable cassee = new SourceMutable();
+        cassee.valeurs.putAll(source.valeurs());
+        cassee.valeurs.put("mode-defaut", "bleu");
+        assertThat(new ThemeService(cassee, reglages, journal).modeParDefaut()).isEqualTo("clair");
     }
 }

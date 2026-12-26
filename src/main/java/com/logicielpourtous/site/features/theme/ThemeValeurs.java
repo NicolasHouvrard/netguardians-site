@@ -20,6 +20,9 @@ public final class ThemeValeurs {
 
     static final String PREFIXE_REF = "ref:";
 
+    /** Prefixe des cles de la palette sombre (une par couleur qui change d'une palette a l'autre). */
+    static final String PREFIXE_SOMBRE = "sombre-";
+
     private static final String MSG_CLE = "Réglage de thème inconnu.";
     private static final String MSG_VALEUR = "Valeur de réglage de thème invalide.";
 
@@ -53,6 +56,7 @@ public final class ThemeValeurs {
         g.put("liste", "Liste");
         g.put("fiche", "Fiche");
         g.put("boutons", "Boutons");
+        g.put("sombre", "Palette sombre");
         return Collections.unmodifiableMap(g);
     }
 
@@ -71,12 +75,14 @@ public final class ThemeValeurs {
         r.put("couleur-primaire", Regle.couleur("general"));
         r.put("couleur-secondaire", Regle.couleur("general"));
         r.put("couleur-fond", Regle.couleur("general"));
+        r.put("couleur-surface", Regle.couleur("general"));
         r.put("couleur-texte", Regle.couleur("general"));
         r.put("couleur-bordure", Regle.couleur("general"));
         r.put("police", Regle.police("general"));
         r.put("taille-texte", Regle.entier("general", 12, 18));
         r.put("epaisseur-trait", Regle.entier("general", 0, 4));
         r.put("arrondi", Regle.entier("general", 0, 24));
+        r.put("mode-defaut", Regle.choix("general", "clair", "sombre", "auto"));
         // barre superieure
         r.put("topbar-fond", Regle.couleur("barre"));
         r.put("topbar-texte", Regle.couleur("barre"));
@@ -98,12 +104,35 @@ public final class ThemeValeurs {
         // boutons
         r.put("bouton-arrondi", Regle.entier("boutons", 0, 24));
         r.put("bouton-primaire-fond", Regle.couleur("boutons"));
+        // palette sombre : memes couleurs que la palette claire, precedees de "sombre-" (la couleur de surface comprise)
+        for (String c : List.of("couleur-primaire", "couleur-secondaire", "couleur-fond", "couleur-surface", "couleur-texte",
+                "couleur-bordure", "topbar-fond", "topbar-texte", "tuile-fond", "liste-entete-fond",
+                "fiche-statut-actif-fond", "bouton-primaire-fond")) {
+            r.put(PREFIXE_SOMBRE + c, Regle.couleur("sombre"));
+        }
         return Collections.unmodifiableMap(r);
     }
 
     /** Cles autorisees, dans l'ordre fixe d'affichage et de generation du CSS. */
     public static List<String> cles() {
         return List.copyOf(REGLES.keySet());
+    }
+
+    /** Cles de la palette sombre ({@code sombre-*}), dans l'ordre fixe d'affichage et de generation du CSS. */
+    public static List<String> clesSombres() {
+        return REGLES.keySet().stream().filter(ThemeValeurs::estSombre).toList();
+    }
+
+    /** Cle claire correspondant a une cle sombre : le prefixe {@code sombre-} est retire (autre cle : exception). */
+    public static String cleClaire(String cleSombre) {
+        if (cleSombre == null || !estSombre(cleSombre) || !REGLES.containsKey(cleSombre)) {
+            throw new IllegalArgumentException(MSG_CLE);
+        }
+        return cleSombre.substring(PREFIXE_SOMBRE.length());
+    }
+
+    static boolean estSombre(String cle) {
+        return cle != null && cle.startsWith(PREFIXE_SOMBRE);
     }
 
     /** Identifiants de polices autorisees. */
@@ -243,7 +272,8 @@ public final class ThemeValeurs {
         if (v.startsWith(PREFIXE_REF)) {
             String cible = v.substring(PREFIXE_REF.length());
             Regle rc = REGLES.get(cible);
-            if (rc == null || cible.equals(cle) || rc.type() != r.type()) {
+            // une reference ne passe jamais d'une palette a l'autre (claire <-> sombre)
+            if (rc == null || cible.equals(cle) || rc.type() != r.type() || estSombre(cible) != estSombre(cle)) {
                 throw new IllegalArgumentException(MSG_VALEUR);
             }
             return v;
@@ -341,7 +371,9 @@ public final class ThemeValeurs {
         Regle r = regle(cle);
         String v = validerDefaut(cle, valeur);
         if (estReference(v)) {
-            return "var(--socle-" + cibleReference(v) + ")";
+            // le bloc sombre redefinit les variables sous le nom de la cle claire : la cible sombre est rendue sous ce nom
+            String cible = cibleReference(v);
+            return "var(--socle-" + (estSombre(cible) ? cleClaire(cible) : cible) + ")";
         }
         switch (r.type()) {
             case ENTIER:

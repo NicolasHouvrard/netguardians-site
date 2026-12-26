@@ -117,12 +117,13 @@ class ThemeValeursTest {
 
     @Test
     void cleListeFermeeEtGroupes() {
-        assertThat(ThemeValeurs.cles()).hasSize(30).doesNotHaveDuplicates();
+        assertThat(ThemeValeurs.cles()).hasSize(44).doesNotHaveDuplicates();
         assertThat(ThemeValeurs.cles()).allMatch(c -> c.matches("[a-z][a-z0-9-]*"));
         for (String c : ThemeValeurs.cles()) {
             assertThat(ThemeValeurs.GROUPES).containsKey(ThemeValeurs.groupe(c));
         }
-        assertThat(ThemeValeurs.GROUPES.keySet()).containsExactly("general", "barre", "tuiles", "liste", "fiche", "boutons");
+        assertThat(ThemeValeurs.GROUPES.keySet()).containsExactly("general", "barre", "tuiles", "liste", "fiche", "boutons", "sombre");
+        assertThat(ThemeValeurs.GROUPES.get("sombre")).isEqualTo("Palette sombre");
     }
 
     @Test
@@ -148,5 +149,76 @@ class ThemeValeursTest {
             assertThat(ThemeValeurs.controle(cle)).isNotNull();
         }
         assertThatThrownBy(() -> ThemeValeurs.controle("inconnue")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    // ---------- palette sombre, couleur de surface, mode par defaut ----------
+
+    private static final List<String> SOMBRES_ATTENDUES = List.of(
+            "sombre-couleur-primaire", "sombre-couleur-secondaire", "sombre-couleur-fond", "sombre-couleur-surface",
+            "sombre-couleur-texte", "sombre-couleur-bordure", "sombre-topbar-fond", "sombre-topbar-texte",
+            "sombre-tuile-fond", "sombre-liste-entete-fond", "sombre-fiche-statut-actif-fond", "sombre-bouton-primaire-fond");
+
+    @Test
+    void cles_comptent44_dontLesClesSombresEtLesDeuxNouvellesClesGenerales() {
+        // 30 anciennes + couleur-surface + mode-defaut + 12 clés sombres (une par couleur qui change de palette)
+        assertThat(ThemeValeurs.cles()).hasSize(44).contains("couleur-surface", "mode-defaut");
+        assertThat(ThemeValeurs.cles().indexOf("couleur-surface")).isEqualTo(ThemeValeurs.cles().indexOf("couleur-fond") + 1);
+        assertThat(ThemeValeurs.groupe("couleur-surface")).isEqualTo("general");
+        assertThat(ThemeValeurs.groupe("mode-defaut")).isEqualTo("general");
+        assertThat(ThemeValeurs.controle("couleur-surface").genre()).isEqualTo("couleur");
+    }
+
+    @Test
+    void clesSombres_sontCellesAttenduesDansLOrdre() {
+        assertThat(ThemeValeurs.clesSombres()).containsExactlyElementsOf(SOMBRES_ATTENDUES);
+        for (String c : ThemeValeurs.clesSombres()) {
+            assertThat(ThemeValeurs.groupe(c)).isEqualTo("sombre");
+            assertThat(ThemeValeurs.controle(c).genre()).isEqualTo("couleur");
+            assertThat(ThemeValeurs.cles()).contains(ThemeValeurs.cleClaire(c));
+        }
+    }
+
+    @Test
+    void cleClaire_retireLePrefixe() {
+        assertThat(ThemeValeurs.cleClaire("sombre-couleur-fond")).isEqualTo("couleur-fond");
+        assertThat(ThemeValeurs.cleClaire("sombre-topbar-fond")).isEqualTo("topbar-fond");
+        assertThatThrownBy(() -> ThemeValeurs.cleClaire("couleur-fond")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ThemeValeurs.cleClaire("sombre-inconnue")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ThemeValeurs.cleClaire(null)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void modeDefaut_n_accepteQueClairSombreAuto() {
+        for (String v : List.of("clair", "sombre", "auto")) {
+            assertThat(ThemeValeurs.valider("mode-defaut", v)).isEqualTo(v);
+        }
+        for (String v : List.of("bleu", "Clair", "dark", "auto;}")) {
+            assertThatThrownBy(() -> ThemeValeurs.valider("mode-defaut", v)).isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(ThemeValeurs.controle("mode-defaut").choix()).containsExactly("clair", "sombre", "auto");
+    }
+
+    @Test
+    void sombre_refAutoriseVersUneCleSombre() {
+        assertThat(ThemeValeurs.validerDefaut("sombre-topbar-fond", "ref:sombre-couleur-primaire"))
+                .isEqualTo("ref:sombre-couleur-primaire");
+        // rendue sous le nom de la clé claire : le bloc sombre redéfinit les mêmes variables
+        assertThat(ThemeValeurs.rendreCss("sombre-topbar-fond", "ref:sombre-couleur-primaire"))
+                .isEqualTo("var(--socle-couleur-primaire)");
+        assertThat(ThemeValeurs.rendreCss("sombre-couleur-fond", "#101010")).isEqualTo("#101010");
+        // une valeur saisie reste refusée si c'est une référence
+        assertThatThrownBy(() -> ThemeValeurs.valider("sombre-topbar-fond", "ref:sombre-couleur-primaire"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void sombre_refVersUneCleClaireRefusee_etInversement() {
+        assertThatThrownBy(() -> ThemeValeurs.validerDefaut("sombre-topbar-fond", "ref:couleur-primaire"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ThemeValeurs.validerDefaut("topbar-fond", "ref:sombre-couleur-primaire"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ThemeValeurs.rendreCss("tuile-fond", "ref:sombre-couleur-surface"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(ThemeValeurs.validerDefaut("tuile-fond", "ref:couleur-surface")).isEqualTo("ref:couleur-surface");
     }
 }

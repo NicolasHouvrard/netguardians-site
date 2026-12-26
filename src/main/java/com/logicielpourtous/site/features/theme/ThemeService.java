@@ -43,10 +43,13 @@ public class ThemeService {
     public record Rendu(String css, String version) {
     }
 
-    /** Structure stricte du fichier : un bloc :root avec des lignes --socle-<cle>:<valeur>; */
-    private static final Pattern STRUCTURE = Pattern
-            .compile(":root\\{\\n(--socle-[a-z0-9-]+:[A-Za-z0-9#(),.' \\-]+;\\n)+\\}\\n");
-    private static final Pattern CARACTERES = Pattern.compile("[A-Za-z0-9#:;{}()\\-,.' \\n]+");
+    /** Une ligne de variable : validation stricte, inchangee. */
+    private static final String LIGNE = "(--socle-[a-z0-9-]+:[A-Za-z0-9#(),.' \\-]+;\\n)+";
+    /** Structure stricte du fichier : exactement deux blocs, claire puis sombre, de lignes --socle-<cle>:<valeur>; */
+    private static final Pattern STRUCTURE = Pattern.compile(
+            ":root\\{\\n" + LIGNE + "\\}\\n:root\\[data-bs-theme=dark\\]\\{\\n" + LIGNE + "\\}\\n");
+    /** Liste blanche de caracteres : les crochets et le signe egal ne servent qu'au selecteur du bloc sombre. */
+    private static final Pattern CARACTERES = Pattern.compile("[A-Za-z0-9#:;{}()\\[\\]=\\-,.' \\n]+");
     private static final String[] INTERDITS = { "url(", "@import", "expression", "javascript:", "</", "/*" };
 
     private final ThemeParDefautSource source;
@@ -191,6 +194,16 @@ public class ThemeService {
         return new Rendu(css, empreinte(css));
     }
 
+    /** Mode du site quand la personne n'a rien choisi : {@code clair}, {@code sombre} ou {@code auto}. Ne leve jamais ; repli {@code clair}. */
+    public String modeParDefaut() {
+        try {
+            String v = effective("mode-defaut", defauts(), modifiees());
+            return "sombre".equals(v) || "auto".equals(v) ? v : "clair";
+        } catch (RuntimeException e) {
+            return "clair";
+        }
+    }
+
     /** Valeur effective d'une cle (reglage ou defaut ; une reference est suivie vers sa cible). */
     private static String effective(String cle, Map<String, String> defauts, Map<String, String> modifiees) {
         String v = modifiees.containsKey(cle) ? modifiees.get(cle) : defauts.get(cle);
@@ -204,6 +217,9 @@ public class ThemeService {
     private static String construire(Map<String, String> defauts, Map<String, String> modifiees) {
         StringBuilder sb = new StringBuilder(":root{\n");
         for (String cle : ThemeValeurs.cles()) {
+            if (ThemeValeurs.estSombre(cle)) {
+                continue; // les cles sombres ne sont jamais publiees sous leur nom : voir le second bloc
+            }
             String valeur = modifiees.containsKey(cle) ? modifiees.get(cle) : defauts.get(cle);
             sb.append("--socle-").append(cle).append(':').append(ThemeValeurs.rendreCss(cle, valeur)).append(";\n");
         }
@@ -213,6 +229,11 @@ public class ThemeService {
                 effective("fiche-statut-style", defauts, modifiees));
         for (Map.Entry<String, String> d : derivees.entrySet()) {
             sb.append("--socle-").append(d.getKey()).append(':').append(d.getValue()).append(";\n");
+        }
+        sb.append("}\n:root[data-bs-theme=dark]{\n");
+        for (String cle : ThemeValeurs.clesSombres()) {
+            String valeur = modifiees.containsKey(cle) ? modifiees.get(cle) : defauts.get(cle);
+            sb.append("--socle-").append(ThemeValeurs.cleClaire(cle)).append(':').append(ThemeValeurs.rendreCss(cle, valeur)).append(";\n");
         }
         return sb.append("}\n").toString();
     }
