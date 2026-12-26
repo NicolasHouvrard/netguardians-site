@@ -97,7 +97,7 @@ class BarreAnciensGabaritsTest {
 	}
 
 	@Test
-	void barreCss_decaleLEntetePegajeuxDeLEditeur() throws Exception {
+	void barreCss_decaleLEnteteCollantDeLEditeur() throws Exception {
 		String css = new String(new org.springframework.core.io.ClassPathResource("static/css/barre.css")
 				.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
 		assertThat(css).contains("body.avec-barre .editor-topbar { top: var(--socle-topbar-hauteur, 46px); }");
@@ -110,6 +110,13 @@ class BarreAnciensGabaritsTest {
 		assertThat(occurrences(html, "bootstrap.bundle")).as("un seul Bootstrap JS").isEqualTo(1);
 		assertThat(occurrences(html, "bootstrap.min.css")).as("un seul Bootstrap CSS").isEqualTo(1);
 		assertThat(occurrences(html, "class=\"socle-topbar\"")).isEqualTo(1);
+	}
+
+	@Test
+	void connecte_boutonsEspacesEtCompteOntUnNomAccessible() throws Exception {
+		String html = page("/blog", user(compte("CLIENT")));
+		assertThat(html).containsPattern("<button[^>]*aria-label=\"Espaces\"")
+				.containsPattern("<button[^>]*aria-label=\"Menu du compte[^\"]*\"");
 	}
 
 	@Test

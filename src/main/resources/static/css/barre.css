@@ -60,7 +60,6 @@ body.avec-barre { padding-top: var(--socle-topbar-hauteur, 46px); }
 body.avec-barre .editor-topbar { top: var(--socle-topbar-hauteur, 46px); }
 /* Menu du site replie sous le seuil md : panneau deroule sous la barre, pleine largeur, fond de la barre. */
 @media (max-width: 767.98px) {
-    .socle-topbar .socle-replie.collapse:not(.show) { display: none; }
     .socle-topbar .socle-replie.show {
         position: absolute; top: 100%; left: 0; right: 0;
         background: var(--socle-topbar-fond, #6d4c9f);

@@ -67,7 +67,8 @@
                        plusieurs=${cu and p.plusieursSocietes()}">
         <th:block sec:authorize="!hasRole('SELECTION_SOCIETE')">
             <div class="dropdown socle-espaces" th:if="${espaces != null and !#lists.isEmpty(espaces.liste())}">
-                <button type="button" class="socle-topbar-btn" data-bs-toggle="dropdown" aria-expanded="false">
+                <button type="button" class="socle-topbar-btn" data-bs-toggle="dropdown" aria-expanded="false"
+                        aria-label="Espaces">
                     <i class="bi bi-compass"></i> <span class="d-none d-md-inline">Espaces</span>
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end">
@@ -80,7 +81,8 @@
             </div>
         </th:block>
         <div class="dropdown socle-compte">
-            <button type="button" class="socle-topbar-btn" data-bs-toggle="dropdown" aria-expanded="false">
+            <button type="button" class="socle-topbar-btn" data-bs-toggle="dropdown" aria-expanded="false"
+                    th:attr="aria-label=${'Menu du compte' + (nom != null ? ' ' + nom : '')}">
                 <i class="bi bi-person-circle"></i> <span class="d-none d-md-inline" th:text="${nom}">Utilisateur</span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end">

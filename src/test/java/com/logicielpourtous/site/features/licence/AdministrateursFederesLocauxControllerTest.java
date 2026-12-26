@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.licence;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -67,7 +68,7 @@ class AdministrateursFederesLocauxControllerTest {
         String page = mockMvc.perform(get(URL).with(user(principal("ADMIN")))).andReturn().getResponse()
                 .getContentAsString();
         String sansDeconnexion = page.replaceAll("(?s)<form[^>]*action=\"/logout\"[^>]*>.*?</form>", "");
-        org.assertj.core.api.Assertions.assertThat(sansDeconnexion).doesNotContain("<form");
+        assertThat(sansDeconnexion).doesNotContain("<form");
     }
 
     private void ligne(String email, Long userId, boolean cree, boolean desactive) {
