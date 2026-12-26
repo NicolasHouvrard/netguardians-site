@@ -33,11 +33,12 @@ texte clair illisible dessus, seraient pire que pas de thème sombre.
 5. **Le pont du thème** (`pont-theme.css`) pose, au-dessus du mode Bootstrap, les couleurs du thème sur les composants : fond de carte, de tableau, de
    formulaire, de fenêtre, de menu déroulant et de liste ; bordures ; texte atténué (`couleur-secondaire`) ; classes utilitaires courantes `.bg-white`, `.bg-light`
    et `.text-muted` (sous `body.avec-barre` uniquement).
-6. Compatibilité : avec les valeurs par défaut (mode clair, surface blanche), l'aspect de tout le site reste **identique** à celui d'aujourd'hui.
+6. Un bouton de **préréglage sombre** dans Apparence (voir « Le préréglage sombre »).
+7. Compatibilité : avec les valeurs par défaut (mode clair, surface blanche), l'aspect de tout le site reste **identique** à celui d'aujourd'hui.
 
 ## Non-objectifs
 
-- Des préréglages « Clair / Sombre » en un clic : bonne idée, chantier suivant (aujourd'hui, un thème sombre demande de régler une dizaine de couleurs).
+- Un préréglage « Clair » et d'autres palettes : le chantier ne livre que **le préréglage sombre** (voir « Le préréglage sombre »).
 - Un contrôle automatique du contraste dans Apparence (l'aperçu montre le résultat) : plus tard.
 - Réécrire les écrans qui ont des couleurs en ligne ou dans `style.css` : ils suivront à mesure qu'ils migrent vers le socle ; la liste des restes connus
   est consignée dans le rapport de fin.
@@ -64,10 +65,17 @@ Compatibilité des enregistrements existants : comme aujourd'hui, une clé absen
 
 ### Le mode Bootstrap
 
-Un `@ControllerAdvice` expose l'attribut de modèle **`modeBootstrap`** (`"light"` ou `"dark"`, choisi par le serveur d'après la valeur effective de `mode-affichage`,
-lue une seule fois par requête, `light` en cas d'erreur). Chaque gabarit de page met `th:attr="data-bs-theme=${modeBootstrap}"` sur `<html>` ; l'aperçu d'Apparence
-le met sur son conteneur, avec la valeur **non enregistrée** du formulaire (comme ses autres variables). `modeBootstrap` est ajouté à la liste des noms réservés aux
-plugins.
+**Décision après relecture** : pas de `@ControllerAdvice` (il ne couvre pas les pages d'erreur ni les réponses hors contrôleur) mais un bean `themeMode` (Spring, nom `themeMode`)
+avec une méthode `valeur()` qui renvoie `"light"` ou `"dark"` d'après la valeur effective de `mode-affichage`, lue par le service de thème. Elle ne lève **jamais** d'exception
+(repli `light`). Chaque gabarit de page complet met `th:attr="data-bs-theme=${@themeMode.valeur()}"` sur `<html>` : l'expression fonctionne dans tous les contextes de rendu
+(pages d'erreur comprises) et aucun nom d'attribut de modèle n'est réservé. **Cache** : la lecture du mode est mémorisée 30 secondes et invalidée à l'enregistrement ou à la
+réinitialisation du thème (une requête de moins par page). **Liste fermée des gabarits** : tout fichier de `templates/` qui est un document complet (contient `<html` et `<head`, sans
+`layout:decorate`) ; le plan la fixe par `grep` (par exemple `layout.html`, `intra-layout.html`, `admin-layout.html`, `espace-layout.html`, `socle/layout.html`, `change-password.html`) ;
+un test parcourt `templates/` et exige que chaque document complet porte `data-bs-theme`. Les fragments (HTMX, `socle/fragments/*`) héritent de la page qui les porte.
+
+**L'aperçu d'Apparence** : le fragment `apercu` prend un second paramètre (`modeApercu`) et pose `data-bs-theme` sur son conteneur, avec la valeur **non enregistrée** du
+formulaire ; une valeur invalide renvoie le fragment d'erreur existant. Comme Bootstrap redéclare ses variables sur l'élément qui porte l'attribut, les règles du pont
+s'appliquent aussi au conteneur d'aperçu (voir « Le socle et le pont »).
 
 ### Le socle et le pont
 
@@ -75,7 +83,16 @@ plugins.
 avec une déclaration de repli identique à l'ancienne valeur. Ligne paire : même dérivation (le réglage `liste-lignes-alternees` garde son sens oui/non, la valeur dérivée
 est calculée en CSS et non dans `theme.css`, dont le format n'admet pas `color-mix`). `pont-theme.css` : variables Bootstrap des composants (`--bs-card-bg`, `--bs-card-cap-bg`,
 `--bs-table-bg`, `--bs-table-striped-bg`, `--bs-table-hover-bg`, `--bs-modal-bg`, `--bs-dropdown-bg`, `--bs-list-group-bg`, `--bs-body-bg` pour les formulaires,
-`--bs-secondary-color`, `--bs-border-color`) et les trois utilitaires, tous sous `body.avec-barre`, toutes avec repli identique à l'ancien aspect.
+`--bs-secondary-color`, `--bs-border-color`) et les trois utilitaires. **Décision après relecture** : les règles s'appliquent sous `body.avec-barre`, sous `body.socle` (les pages du socle
+chargent désormais aussi `pont-theme.css`, sinon leurs composants Bootstrap seraient sombres sans prendre `couleur-surface`) et sous `.apercu-socle` ; le test de cadrage de
+`ThemeSocleCssTest` accepte ces trois racines. Toutes les déclarations ont un repli identique à l'ancien aspect. `theme.css` garde la variable `--socle-mode-affichage` (inutilisée, inoffensive).
+
+### Le préréglage sombre
+
+Décision du propriétaire (2026-12-27) : un bouton **« Appliquer la palette sombre suggérée »** dans l'écran Apparence **préremplit le formulaire** (mode `sombre`, fond, surface, texte, texte atténué,
+bordure, barre, fond d'en-tête de liste, fond des tuiles, bouton principal, couleur principale ajustée) avec une palette sombre dont les contrastes sont documentés dans le fichier de valeurs
+(texte sur fond et sur surface ≥ 4,5:1). Rien n'est enregistré avant « Enregistrer » ; l'aperçu se met à jour comme pour toute autre modification. La palette est une constante validée
+par `ThemeValeurs.validerDefauts` (comme les valeurs par défaut) et jamais issue d'une saisie. Un second bouton « Revenir aux valeurs par défaut » existe déjà (réinitialisation).
 
 ### Les écrans à couleurs propres
 
@@ -100,12 +117,13 @@ Les trois gabarits qui ont des barres secondaires (intranet, administration, esp
 ## Découpage proposé (pour le plan)
 
 1. Clés `mode-affichage` et `couleur-surface` (ThemeValeurs, défauts, tests), aperçu et écran Apparence.
-2. `modeBootstrap` (advice) et `data-bs-theme` sur tous les gabarits, aperçu compris.
-3. `socle.css` : blanc et survols dérivés de la surface.
-4. `pont-theme.css` : composants et utilitaires ; vérification des cinq écrans types en thème sombre (contrôles de rendu automatisés, puis regard du propriétaire).
+2. Bean `themeMode` (avec cache invalidé à l'enregistrement) et `data-bs-theme` sur tous les documents complets, aperçu compris ; test de parcours de `templates/`.
+3. `socle.css` : blanc et survols dérivés de la surface ; `socle/layout.html` charge `pont-theme.css`.
+4. `pont-theme.css` : composants et utilitaires, racines `body.avec-barre`, `body.socle`, `.apercu-socle` ; vérification des cinq écrans types en thème sombre (contrôles de rendu automatisés, puis regard du propriétaire).
+5. Préréglage sombre : constante validée, bouton et préremplissage du formulaire, tests.
 
 ## À trancher plus tard / laissé au réalisateur
 
-- Les valeurs exactes de dérivation (pourcentages des survols et des lignes paires).
+- Les valeurs exactes de dérivation (pourcentages des survols et des lignes paires) et les couleurs exactes de la palette sombre (contrastes à documenter).
 - La liste exacte des composants Bootstrap couverts par le pont, d'après ce que les anciens écrans utilisent réellement.
-- Les préréglages « Clair / Sombre » (chantier suivant).
+- Un préréglage « Clair » et d'autres palettes (chantier suivant).
