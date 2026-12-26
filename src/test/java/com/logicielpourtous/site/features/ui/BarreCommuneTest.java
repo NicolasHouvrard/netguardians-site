@@ -74,7 +74,23 @@ class BarreCommuneTest {
 	@Test
 	void deconnexion_estUnPostAvecJetonCsrf() throws Exception {
 		String html = accueil(user(compte("USER")));
-		assertThat(html).contains("<form action=\"/logout\" method=\"post\"").contains("name=\"_csrf\"");
+		String formulaire = formulaireDeconnexion(html);
+		assertThat(formulaire).contains("method=\"post\"").containsPattern("<input[^>]*type=\"hidden\"[^>]*name=\"_csrf\"");
+	}
+
+	@Test
+	void formulaireDeconnexion_sansChampCaches_estDetecte() {
+		// Contrôle de l'extraction : sans le champ caché (la balise meta ne compte pas), le test précédent échouerait.
+		String sans = "<meta name=\"_csrf\" content=\"x\"><form action=\"/logout\" method=\"post\"><button>Déconnexion</button></form>";
+		assertThat(formulaireDeconnexion(sans)).doesNotContainPattern("<input[^>]*name=\"_csrf\"");
+	}
+
+	/** Le formulaire dont l'action est /logout, de son ouverture à sa fermeture. */
+	private static String formulaireDeconnexion(String html) {
+		var m = java.util.regex.Pattern.compile("<form[^>]*action=\"/logout\"[^>]*>.*?</form>",
+				java.util.regex.Pattern.DOTALL).matcher(html);
+		assertThat(m.find()).as("formulaire de déconnexion").isTrue();
+		return m.group();
 	}
 
 	@Test
@@ -83,7 +99,7 @@ class BarreCommuneTest {
 		// ouvert à toute personne authentifiée, y compris en attente de choix de société.
 		String html = accueil(user("jean").authorities(new SimpleGrantedAuthority("ROLE_SELECTION_SOCIETE")));
 		assertThat(html).contains("socle-topbar").contains("Déconnexion").doesNotContain("Espaces")
-				.doesNotContain("bi-grid-3x3-gap-fill").doesNotContain("Mon compte")
+				.doesNotContain("Site public").doesNotContain("bi-grid-3x3-gap-fill").doesNotContain("Mon compte")
 				.doesNotContain("Changer de société");
 	}
 

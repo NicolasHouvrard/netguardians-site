@@ -62,7 +62,7 @@ class ThemeSocleCssTest {
             regles++;
             for (String sel : m.group(1).split(",")) {
                 String s = sel.trim();
-                assertThat(s.startsWith(".socle-topbar") || s.equals("body.avec-barre"))
+                assertThat(s.matches("\\.socle-topbar(?:[\\s.:>+~\\[].*)?") || s.equals("body.avec-barre"))
                         .as("selecteur non cadre sous la barre dans barre.css : " + s).isTrue();
             }
         }
@@ -75,7 +75,7 @@ class ThemeSocleCssTest {
         utilisees.addAll(variablesUtilisees(barreCss()));
         for (String cle : ThemeValeurs.cles()) {
             if (!CLES_SANS_USAGE_CSS.contains(cle)) {
-                assertThat(utilisees).as("la cle de theme --socle-" + cle + " n'est utilisee nulle part dans socle.css").contains(cle);
+                assertThat(utilisees).as("la cle de theme --socle-" + cle + " n'est utilisee nulle part dans socle.css ni barre.css").contains(cle);
             }
         }
         for (String nom : ThemeValeurs.nomsVariablesDerivees()) {
