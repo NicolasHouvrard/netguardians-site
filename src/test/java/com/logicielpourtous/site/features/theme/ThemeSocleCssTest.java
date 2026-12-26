@@ -115,13 +115,16 @@ class ThemeSocleCssTest {
         int regles = 0;
         while (m.find()) {
             regles++;
-            for (String sel : m.group(1).split(",")) {
+            for (String sel : m.group(1).split(",(?![^(]*\\))")) {
                 String s = sel.trim();
                 assertThat(s.matches("body\\.avec-barre(?:[\\s.:>+~\\[].*)?"))
                         .as("selecteur non cadre sous body.avec-barre dans pont-theme.css : " + s).isTrue();
             }
         }
         assertThat(regles).isGreaterThan(1);
+        assertThat(css).as("couleur des liens posee directement")
+                .containsPattern("body\\.avec-barre a:where\\(:not\\([^{]*\\.btn[^{]*\\.socle-topbar \\*\\)\\)\\s*\\{[^}]*color:\\s*var\\(--socle-couleur-primaire")
+                .containsPattern(":hover\\s*\\{[^}]*color-mix");
         for (String variable : new String[] {"--bs-body-font-family", "--bs-body-font-size", "--bs-body-color", "--bs-body-bg",
                 "--bs-border-color", "--bs-border-radius", "--bs-link-color", "--bs-btn-bg", "--bs-btn-border-color",
                 "--bs-btn-hover-bg", "--bs-btn-hover-border-color", "--bs-btn-active-bg", "--bs-btn-border-radius"}) {
