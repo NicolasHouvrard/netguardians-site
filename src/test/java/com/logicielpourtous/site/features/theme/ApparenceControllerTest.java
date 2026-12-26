@@ -495,6 +495,24 @@ class ApparenceControllerTest {
         assertThat(service.reglages().get("mode-defaut").valeur()).isEqualTo("sombre");
     }
 
+    @Test
+    void chaqueCleDuTheme_aUnLibelleFrancais() {
+        assertThat(ThemeValeurs.cles()).hasSize(44);
+        for (String cle : ThemeValeurs.cles()) {
+            assertThat(ApparenceController.LIBELLES.get(cle)).as(cle).isNotBlank().isNotEqualTo(cle);
+        }
+    }
+
+    @Test
+    void voletsCollantsSeulementAPartirDeXxl_etTitresDeVolets() throws Exception {
+        String gabarit = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/templates/admin/apparence-groupe.html"));
+        assertThat(gabarit).doesNotContain("class=\"position-sticky\"").doesNotContain("position-sticky")
+                .contains("@media (min-width: 1400px)").contains("position: sticky");
+        String corps = mockMvc.perform(post("/admin/apparence/apercu").param("cle", "arrondi").param("valeur", "7")
+                .with(user(admin)).with(csrf())).andReturn().getResponse().getContentAsString();
+        assertThat(corps).contains(">Clair</h4>").contains(">Sombre</h4>");
+    }
+
     // ---------- utilitaires ----------
 
     private String css() throws Exception {

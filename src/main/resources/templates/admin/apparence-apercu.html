@@ -32,11 +32,11 @@
 <!-- Deux volets (clair puis sombre) ; ils s'empilent sur petit ecran (grille Bootstrap). -->
 <div th:fragment="volets(styleClair, styleSombre)" class="row row-cols-1 row-cols-xxl-2 g-3">
     <div class="col">
-        <div class="small text-muted mb-1">Clair</div>
+        <h4 class="h6 text-muted mb-1">Clair</h4>
         <div th:replace="~{admin/apparence-apercu :: apercu(${styleClair}, 'light')}"></div>
     </div>
     <div class="col">
-        <div class="small text-muted mb-1">Sombre</div>
+        <h4 class="h6 text-muted mb-1">Sombre</h4>
         <div th:replace="~{admin/apparence-apercu :: apercu(${styleSombre}, 'dark')}"></div>
     </div>
 </div>

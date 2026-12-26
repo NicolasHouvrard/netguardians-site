@@ -48,7 +48,9 @@
         </div>
     </div>
     <div class="col-lg-6">
-        <div class="position-sticky" style="top: 1rem;">
+        <!-- Collant seulement quand les deux volets sont cote a cote ; en dessous ils s'empilent et defilent normalement. -->
+        <style>@media (min-width: 1400px) { .apercu-collant { position: sticky; top: 1rem; } }</style>
+        <div class="apercu-collant">
             <h3 class="h6">Aperçu</h3>
             <div th:id="'apercu-' + ${groupe.id()}">
                 <div th:replace="~{admin/apparence-apercu :: volets(styleClair=${styleApercu}, styleSombre=${styleApercuSombre})}"></div>

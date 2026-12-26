@@ -42,7 +42,7 @@ public class ApparenceController {
 	private static final String VUE_REFUS = "admin/apparence-apercu :: refus";
 
 	/** Libelles (texte fixe) des reglages. */
-	private static final Map<String, String> LIBELLES = libelles();
+	static final Map<String, String> LIBELLES = libelles();
 
 	/** Donnees factices de l'apercu (textes fixes). */
 	private static final List<Map<String, Object>> COLONNES = List.of(Map.of("cle", "nom", "libelle", "Nom", "tri", true),
