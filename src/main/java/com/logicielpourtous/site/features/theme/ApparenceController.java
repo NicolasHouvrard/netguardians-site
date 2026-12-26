@@ -36,7 +36,7 @@ public class ApparenceController {
 
 	private static final String VUE_PAGE = "admin/apparence";
 	private static final String VUE_GROUPE = "admin/apparence-groupe :: groupe(groupe=${groupe})";
-	private static final String VUE_APERCU = "admin/apparence-apercu :: apercu(styleApercu=${styleApercu})";
+	private static final String VUE_APERCU = "admin/apparence-apercu :: volets(styleClair=${styleApercu}, styleSombre=${styleApercuSombre})";
 	private static final String VUE_APERCU_ERREUR = "admin/apparence-apercu :: erreur";
 	private static final String VUE_VIDE = "admin/apparence-apercu :: vide";
 	private static final String VUE_REFUS = "admin/apparence-apercu :: refus";
@@ -74,7 +74,7 @@ public class ApparenceController {
 	@GetMapping
 	public String page(Model model) {
 		model.addAttribute("groupes", groupes());
-		remplirApercu(model, styleApercu(effectives(), suivis(), Map.of()));
+		remplirApercu(model, effectives(), suivis(), Map.of());
 		model.addAttribute("titre", "Apparence");
 		model.addAttribute("moduleActif", "Apparence");
 		model.addAttribute("fil", List.of(Map.of("libelle", "Administration", "url", "/accueil"), Map.of("libelle", "Apparence")));
@@ -93,8 +93,7 @@ public class ApparenceController {
 			for (int i = 0; i < cles.size(); i++) {
 				saisies.put(cles.get(i), ThemeValeurs.valider(cles.get(i), valeurs.get(i)));
 			}
-			String style = styleApercu(effectives(), suivis(), saisies);
-			remplirApercu(model, style);
+			remplirApercu(model, effectives(), suivis(), saisies);
 			return VUE_APERCU;
 		} catch (RuntimeException e) {
 			return VUE_APERCU_ERREUR;
@@ -179,7 +178,7 @@ public class ApparenceController {
 		}
 		String groupe = ThemeValeurs.groupe(cle);
 		model.addAttribute("groupe", groupes().stream().filter(g -> g.id().equals(groupe)).findFirst().orElseThrow());
-		remplirApercu(model, styleApercu(effectives(), suivis(), Map.of()));
+		remplirApercu(model, effectives(), suivis(), Map.of());
 		return VUE_GROUPE;
 	}
 
@@ -221,11 +220,13 @@ public class ApparenceController {
 	}
 
 	/**
-	 * Variables {@code --socle-*} de l'apercu : valeurs effectives (deja validees) recouvertes par les saisies
+	 * Variables {@code --socle-*} d'un volet de l'apercu : valeurs effectives (deja validees) recouvertes par les saisies
 	 * VALIDEES, chacune re-generee par {@link ThemeValeurs#rendreCss}. Aucun texte de la requete n'y passe.
+	 * Le volet clair ne porte que les cles claires ; le volet sombre y superpose les cles {@code sombre-*}, posees sous le
+	 * nom de la cle claire correspondante (comme le fait le bloc sombre de la feuille de theme).
 	 */
 	private static String styleApercu(Map<String, String> effectives, Map<String, String> suivis,
-			Map<String, String> saisiesValidees) {
+			Map<String, String> saisiesValidees, boolean sombre) {
 		Map<String, String> v = new LinkedHashMap<>(effectives);
 		v.putAll(saisiesValidees);
 		// Un reglage herite (non saisi) suit la valeur candidate de sa cible.
@@ -234,17 +235,30 @@ public class ApparenceController {
 				v.put(cle, v.get(cible));
 			}
 		});
-		StringBuilder sb = new StringBuilder();
+		Map<String, String> variables = new LinkedHashMap<>();
 		for (String cle : ThemeValeurs.cles()) {
-			sb.append("--socle-").append(cle).append(':').append(ThemeValeurs.rendreCss(cle, v.get(cle))).append(';');
+			if (!ThemeValeurs.estSombre(cle)) {
+				variables.put(cle, ThemeValeurs.rendreCss(cle, v.get(cle)));
+			}
 		}
 		ThemeValeurs.variablesDerivees(v.get("liste-densite"), v.get("liste-lignes-alternees"), v.get("fiche-statut-style"))
-				.forEach((nom, valeur) -> sb.append("--socle-").append(nom).append(':').append(valeur).append(';'));
+				.forEach(variables::put);
+		if (sombre) {
+			for (String cle : ThemeValeurs.clesSombres()) {
+				variables.put(ThemeValeurs.cleClaire(cle), ThemeValeurs.rendreCss(cle, v.get(cle)));
+			}
+			variables.put(ThemeValeurs.nomVariableDeriveeSombre(), ThemeValeurs.lignePaireSombre(v.get("liste-lignes-alternees")));
+		}
+		StringBuilder sb = new StringBuilder();
+		variables.forEach((nom, valeur) -> sb.append("--socle-").append(nom).append(':').append(valeur).append(';'));
 		return sb.toString();
 	}
 
-	private static void remplirApercu(Model model, String style) {
-		model.addAttribute("styleApercu", style);
+	/** Pose les styles des deux volets (clair, sombre) et les donnees factices communes. */
+	private static void remplirApercu(Model model, Map<String, String> effectives, Map<String, String> suivis,
+			Map<String, String> saisiesValidees) {
+		model.addAttribute("styleApercu", styleApercu(effectives, suivis, saisiesValidees, false));
+		model.addAttribute("styleApercuSombre", styleApercu(effectives, suivis, saisiesValidees, true));
 		model.addAttribute("apercuColonnes", COLONNES);
 		model.addAttribute("apercuLignes", LIGNES);
 		model.addAttribute("apercuEtats", ETATS);
@@ -283,6 +297,13 @@ public class ApparenceController {
 		m.put("fiche-statut-actif-fond", "Fond du statut actif");
 		m.put("bouton-arrondi", "Arrondi des boutons (px)");
 		m.put("bouton-primaire-fond", "Fond du bouton principal");
+		m.put("couleur-surface", "Couleur de surface");
+		m.put("mode-defaut", "Mode par défaut du site");
+		// palette sombre : le libelle de la couleur claire correspondante, precede de « Palette sombre : »
+		for (String cleSombre : ThemeValeurs.clesSombres()) {
+			String claire = ThemeValeurs.cleClaire(cleSombre);
+			m.put(cleSombre, "Palette sombre : " + m.getOrDefault(claire, claire));
+		}
 		return java.util.Collections.unmodifiableMap(m);
 	}
 }

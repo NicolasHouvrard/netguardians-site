@@ -2,7 +2,8 @@
 <html xmlns:th="http://www.thymeleaf.org">
 <body>
 <!-- styleApercu : variables --socle-* generees cote serveur a partir de valeurs VALIDEES uniquement. -->
-<div th:fragment="apercu(styleApercu)" class="apercu-socle" th:style="${styleApercu}">
+<!-- modeApercu : valeur fixe posee par le code (light ou dark), jamais une valeur de requete. -->
+<div th:fragment="apercu(styleApercu, modeApercu)" class="apercu-socle" th:attr="data-bs-theme=${modeApercu}" th:style="${styleApercu}">
     <header class="socle-topbar">
         <span class="socle-marque">Aperçu</span>
         <span class="socle-menu-module"><a href="#" tabindex="-1">Module</a></span>
@@ -25,6 +26,18 @@
             <button type="button" class="btn btn-primary" tabindex="-1">Enregistrer</button>
             <button type="button" class="btn btn-outline-secondary" tabindex="-1">Annuler</button>
         </div>
+    </div>
+</div>
+
+<!-- Deux volets (clair puis sombre) ; ils s'empilent sur petit ecran (grille Bootstrap). -->
+<div th:fragment="volets(styleClair, styleSombre)" class="row row-cols-1 row-cols-xxl-2 g-3">
+    <div class="col">
+        <div class="small text-muted mb-1">Clair</div>
+        <div th:replace="~{admin/apparence-apercu :: apercu(${styleClair}, 'light')}"></div>
+    </div>
+    <div class="col">
+        <div class="small text-muted mb-1">Sombre</div>
+        <div th:replace="~{admin/apparence-apercu :: apercu(${styleSombre}, 'dark')}"></div>
     </div>
 </div>
 

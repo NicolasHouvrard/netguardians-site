@@ -374,6 +374,127 @@ class ApparenceControllerTest {
         assertThat(corps).contains("--socle-couleur-primaire:#abcdef").contains("--socle-topbar-fond:#abcdef");
     }
 
+    // ---------- palette sombre et apercu a deux volets ----------
+
+    private static String balise(String html, String mode) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("<div\\b[^>]*class=\"apercu-socle\"[^>]*>").matcher(html);
+        while (m.find()) {
+            if (m.group().contains("data-bs-theme=\"" + mode + "\"")) {
+                return m.group();
+            }
+        }
+        return "";
+    }
+
+    private static int nombreDeVolets(String html) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("class=\"apercu-socle\"").matcher(html);
+        int n = 0;
+        while (m.find()) {
+            n++;
+        }
+        return n;
+    }
+
+    @Test
+    void ecran_montreLeGroupePaletteSombreEtLesDeuxNouvellesClesGenerales() throws Exception {
+        String html = mockMvc.perform(get("/admin/apparence").with(user(admin)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("Palette sombre").contains("id=\"groupe-sombre\"")
+                .contains("Couleur de surface").contains("Mode par défaut du site")
+                .contains("Palette sombre : Couleur primaire").contains("id=\"champ-sombre-couleur-surface\"");
+        for (String cle : ThemeValeurs.clesSombres()) {
+            assertThat(html).contains("/admin/apparence/" + cle);
+            assertThat(html).doesNotContain(">" + cle + "<");
+        }
+    }
+
+    @Test
+    void apercu_aDeuxVolets_clairEtSombre() throws Exception {
+        String corps = mockMvc.perform(post("/admin/apparence/apercu").param("cle", "arrondi").param("valeur", "7")
+                .with(user(admin)).with(csrf())).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(nombreDeVolets(corps)).isEqualTo(2);
+        assertThat(balise(corps, "light")).isNotEmpty().contains("--socle-arrondi:7px");
+        assertThat(balise(corps, "dark")).isNotEmpty().contains("--socle-arrondi:7px");
+        // le volet clair ne porte aucune variable de la palette sombre
+        assertThat(balise(corps, "light")).doesNotContain("--socle-sombre-");
+        assertThat(balise(corps, "dark")).doesNotContain("--socle-sombre-");
+        // la page complete contient aussi les deux volets dans chaque onglet
+        String page = mockMvc.perform(get("/admin/apparence").with(user(admin))).andReturn().getResponse().getContentAsString();
+        assertThat(nombreDeVolets(page)).isEqualTo(2 * ThemeValeurs.GROUPES.size());
+        assertThat(page).doesNotContain("--socle-sombre-");
+    }
+
+    @Test
+    void apercu_voletSombre_utiliseLesValeursSombresDuFormulaire() throws Exception {
+        String corps = mockMvc.perform(post("/admin/apparence/apercu")
+                .param("cle", "sombre-couleur-primaire").param("valeur", "#AB12CD")
+                .param("cle", "couleur-secondaire").param("valeur", "#0a0b0c")
+                .with(user(admin)).with(csrf())).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String sombre = balise(corps, "dark");
+        String clair = balise(corps, "light");
+        assertThat(sombre).contains("--socle-couleur-primaire:#ab12cd").doesNotContain("--socle-couleur-secondaire:#0a0b0c");
+        assertThat(sombre).contains("--socle-liste-ligne-paire:");
+        assertThat(clair).doesNotContain("#ab12cd").contains("--socle-couleur-secondaire:#0a0b0c");
+    }
+
+    @Test
+    void apercu_voletSombre_suitLesReferencesSombres() throws Exception {
+        // sombre-tuile-fond herite (par defaut) de sombre-couleur-surface
+        String corps = mockMvc.perform(post("/admin/apparence/apercu")
+                .param("cle", "sombre-couleur-surface").param("valeur", "#13579b")
+                .with(user(admin)).with(csrf())).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(balise(corps, "dark")).contains("--socle-tuile-fond:#13579b");
+        assertThat(balise(corps, "light")).doesNotContain("#13579b");
+    }
+
+    @Test
+    void apercu_valeurInvalide_renvoieLeFragmentErreur() throws Exception {
+        for (String cle : List.of("sombre-couleur-fond", "mode-defaut")) {
+            String corps = mockMvc.perform(post("/admin/apparence/apercu").param("cle", cle).param("valeur", "red;}body{x")
+                    .with(user(admin)).with(csrf())).andReturn().getResponse().getContentAsString();
+            assertThat(corps).contains("Aperçu indisponible").doesNotContain("apercu-socle").doesNotContain("--socle-");
+        }
+    }
+
+    @Test
+    void enregistrerUneCleSombre_puisReinitialiser() throws Exception {
+        String defaut = css();
+        mockMvc.perform(post("/admin/apparence/sombre-couleur-fond").param("valeur", "#102030")
+                .with(user(admin)).with(csrf())).andExpect(status().is3xxRedirection());
+        assertThat(service.reglages().get("sombre-couleur-fond").origine()).isEqualTo(Origine.MODIFIE);
+        String css = css();
+        assertThat(css).isNotEqualTo(defaut);
+        assertThat(css.substring(css.indexOf("data-bs-theme=dark"))).contains("--socle-couleur-fond:#102030;");
+        assertThat(css.substring(0, css.indexOf("data-bs-theme=dark"))).doesNotContain("#102030");
+
+        MvcResult r = mockMvc.perform(post("/admin/apparence/sombre-couleur-fond/reinitialiser").header("HX-Request", "true")
+                .with(user(admin)).with(csrf())).andExpect(status().isOk()).andReturn();
+        assertThat(r.getResponse().getContentAsString()).contains("id=\"groupe-contenu-sombre\"");
+        assertThat(service.reglages().get("sombre-couleur-fond").origine()).isEqualTo(Origine.HERITE);
+        assertThat(css()).isEqualTo(defaut);
+    }
+
+    @Test
+    void toutReinitialiser_remetLesDeuxPalettes() throws Exception {
+        String defaut = css();
+        service.definir(admin.getUserId(), "couleur-fond", "#111111");
+        service.definir(admin.getUserId(), "sombre-couleur-fond", "#222222");
+        assertThat(css()).isNotEqualTo(defaut);
+        mockMvc.perform(post("/admin/apparence/reinitialiser").with(user(admin)).with(csrf())).andExpect(status().isFound());
+        assertThat(reglages.count()).isZero();
+        assertThat(css()).isEqualTo(defaut);
+    }
+
+    @Test
+    void modeDefaut_s_enregistreEtRefuseUneValeurInconnue() throws Exception {
+        mockMvc.perform(post("/admin/apparence/mode-defaut").param("valeur", "sombre").with(user(admin)).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        assertThat(service.reglages().get("mode-defaut").valeur()).isEqualTo("sombre");
+        mockMvc.perform(post("/admin/apparence/mode-defaut").param("valeur", "violet").with(user(admin)).with(csrf()))
+                .andExpect(status().isBadRequest());
+        assertThat(service.reglages().get("mode-defaut").valeur()).isEqualTo("sombre");
+    }
+
     // ---------- utilitaires ----------
 
     private String css() throws Exception {
