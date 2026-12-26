@@ -47,15 +47,41 @@ public class MenuItem {
     /**
      * Returns the effective URL for this menu item.
      * Priority: explicit url → linked page slug → "#"
+     * Une adresse explicite n'est reprise que si elle a une forme attendue
+     * (voir {@link #estAdresseAttendue(String)}) ; sinon on renvoie "#".
      */
     public String getResolvedUrl() {
         if (url != null && !url.isBlank()) {
-            return url;
+            return estAdresseAttendue(url) ? url : "#";
         }
         if (linkedPage != null) {
             return "/" + linkedPage.getSlug();
         }
         return "#";
+    }
+
+    /**
+     * Liste blanche : chemin du site (un seul « / » initial), ancre, http://, https://,
+     * mailto: ou tel: (schéma insensible à la casse). Aucun espace ni caractère de contrôle,
+     * et pas d'antislash (certains navigateurs le traitent comme une barre).
+     */
+    private static boolean estAdresseAttendue(String adresse) {
+        for (int i = 0; i < adresse.length(); i++) {
+            char c = adresse.charAt(i);
+            if (Character.isISOControl(c) || Character.isWhitespace(c)
+                    || Character.isSpaceChar(c) || c == '\\') {
+                return false;
+            }
+        }
+        if (adresse.startsWith("/")) {
+            return !adresse.startsWith("//");
+        }
+        if (adresse.startsWith("#")) {
+            return true;
+        }
+        String minuscules = adresse.toLowerCase(java.util.Locale.ROOT);
+        return minuscules.startsWith("http://") || minuscules.startsWith("https://")
+                || minuscules.startsWith("mailto:") || minuscules.startsWith("tel:");
     }
 
     // Getters & Setters
@@ -81,7 +107,8 @@ public class MenuItem {
     public MenuPosition getPosition() { return position; }
     public void setPosition(MenuPosition position) { this.position = position; }
 
-    public String getTarget() { return target; }
+    /** Seules les cibles « _self » et « _blank » sont renvoyées ; toute autre valeur donne « _self ». */
+    public String getTarget() { return "_blank".equals(target) ? "_blank" : "_self"; }
     public void setTarget(String target) { this.target = target; }
 
     public int getSortOrder() { return sortOrder; }
