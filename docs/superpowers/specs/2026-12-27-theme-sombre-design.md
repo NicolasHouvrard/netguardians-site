@@ -26,12 +26,12 @@ Bootstrap (cartes, tableaux, formulaires, fenêtres, menus) sont blancs. Bascule
 
 ## Objectifs
 
-1. **Deux palettes dans le thème.** La palette claire est celle d'aujourd'hui. La palette sombre est un jeu de clés **`sombre-<clé>`** pour les clés de **couleur** qui changent d'un mode à l'autre :
-   `couleur-primaire`, `couleur-secondaire`, `couleur-fond`, `couleur-surface` (nouvelle), `couleur-texte`, `couleur-bordure`, `topbar-fond`, `topbar-texte`, `tuile-fond`,
+1. **Deux palettes dans le thème.** La palette claire est celle d'aujourd'hui. La palette sombre est un jeu de **treize** clés **`sombre-<clé>`** pour les clés de **couleur** qui changent d'un mode à l'autre :
+   `couleur-primaire`, `couleur-secondaire`, `couleur-fond`, `couleur-surface` (nouvelle ; la palette sombre a donc `sombre-couleur-surface`), `couleur-texte`, `couleur-bordure`, `topbar-fond`, `topbar-texte`, `tuile-fond`,
    `liste-entete-fond`, `fiche-statut-actif-fond`, `bouton-primaire-fond`. Les réglages sans couleur (police, taille, arrondis, densité, style de statut) et les couleurs de tuile (`app-*`) sont partagés.
 2. **Une clé `couleur-surface`** (couleur, groupe « Général », défaut `#ffffff`) : le fond de tout ce qui est posé sur la page (cartes, tableaux, formulaires, fenêtres, menus, panneaux, listes, fiches, tuiles).
 3. **Une clé `mode-defaut`** (choix `clair` | `sombre` | `auto`, groupe « Général », défaut `clair`) : le mode du site quand l'utilisateur n'a rien choisi. `auto` suit le réglage de l'appareil.
-4. **`theme.css` publie les deux palettes** : les variables claires dans `:root{…}`, les variables sombres (les mêmes noms `--socle-<clé>`) dans `:root[data-bs-theme="dark"]{…}`. Le reste du CSS n'a rien à changer pour suivre le mode.
+4. **`theme.css` publie les deux palettes** : les variables claires dans `:root{…}`, les variables sombres (les mêmes noms `--socle-<clé>`) dans `:root[data-bs-theme=dark]{…}`. Le reste du CSS n'a rien à changer pour suivre le mode.
 5. **Le choix de l'utilisateur** : trois états, **Automatique / Clair / Sombre**.
    - Un contrôle dans le **menu de compte** (personne connectée) et dans la **barre publique** (visiteur) ; il applique le choix tout de suite.
    - Mémorisé dans un **cookie** (appareil) **et**, pour une personne connectée, dans son **compte** (suit la personne d'un appareil à l'autre).
@@ -60,14 +60,14 @@ Bootstrap (cartes, tableaux, formulaires, fenêtres, menus) sont blancs. Bascule
 
 ### Clés et valeurs par défaut
 
-`ThemeValeurs` : ajout de `couleur-surface`, `mode-defaut` (choix) et des **douze** clés `sombre-<clé>` (couleurs), dans leur propre groupe d'écran « Palette sombre ». Le fichier de valeurs par défaut
+`ThemeValeurs` : ajout de `couleur-surface`, `mode-defaut` (choix) et des **treize** clés `sombre-<clé>` (couleurs), dans leur propre groupe d'écran « Palette sombre ». Le fichier de valeurs par défaut
 reçoit : `couleur-surface=#ffffff`, `mode-defaut=clair`, `tuile-fond=ref:couleur-surface`, et la **palette sombre suggérée** (mêmes clés préfixées par `sombre-`, avec des `ref:` entre clés sombres là où c'est
 naturel, par exemple `sombre-topbar-fond=ref:sombre-couleur-primaire`), dont les contrastes (texte sur fond et sur surface ≥ 4,5:1) sont documentés dans le commentaire d'en-tête du fichier. Le nombre de clés
-passe de 30 à 44 ; les tests qui le comptent sont mis à jour. Une clé absente d'un thème déjà enregistré prend sa valeur par défaut (comportement actuel, à vérifier).
+passe de 30 à 45 (30 + `couleur-surface` + `mode-defaut` + 13 clés sombres) ; les tests qui le comptent sont mis à jour. Une clé absente d'un thème déjà enregistré prend sa valeur par défaut (comportement actuel, à vérifier).
 
 ### `theme.css`
 
-`ThemeService` génère deux blocs : `:root{ … }` (palette claire, comme aujourd'hui) puis `:root[data-bs-theme="dark"]{ … }` qui redéfinit, sous les **mêmes noms** `--socle-<clé>`, les variables des douze couleurs à
+`ThemeService` génère deux blocs : `:root{ … }` (palette claire, comme aujourd'hui) puis `:root[data-bs-theme=dark]{ … }` qui redéfinit, sous les **mêmes noms** `--socle-<clé>`, les variables des treize couleurs à
 partir des clés `sombre-<clé>`. L'expression régulière de validation du format est étendue à ces deux blocs et reste stricte. La valeur de `mode-defaut` est publiée comme variable (inutilisée, inoffensive).
 
 ### Résolution du mode
@@ -78,8 +78,8 @@ Un bean Spring `themeMode` (méthode `valeur()`, jamais d'exception, repli sur `
 3. sinon la clé du thème **`mode-defaut`**.
 Chaque document complet pose `th:attr="data-bs-theme=${@themeMode.valeur() == 'auto' ? 'light' : @themeMode.valeur()}"` et, pour `auto`, `data-mode="auto"` ; l'expression fonctionne dans tous les contextes de rendu
 (pages d'erreur comprises) et n'exige aucun nom d'attribut de modèle. Un fichier **`/js/mode.js`**, chargé en tête de page sans `defer` (il pèse quelques lignes), lit `data-mode="auto"` et remplace aussitôt `data-bs-theme`
-d'après `matchMedia('(prefers-color-scheme: dark)')`, puis suit les changements de l'appareil. **Cache** : la lecture de `mode-defaut` est mémorisée 30 secondes et invalidée à l'enregistrement ou à la
-réinitialisation du thème. **Liste fermée des documents complets** : tout fichier de `templates/` qui contient `<html` et `<head` sans `layout:decorate` (par exemple `layout.html`, `intra-layout.html`,
+d'après `matchMedia('(prefers-color-scheme: dark)')`, puis suit les changements de l'appareil. Pas de cache (voir « Décisions prises après la relecture »).
+**Liste fermée des documents complets** : tout fichier de `templates/` qui contient `<html` et `<head` sans `layout:decorate` (par exemple `layout.html`, `intra-layout.html`,
 `admin-layout.html`, `espace-layout.html`, `socle/layout.html`, `change-password.html`) ; un test parcourt `templates/` et exige que chacun porte `data-bs-theme` et charge `mode.js`.
 
 ### Le choix de l'utilisateur
@@ -115,10 +115,10 @@ désormais aussi `pont-theme.css`) et `.apercu-socle` ; le test de cadrage de `T
 
 ## Tests attendus
 
-- `ThemeValeursTest`, `ThemeParDefautFichierTest`, `ThemeServiceTest` : 44 clés ; défauts valides ; `mode-defaut` n'accepte que les trois valeurs ; une clé `sombre-*` accepte un `ref:` vers une clé sombre ; un thème enregistré
+- `ThemeValeursTest`, `ThemeParDefautFichierTest`, `ThemeServiceTest` : 45 clés ; défauts valides ; `mode-defaut` n'accepte que les trois valeurs ; une clé `sombre-*` accepte un `ref:` vers une clé sombre ; un thème enregistré
   sans les nouvelles clés reprend les défauts ; `theme.css` contient les deux blocs et respecte le format strict.
 - `ApparenceControllerTest` : les nouvelles clés apparaissent, s'enregistrent, se réinitialisent ; l'aperçu a deux volets avec `data-bs-theme` ; valeur invalide : fragment d'erreur.
-- Bean `themeMode` : priorité cookie > compte > défaut du site ; cookie invalide ignoré ; `auto` → `light` côté serveur plus `data-mode="auto"` ; repli `light` sur erreur ; cache invalidé à l'enregistrement.
+- Bean `themeMode` : priorité cookie > compte > défaut du site ; cookie invalide ignoré ; `auto` → `light` côté serveur plus `data-mode="auto"` ; repli `light` sur erreur .
 - `POST /mon-compte/mode` : enregistre pour la personne connectée, refuse sans CSRF, refuse une valeur inconnue (4xx), répond 204 sans redirection, ne touche pas le compte d'une autre personne ; migration V38 idempotente.
 - Test de parcours des gabarits : tout document complet porte `data-bs-theme` et charge `mode.js` (changer-mot-de-passe compris).
 - Rendu sombre des cinq écrans types : `<html data-bs-theme="dark">` avec le cookie `sombre` ; aucun clignotement n'est testable automatiquement : à voir à l'œil.
@@ -127,9 +127,9 @@ désormais aussi `pont-theme.css`) et `.apercu-socle` ; le test de cadrage de `T
 
 ## Découpage proposé (pour le plan)
 
-1. Clés (`couleur-surface`, `mode-defaut`, douze `sombre-*`), valeurs par défaut et palette suggérée, `theme.css` à deux blocs, tests de thème.
+1. Clés (`couleur-surface`, `mode-defaut`, treize `sombre-*`), valeurs par défaut et palette suggérée, `theme.css` à deux blocs, tests de thème.
 2. Écran Apparence : groupes, aperçu à deux volets.
-3. Migration V38 et `POST /mon-compte/mode` ; bean `themeMode` (cookie, compte, défaut, cache) ; `data-bs-theme` et `mode.js` sur tous les documents complets ; test de parcours des gabarits.
+3. Migration V38 et `POST /mon-compte/mode` ; bean `themeMode` (cookie, compte, défaut du site) ; `data-bs-theme` et `mode.js` sur tous les documents complets ; test de parcours des gabarits.
 4. Contrôle du mode dans le menu de compte et dans la barre publique (script, cookie, requête, rechargement).
 5. `socle.css` (surface, survols dérivés), `socle/layout.html` charge `pont-theme.css`, `pont-theme.css` (composants, utilitaires, racines).
 6. Vérification des cinq écrans types en sombre (rendu automatisé, puis regard du propriétaire) et rapport des restes connus.
@@ -139,3 +139,21 @@ désormais aussi `pont-theme.css`) et `.apercu-socle` ; le test de cadrage de `T
 - Les pourcentages de dérivation (survols, lignes paires) et les couleurs exactes de la palette sombre (contrastes à documenter).
 - La liste exacte des composants Bootstrap couverts par le pont, d'après ce que les anciens écrans utilisent réellement.
 - La présentation exacte du contrôle de mode (menu déroulant ou boutons) et de l'aperçu à deux volets.
+
+## Décisions prises après la relecture par un réalisateur (2026-12-27)
+
+- **Format de `theme.css`** : le second bloc s'écrit `:root[data-bs-theme=dark]{ … }`, **sans guillemets**. La liste blanche de caractères admet `[`, `]` et `=` ; la structure admet exactement deux blocs, dans cet ordre ;
+  chaque ligne de variable garde la validation stricte actuelle. En cas d'échec de la validation, le repli « valeurs par défaut » produit **aussi les deux blocs** (palette claire et palette sombre par défaut).
+- **Treize clés sombres** : `sombre-couleur-surface` s'ajoute aux douze listées ; le thème compte **45 clés**. `tuile-fond` (clair) vaut `ref:couleur-surface` et `sombre-tuile-fond` vaut `ref:sombre-couleur-surface` ;
+  un `ref:` ne passe jamais d'une palette à l'autre.
+- **Jeton CSRF** : le fragment `socle/fragments/jeton` (CSRF + `socle.js`) est déjà inclus par les quatre anciens gabarits et le socle ; le contrôle de mode utilise `socleEntetesJeton()` de `socle.js` pour son `POST`.
+  À vérifier par un test de rendu sur chaque gabarit pour une personne connectée.
+- **Cookie et déconnexion** : le cookie `mode-affichage` est effacé à la déconnexion (un poste partagé ne garde pas le mode de la personne précédente) ; à la connexion, sans cookie, le compte donne le mode.
+  La priorité reste : cookie, puis compte, puis `mode-defaut`.
+- **Pas de cache** de `mode-defaut` : `theme.css` relit déjà la base à chaque appel ; une requête de plus par page est acceptable, et il n'y a pas d'invalidation à gérer entre instances. (Remplace la mention
+  d'un cache de 30 secondes plus haut.)
+- **Documents complets** : tous les fichiers de `templates/` contenant `<html` et `<head` sans `layout:decorate`, y compris les pages d'erreur, de connexion et d'inscription ; le test de parcours le garantit.
+  Le bean `themeMode` ne lève jamais d'exception ; les fragments HTMX n'ont pas de balise `<html>` et héritent de la page porteuse.
+- **`mode.js`** : fichier externe, bloquant, placé en tête de `<head>` de chaque document complet (pas de script en ligne).
+- **Aperçu** : deux volets (clair et sombre), empilés sur petit écran, rendus par deux appels du même fragment dans une seule réponse.
+- **Compte** : champ `modeAffichage` sur l'entité `User` ; mise à jour par une requête ciblée d'un dépôt, qui ne touche aucun autre champ.
