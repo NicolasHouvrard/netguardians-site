@@ -236,7 +236,7 @@ public class AppsAdvice {
 		}
 
 		/** Autorités du compte connecté ; aucune pour un anonyme ou sans authentification. */
-		private static Set<String> rolesCourants() {
+		static Set<String> rolesCourants() {
 			Authentication auth = SecurityContextHolder.getContext().getAuthentication();
 			if (auth == null || !auth.isAuthenticated() || auth instanceof AnonymousAuthenticationToken) {
 				return Set.of();
