@@ -25,6 +25,13 @@ class ThemeSocleCssTest {
         }
     }
 
+    private static String barreCss() throws Exception {
+        try (InputStream in = ThemeSocleCssTest.class.getResourceAsStream("/static/css/barre.css")) {
+            assertThat(in).as("barre.css introuvable sur le classpath").isNotNull();
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
     private static Set<String> variablesUtilisees(String css) {
         Matcher m = Pattern.compile("var\\(--socle-([a-z0-9-]+)").matcher(css);
         Set<String> noms = new LinkedHashSet<>();
@@ -41,11 +48,31 @@ class ThemeSocleCssTest {
         for (String nom : variablesUtilisees(socleCss())) {
             assertThat(permises).as("variable --socle-" + nom + " utilisee dans socle.css mais inconnue du theme").contains(nom);
         }
+        for (String nom : variablesUtilisees(barreCss())) {
+            assertThat(permises).as("variable --socle-" + nom + " utilisee dans barre.css mais inconnue du theme").contains(nom);
+        }
+    }
+
+    @Test
+    void barre_toutesLesReglesSontCadreesSousLaBarre() throws Exception {
+        String css = barreCss().replaceAll("(?s)/\\*.*?\\*/", "");
+        Matcher m = Pattern.compile("([^{}]+)\\{[^{}]*\\}").matcher(css);
+        int regles = 0;
+        while (m.find()) {
+            regles++;
+            for (String sel : m.group(1).split(",")) {
+                String s = sel.trim();
+                assertThat(s.startsWith(".socle-topbar") || s.equals("body.avec-barre"))
+                        .as("selecteur non cadre sous la barre dans barre.css : " + s).isTrue();
+            }
+        }
+        assertThat(regles).isGreaterThan(5);
     }
 
     @Test
     void chaqueCleDuThemeEstConsommeeOuExplicitementExemptee() throws Exception {
         Set<String> utilisees = variablesUtilisees(socleCss());
+        utilisees.addAll(variablesUtilisees(barreCss()));
         for (String cle : ThemeValeurs.cles()) {
             if (!CLES_SANS_USAGE_CSS.contains(cle)) {
                 assertThat(utilisees).as("la cle de theme --socle-" + cle + " n'est utilisee nulle part dans socle.css").contains(cle);

@@ -42,7 +42,10 @@ class EnteteConnecteTest {
     void marqueDeLaBarreDuSocle_pointeVersAccueil() throws Exception {
         String html = new String(new ClassPathResource("templates/socle/fragments/topbar.html").getInputStream()
                 .readAllBytes(), StandardCharsets.UTF_8);
-        Matcher m = Pattern.compile("<a\\b([^>]*socle-marque[^>]*)>").matcher(html);
+        // Le fragment « topbar » (écrans connectés) : sa marque mène à /accueil ; celle de « topbarPublique » mène à /.
+        String connecte = html.substring(html.indexOf("th:fragment=\"topbar\""),
+                html.indexOf("th:fragment=\"topbarPublique\""));
+        Matcher m = Pattern.compile("<a\\b([^>]*socle-marque[^>]*)>").matcher(connecte);
         assertThat(m.find()).isTrue();
         assertThat(m.group(1)).contains("href=\"/accueil\"");
     }
