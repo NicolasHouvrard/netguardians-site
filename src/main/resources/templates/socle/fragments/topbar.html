@@ -28,23 +28,30 @@
 <!-- Barre des pages publiques : nom du site, menu du site (avec sous-menus), droite. -->
 <header th:fragment="topbarPublique" class="socle-topbar">
     <a class="socle-marque" href="/" th:text="${siteSettings?.siteName} ?: 'Mon Site'">Mon Site</a>
-    <nav class="socle-menu-module" th:if="${mainMenuItems != null}">
-        <th:block th:each="item : ${mainMenuItems}">
-            <div th:if="${not item.children.isEmpty()}" class="dropdown">
-                <a href="#" class="dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"
-                   th:text="${item.label}">Menu</a>
-                <ul class="dropdown-menu">
-                    <li th:each="child : ${item.children}" th:if="${child.active}">
-                        <a class="dropdown-item" th:href="${child.resolvedUrl}" th:target="${child.target}"
-                           th:text="${child.label}">Lien</a>
-                    </li>
-                </ul>
-            </div>
-            <a th:if="${item.children.isEmpty()}" th:href="${item.resolvedUrl}" th:target="${item.target}"
-               th:classappend="${currentUri != null and item.resolvedUrl != '#' and #strings.startsWith(currentUri, item.resolvedUrl)} ? 'actif' : ''"
-               th:text="${item.label}">Lien</a>
-        </th:block>
-    </nav>
+    <button type="button" class="socle-topbar-btn d-md-none" data-bs-toggle="collapse" data-bs-target="#socle-menu-site"
+            aria-controls="socle-menu-site" aria-expanded="false" aria-label="Afficher ou masquer le menu du site"
+            th:if="${mainMenuItems != null}">
+        <i class="bi bi-list"></i>
+    </button>
+    <div class="collapse d-md-flex socle-replie" id="socle-menu-site" th:if="${mainMenuItems != null}">
+        <nav class="socle-menu-module">
+            <th:block th:each="item : ${mainMenuItems}">
+                <div th:if="${not item.children.isEmpty()}" class="dropdown">
+                    <a href="#" class="dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"
+                       th:text="${item.label}">Menu</a>
+                    <ul class="dropdown-menu">
+                        <li th:each="child : ${item.children}" th:if="${child.active}">
+                            <a class="dropdown-item" th:href="${child.resolvedUrl}" th:target="${child.target}"
+                               th:text="${child.label}">Lien</a>
+                        </li>
+                    </ul>
+                </div>
+                <a th:if="${item.children.isEmpty()}" th:href="${item.resolvedUrl}" th:target="${item.target}"
+                   th:classappend="${currentUri != null and item.resolvedUrl != '#' and #strings.startsWith(currentUri, item.resolvedUrl)} ? 'actif' : ''"
+                   th:text="${item.label}">Lien</a>
+            </th:block>
+        </nav>
+    </div>
     <div th:replace="~{socle/fragments/topbar :: droite}"></div>
 </header>
 
@@ -52,6 +59,7 @@
      le nom complet et « plusieursSocietes » ne sont lus que pour ce type, sinon l'identifiant sert de nom. -->
 <div th:fragment="droite" class="socle-topbar-fin">
     <a sec:authorize="!isAuthenticated()" class="socle-topbar-btn" href="/login">Se connecter</a>
+    <a sec:authorize="!isAuthenticated()" class="socle-topbar-btn" href="/register">S'enregistrer</a>
     <th:block sec:authorize="isAuthenticated()"
               th:with="p=${#authentication?.principal},
                        cu=${p instanceof T(com.logicielpourtous.site.features.auth.CustomUserDetails)},
@@ -60,7 +68,7 @@
         <th:block sec:authorize="!hasRole('SELECTION_SOCIETE')">
             <div class="dropdown socle-espaces" th:if="${espaces != null and !#lists.isEmpty(espaces.liste())}">
                 <button type="button" class="socle-topbar-btn" data-bs-toggle="dropdown" aria-expanded="false">
-                    <i class="bi bi-compass"></i> Espaces
+                    <i class="bi bi-compass"></i> <span class="d-none d-md-inline">Espaces</span>
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end">
                     <li th:each="e : ${espaces.liste()}">
@@ -73,7 +81,7 @@
         </th:block>
         <div class="dropdown socle-compte">
             <button type="button" class="socle-topbar-btn" data-bs-toggle="dropdown" aria-expanded="false">
-                <i class="bi bi-person-circle"></i> <span th:text="${nom}">Utilisateur</span>
+                <i class="bi bi-person-circle"></i> <span class="d-none d-md-inline" th:text="${nom}">Utilisateur</span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end">
                 <th:block sec:authorize="!hasRole('SELECTION_SOCIETE')">

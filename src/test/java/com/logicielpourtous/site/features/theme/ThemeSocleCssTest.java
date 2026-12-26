@@ -62,7 +62,7 @@ class ThemeSocleCssTest {
             regles++;
             for (String sel : m.group(1).split(",")) {
                 String s = sel.trim();
-                assertThat(s.matches("\\.socle-topbar(?:[\\s.:>+~\\[].*)?") || s.equals("body.avec-barre"))
+                assertThat(s.matches("\\.socle-topbar(?:[\\s.:>+~\\[].*)?") || s.matches("body\\.avec-barre(?:[\\s.:>+~\\[].*)?"))
                         .as("selecteur non cadre sous la barre dans barre.css : " + s).isTrue();
             }
         }

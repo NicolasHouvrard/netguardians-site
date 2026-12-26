@@ -56,3 +56,17 @@ body.avec-barre { padding-top: var(--socle-topbar-hauteur, 46px); }
 .socle-topbar .socle-menu-module .dropdown-item { color: var(--socle-couleur-texte, #212529); }
 .socle-topbar .socle-menu-module .dropdown-item:hover { background: #eef2f7; }
 .socle-topbar .socle-menu-module a.actif { background: rgba(255, 255, 255, .2); }
+/* Entete collant de l'editeur de pages : il se cale sous la barre fixe. */
+body.avec-barre .editor-topbar { top: var(--socle-topbar-hauteur, 46px); }
+/* Menu du site replie sous le seuil md : panneau deroule sous la barre, pleine largeur, fond de la barre. */
+@media (max-width: 767.98px) {
+    .socle-topbar .socle-replie.collapse:not(.show) { display: none; }
+    .socle-topbar .socle-replie.show {
+        position: absolute; top: 100%; left: 0; right: 0;
+        background: var(--socle-topbar-fond, #6d4c9f);
+        max-height: calc(100vh - var(--socle-topbar-hauteur, 46px)); overflow-y: auto;
+        padding: .5rem .75rem; box-sizing: border-box;
+    }
+    .socle-topbar .socle-replie .socle-menu-module { flex-direction: column; width: 100%; }
+    .socle-topbar .socle-replie .dropdown-menu { position: static !important; transform: none !important; width: 100%; }
+}

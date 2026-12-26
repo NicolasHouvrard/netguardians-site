@@ -63,8 +63,11 @@ class AdministrateursFederesLocauxControllerTest {
         // Lecture seule : aucune route d'ecriture n'existe.
         mockMvc.perform(post(URL).with(user(principal("ADMIN"))).with(csrf()))
                 .andExpect(status().is4xxClientError());
-        mockMvc.perform(get(URL).with(user(principal("ADMIN"))))
-                .andExpect(content().string(not(containsString("<form"))));
+        // La barre commune contient le formulaire de deconnexion : on l'ecarte, puis plus aucun formulaire ne doit rester.
+        String page = mockMvc.perform(get(URL).with(user(principal("ADMIN")))).andReturn().getResponse()
+                .getContentAsString();
+        String sansDeconnexion = page.replaceAll("(?s)<form[^>]*action=\"/logout\"[^>]*>.*?</form>", "");
+        org.assertj.core.api.Assertions.assertThat(sansDeconnexion).doesNotContain("<form");
     }
 
     private void ligne(String email, Long userId, boolean cree, boolean desactive) {

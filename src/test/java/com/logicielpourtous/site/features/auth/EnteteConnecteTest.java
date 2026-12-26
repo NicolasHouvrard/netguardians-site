@@ -19,7 +19,7 @@ class EnteteConnecteTest {
                     StandardCharsets.UTF_8);
             // /intra et /espace ne font que renvoyer a /accueil ; l'acces passe par le menu « Espaces ».
             assertThat(html).as(gabarit).doesNotContain("href=\"/intra\"").doesNotContain("href=\"/espace\"")
-                    .doesNotContain("Espace ESN").doesNotContain("Console Admin");
+                    .doesNotContain("Espace ESN").doesNotContain("Console Admin").contains("href=\"/accueil\"");
         }
     }
 

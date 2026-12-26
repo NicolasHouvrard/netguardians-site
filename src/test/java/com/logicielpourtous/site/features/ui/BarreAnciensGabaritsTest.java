@@ -64,7 +64,7 @@ class BarreAnciensGabaritsTest {
 	}
 
 	private static void assertBarreSurAncienGabarit(String html) {
-		assertThat(html).contains("socle-topbar").contains("avec-barre").doesNotContain("navbar-dark")
+		assertThat(html).containsPattern("<body[^>]*avec-barre").contains("socle-topbar").doesNotContain("navbar-dark")
 				.doesNotContain("/css/socle.css").contains("/css/barre.css").contains("/css/theme.css");
 		assertThat(occurrences(html, "class=\"socle-topbar\"")).as("une seule barre").isEqualTo(1);
 	}
@@ -73,9 +73,34 @@ class BarreAnciensGabaritsTest {
 	void public_visiteurVoitLeMenuDuSiteEtSeConnecter() throws Exception {
 		String html = page("/", null);
 		assertThat(html).contains("socle-topbar").contains("Se connecter").doesNotContain("navbar-dark");
-		assertThat(html).contains("avec-barre").contains("/css/barre.css").contains("/css/theme.css")
+		assertThat(html).containsPattern("<body[^>]*avec-barre").contains("/css/barre.css").contains("/css/theme.css")
 				.doesNotContain("/css/socle.css");
 		assertThat(occurrences(html, "class=\"socle-topbar\"")).isEqualTo(1);
+	}
+
+	@Test
+	void public_visiteurVoitLeLienDInscription() throws Exception {
+		String html = page("/", null);
+		assertThat(html).containsPattern("<a[^>]*href=\"/register\"[^>]*>\\s*S(')|(&#39;)enregistrer".replace("S(')|(&#39;)", "S(?:'|&#39;)"));
+	}
+
+	@Test
+	void public_menuReplieSurMobile() throws Exception {
+		String html = page("/", null);
+		var m = java.util.regex.Pattern.compile("<button[^>]*data-bs-toggle=\"collapse\"[^>]*>").matcher(html);
+		assertThat(m.find()).as("bouton de repli").isTrue();
+		String bouton = m.group();
+		assertThat(bouton).contains("d-md-none").contains("aria-expanded=\"false\"").contains("aria-label=\"");
+		var cible = java.util.regex.Pattern.compile("aria-controls=\"([^\"]+)\"").matcher(bouton);
+		assertThat(cible.find()).isTrue();
+		assertThat(html).containsPattern("id=\"" + cible.group(1) + "\"[^>]*class=\"[^\"]*collapse|class=\"[^\"]*collapse[^\"]*\"[^>]*id=\"" + cible.group(1) + "\"");
+	}
+
+	@Test
+	void barreCss_decaleLEntetePegajeuxDeLEditeur() throws Exception {
+		String css = new String(new org.springframework.core.io.ClassPathResource("static/css/barre.css")
+				.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+		assertThat(css).contains("body.avec-barre .editor-topbar { top: var(--socle-topbar-hauteur, 46px); }");
 	}
 
 	@Test
