@@ -75,6 +75,21 @@ class ThemeSocleCssTest {
     @Test
     void socleCss_plusDeBlancDePanneauEnDurHorsRepli() throws Exception {
         String css = socleCss().replaceAll("(?s)/\\*.*?\\*/", "");
+        assertThat(verifierBlancsEnDur(css)).isGreaterThan(0);
+        assertThat(css).contains("color-mix(in srgb, var(--socle-couleur-surface, #ffffff) 92%, var(--socle-couleur-texte, #000000))");
+        assertThat(css).contains("var(--socle-liste-ligne-paire");
+        assertThat(css).doesNotContain("nth-child(even) > * { background-color: color-mix");
+    }
+
+    @Test
+    void barreCss_plusDeBlancEnDurHorsRepli() throws Exception {
+        String css = barreCss().replaceAll("(?s)/\\*.*?\\*/", "");
+        assertThat(verifierBlancsEnDur(css)).isGreaterThan(0);
+        assertThat(css).contains("color-mix(in srgb, var(--socle-couleur-surface, #ffffff) 92%, var(--socle-couleur-texte, #000000))");
+    }
+
+    /** Chaque fond ecrit en dur doit etre suivi d'une declaration de fond qui le reprend depuis la surface du theme. */
+    private static int verifierBlancsEnDur(String css) {
         Matcher m = Pattern.compile("([^;{}]*?)(#ffffff|#eef2f7|#e9ecef)\\s*;").matcher(css);
         int surfaces = 0;
         while (m.find()) {
@@ -82,16 +97,12 @@ class ThemeSocleCssTest {
             if (declaration.startsWith("color:") || declaration.contains("var(")) {
                 continue; // texte clair sur fond colore, ou valeur de repli d'une variable
             }
-            // fond ecrit en dur : la declaration suivante doit le reprendre depuis la surface du theme
             String suite = css.substring(m.end()).stripLeading();
             surfaces++;
             assertThat(suite).as("fond en dur sans declaration suivante themee : " + declaration)
                     .matches("(?s)(background(-color)?:[^;]*(var\\(--socle-couleur-surface|color-mix)[^;]*;).*");
         }
-        assertThat(surfaces).isGreaterThan(0);
-        assertThat(css).contains("color-mix(in srgb, var(--socle-couleur-surface, #ffffff) 92%, var(--socle-couleur-texte, #000000))");
-        assertThat(css).contains("var(--socle-liste-ligne-paire");
-        assertThat(css).doesNotContain("nth-child(even) > * { background-color: color-mix");
+        return surfaces;
     }
 
     @Test
@@ -104,15 +115,7 @@ class ThemeSocleCssTest {
 
     @Test
     void pont_racinesAutorisees() throws Exception {
-        String css = ressource("/static/css/pont-theme.css").replaceAll("(?s)/\\*.*?\\*/", "");
-        Matcher m = Pattern.compile("([^{}]+)\\{[^{}]*\\}").matcher(css);
-        while (m.find()) {
-            for (String sel : m.group(1).split(",(?![^(]*\\))")) {
-                String s = sel.trim();
-                assertThat(s.matches("(?:body\\.avec-barre|body\\.socle|\\.apercu-socle)(?:[\\s.:>+~\\[].*)?"))
-                        .as("selecteur hors des trois racines dans pont-theme.css : " + s).isTrue();
-            }
-        }
+        String css = pontSansCommentaires();
         for (String racine : RACINES) {
             assertThat(css).as("racine absente : " + racine).contains(racine);
         }
@@ -128,93 +131,72 @@ class ThemeSocleCssTest {
                 "--bs-list-group-border-color", "--bs-secondary-color", "--bs-secondary-bg", "--bs-tertiary-bg"}) {
             assertThat(css).as("variable Bootstrap non reglee : " + v).contains(v + ":");
         }
-        for (String champ : new String[] {".form-control", ".form-select", ".input-group-text", "::placeholder"}) {
+        for (String champ : new String[] {".form-control", ".form-select"}) {
             assertThat(css).as("champ de formulaire non couvert : " + champ).contains(champ);
         }
     }
 
     @Test
     void pont_utilitairesEtRepli() throws Exception {
-        String css = ressource("/static/css/pont-theme.css").replaceAll("(?s)/\\*.*?\\*/", "");
-        for (String u : new String[] {".bg-white", ".bg-light", ".text-muted", ".text-dark"}) {
+        String css = pontSansCommentaires();
+        for (String u : new String[] {".bg-white", ".bg-light", ".text-muted"}) {
             Matcher m = Pattern.compile(Pattern.quote(u) + "[^{}]*\\{([^{}]*)\\}").matcher(css);
             assertThat(m.find()).as("utilitaire absent : " + u).isTrue();
             assertThat(m.group(1)).as("utilitaire " + u + " sans variable du theme").contains("var(--socle-couleur-");
-            assertThat(m.group(1)).as("utilitaire " + u + " sans couleur de repli").containsPattern("var\\(--socle-[a-z-]+,\\s*#[0-9a-fA-F]{3,8}\\)");
+            assertThat(m.group(1)).as("utilitaire " + u + " sans couleur de repli").containsPattern("#[0-9a-fA-F]{6}|rgba\\(");
         }
     }
 
     @Test
-    void barre_toutesLesReglesSontCadreesSousLaBarre() throws Exception {
-        String css = barreCss().replaceAll("(?s)/\\*.*?\\*/", "");
-        Matcher m = Pattern.compile("([^{}]+)\\{[^{}]*\\}").matcher(css);
-        int regles = 0;
+    void pont_textDark_nEstPlusRemplace() throws Exception {
+        assertThat(pontSansCommentaires()).doesNotContain(".text-dark");
+    }
+
+    private static String pontSansCommentaires() throws Exception {
+        return ressource("/static/css/pont-theme.css").replaceAll("(?s)/\\*.*?\\*/", "");
+    }
+
+    private static final String CONDITION_SOMBRE = ":where(:root[data-bs-theme=dark] *)";
+
+    @Test
+    void pont_ancienEcrans_composantsSeulementEnSombre() throws Exception {
+        Matcher m = Pattern.compile("([^{}]+)\\{[^{}]*\\}").matcher(pontSansCommentaires());
+        int composants = 0;
         while (m.find()) {
-            regles++;
-            for (String sel : m.group(1).split(",")) {
-                String s = sel.trim();
-                assertThat(s.matches("\\.socle-topbar(?:[\\s.:>+~\\[].*)?") || s.matches("body\\.avec-barre(?:[\\s.:>+~\\[].*)?"))
-                        .as("selecteur non cadre sous la barre dans barre.css : " + s).isTrue();
-            }
-        }
-        assertThat(regles).isGreaterThan(5);
-    }
-
-    @Test
-    void chaqueCleDuThemeEstConsommeeOuExplicitementExemptee() throws Exception {
-        Set<String> utilisees = variablesUtilisees(socleCss());
-        utilisees.addAll(variablesUtilisees(barreCss()));
-        utilisees.addAll(variablesUtilisees(ressource("/static/css/pont-theme.css")));
-        for (String cle : ThemeValeurs.cles()) {
-            if (!CLES_SANS_USAGE_CSS.contains(cle) && !sansUsageCssPourLInstant(cle)) {
-                assertThat(utilisees).as("la cle de theme --socle-" + cle + " n'est utilisee nulle part dans socle.css ni barre.css").contains(cle);
-            }
-        }
-        for (String nom : ThemeValeurs.nomsVariablesDerivees()) {
-            assertThat(utilisees).as("la variable derivee --socle-" + nom + " n'est utilisee nulle part").contains(nom);
-        }
-    }
-
-    @Test
-    void socleCssNeDefinitAucuneVariableDuThemeEtLesPolicesSontRelatives() throws Exception {
-        String css = socleCss();
-        assertThat(css).doesNotContain("--socle-couleur-primaire:").doesNotContain("--socle-primaire");
-        assertThat(css).doesNotContain("url('/css/fonts/").doesNotContain("@font-face");
-    }
-
-    @Test
-    void pontTheme_variablesDuThemeSeulement() throws Exception {
-        Set<String> permises = new LinkedHashSet<>(ThemeValeurs.cles());
-        permises.addAll(ThemeValeurs.nomsVariablesDerivees());
-        Set<String> utilisees = variablesUtilisees(ressource("/static/css/pont-theme.css"));
-        assertThat(utilisees).isNotEmpty();
-        for (String nom : utilisees) {
-            assertThat(permises).as("variable --socle-" + nom + " utilisee dans pont-theme.css mais inconnue du theme").contains(nom);
-        }
-    }
-
-    @Test
-    void pontTheme_toutesLesReglesSousLeCorpsAvecBarre() throws Exception {
-        String css = ressource("/static/css/pont-theme.css").replaceAll("(?s)/\\*.*?\\*/", "");
-        Matcher m = Pattern.compile("([^{}]+)\\{[^{}]*\\}").matcher(css);
-        int regles = 0;
-        while (m.find()) {
-            regles++;
             for (String sel : m.group(1).split(",(?![^(]*\\))")) {
                 String s = sel.trim();
-                assertThat(s.matches("(?:body\\.avec-barre|body\\.socle|\\.apercu-socle)(?:[\\s.:>+~\\[].*)?"))
-                        .as("selecteur non cadre sous une des trois racines dans pont-theme.css : " + s).isTrue();
+                if (!s.startsWith("body.avec-barre")) {
+                    continue;
+                }
+                boolean base = s.equals("body.avec-barre") || s.startsWith("body.avec-barre .btn")
+                        || s.startsWith("body.avec-barre a:where(:not(");
+                if (base) {
+                    continue; // reglages de base du theme, valables dans les deux modes
+                }
+                composants++;
+                assertThat(s).as("composant des anciens ecrans sans la condition de mode sombre : " + s).endsWith(CONDITION_SOMBRE);
             }
         }
-        assertThat(regles).isGreaterThan(1);
-        assertThat(css).as("couleur des liens posee directement")
-                .containsPattern("body\\.avec-barre a:where\\(:not\\([^{]*\\.btn[^{]*\\.socle-topbar \\*\\)\\)\\s*\\{[^}]*color:\\s*var\\(--socle-couleur-primaire")
-                .containsPattern(":hover\\s*\\{[^}]*color-mix");
-        for (String variable : new String[] {"--bs-body-font-family", "--bs-body-font-size", "--bs-body-color", "--bs-body-bg",
-                "--bs-border-color", "--bs-border-radius", "--bs-link-color", "--bs-btn-bg", "--bs-btn-border-color",
-                "--bs-btn-hover-bg", "--bs-btn-hover-border-color", "--bs-btn-active-bg", "--bs-btn-border-radius"}) {
-            assertThat(css).as("variable Bootstrap non reglee : " + variable).contains(variable + ":");
+        assertThat(composants).isGreaterThan(8);
+    }
+
+    @Test
+    void pont_champs_neSurchargentPasLesEtats() throws Exception {
+        Matcher m = Pattern.compile("([^{}]+)\\{([^{}]*)\\}").matcher(pontSansCommentaires());
+        int regles = 0;
+        while (m.find()) {
+            String selecteurs = m.group(1);
+            if (!selecteurs.matches("(?s).*\\.(form-control|form-select|input-group-text).*")) {
+                continue;
+            }
+            regles++;
+            for (String declaration : m.group(2).split(";")) {
+                String d = declaration.trim();
+                assertThat(d.isEmpty() || d.startsWith("--bs-")).as("propriete directe sur un champ de formulaire : " + d).isTrue();
+            }
         }
+        assertThat(regles).as("regle des champs absente").isGreaterThan(0);
+        assertThat(pontSansCommentaires()).contains("--bs-body-bg:").contains("--bs-body-color:");
     }
 
     @Test

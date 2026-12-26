@@ -23,7 +23,11 @@ body.avec-barre { padding-top: var(--socle-topbar-hauteur, 46px); }
 .socle-topbar .socle-menu-module a { padding: .25rem .6rem; border-radius: var(--socle-arrondi, 8px); font-size: .9rem; }
 .socle-topbar .socle-menu-module a:hover { background: rgba(255, 255, 255, .15); }
 .socle-topbar .socle-topbar-fin { margin-left: auto; display: flex; align-items: center; gap: .25rem; }
-.socle-topbar .socle-apps-menu { background: #ffffff; color: var(--socle-couleur-texte, #212529); padding: .5rem; }
+.socle-topbar .socle-apps-menu {
+    background: #ffffff;
+    background: var(--socle-couleur-surface, #ffffff);
+    color: var(--socle-couleur-texte, #212529); padding: .5rem;
+}
 .socle-topbar .socle-apps-grid { display: grid; grid-template-columns: repeat(3, 5.5rem); gap: .25rem; }
 .socle-topbar .socle-tuile {
     display: flex; flex-direction: column; align-items: center; gap: .25rem;
@@ -31,11 +35,13 @@ body.avec-barre { padding-top: var(--socle-topbar-hauteur, 46px); }
     color: var(--socle-couleur-texte, #212529) !important; font-size: .8rem; text-align: center;
 }
 .socle-topbar .socle-tuile i { font-size: 1.6rem; color: var(--socle-couleur-primaire, #6d4c9f); }
-.socle-topbar .socle-tuile:hover { background: #eef2f7; }
+.socle-topbar .socle-tuile:hover { background: #eef2f7; background: color-mix(in srgb, var(--socle-couleur-surface, #ffffff) 92%, var(--socle-couleur-texte, #000000)); }
 /* Menus deroulants « Espaces » et de compte : meme bouton que la grille, liste claire sous la barre. */
 .socle-topbar .socle-espaces .dropdown-menu,
 .socle-topbar .socle-compte .dropdown-menu {
-    background: #ffffff; color: var(--socle-couleur-texte, #212529);
+    background: #ffffff;
+    background: var(--socle-couleur-surface, #ffffff);
+    color: var(--socle-couleur-texte, #212529);
     border: var(--socle-epaisseur-trait, 1px) solid var(--socle-couleur-bordure, #d9dde3);
     border-radius: var(--socle-arrondi, 8px); min-width: 12rem;
 }
@@ -46,15 +52,17 @@ body.avec-barre { padding-top: var(--socle-topbar-hauteur, 46px); }
 }
 .socle-topbar .socle-espaces .dropdown-item i { color: var(--socle-couleur-primaire, #6d4c9f); margin-right: .5rem; }
 .socle-topbar .socle-espaces .dropdown-item:hover,
-.socle-topbar .socle-compte .dropdown-item:hover { background: #eef2f7; }
+.socle-topbar .socle-compte .dropdown-item:hover { background: #eef2f7; background: color-mix(in srgb, var(--socle-couleur-surface, #ffffff) 92%, var(--socle-couleur-texte, #000000)); }
 .socle-topbar .socle-compte .socle-topbar-btn { font-size: .9rem; display: inline-flex; align-items: center; gap: .4rem; }
 /* Menu du site public (sous-menus compris). */
 .socle-topbar .socle-menu-module .dropdown-menu {
-    background: #ffffff; border: var(--socle-epaisseur-trait, 1px) solid var(--socle-couleur-bordure, #d9dde3);
+    background: #ffffff;
+    background: var(--socle-couleur-surface, #ffffff);
+    border: var(--socle-epaisseur-trait, 1px) solid var(--socle-couleur-bordure, #d9dde3);
     border-radius: var(--socle-arrondi, 8px);
 }
 .socle-topbar .socle-menu-module .dropdown-item { color: var(--socle-couleur-texte, #212529); }
-.socle-topbar .socle-menu-module .dropdown-item:hover { background: #eef2f7; }
+.socle-topbar .socle-menu-module .dropdown-item:hover { background: #eef2f7; background: color-mix(in srgb, var(--socle-couleur-surface, #ffffff) 92%, var(--socle-couleur-texte, #000000)); }
 .socle-topbar .socle-menu-module a.actif { background: rgba(255, 255, 255, .2); }
 /* Entete collant de l'editeur de pages : il se cale sous la barre fixe. */
 body.avec-barre .editor-topbar { top: var(--socle-topbar-hauteur, 46px); }
@@ -89,5 +97,6 @@ body.avec-barre .editor-topbar { top: var(--socle-topbar-hauteur, 46px); }
     background: color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 15%, transparent);
 }
 .socle-topbar .socle-mode-btn[aria-pressed="true"] {
-    background: var(--socle-couleur-primaire, #0d6efd); border-color: var(--socle-couleur-primaire, #0d6efd); color: #ffffff;
+    background: var(--socle-couleur-primaire, #0d6efd); border-color: var(--socle-couleur-primaire, #0d6efd);
+    color: #ffffff; color: var(--socle-topbar-texte, #ffffff);
 }
