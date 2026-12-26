@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org"
+<html th:attr="data-bs-theme=${@themeMode.valeur() == 'auto' ? 'light' : @themeMode.valeur()}, data-mode=${@themeMode.valeur() == 'auto' ? 'auto' : null}" xmlns:th="http://www.thymeleaf.org"
       xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout">
 <head>
+    <script th:src="@{/js/mode.js}"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title layout:title-pattern="$CONTENT_TITLE - ESN">ESN</title>

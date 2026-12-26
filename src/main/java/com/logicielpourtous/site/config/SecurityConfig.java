@@ -458,6 +458,8 @@ public class SecurityConfig {
             )
             .logout(logout -> logout
                 .permitAll()
+                // Le mode d'affichage suit le compte : le cookie du navigateur est efface a la deconnexion.
+                .deleteCookies("mode-affichage")
                 // Lit le marqueur de compte unique avant l'invalidation de la session (handlers ajoutes en premier).
                 .addLogoutHandler(new CompteUniqueLogoutHandler())
                 // Compte unique : page du site proposant de fermer aussi la session du portail Authelia.

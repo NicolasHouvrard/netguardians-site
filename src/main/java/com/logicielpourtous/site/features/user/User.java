@@ -69,6 +69,13 @@ public class User implements java.io.Serializable {
     public String getEmailVerificationToken() { return emailVerificationToken; }
     public void setEmailVerificationToken(String emailVerificationToken) { this.emailVerificationToken = emailVerificationToken; }
 
+    /** Mode d'affichage choisi : {@code clair}, {@code sombre}, {@code auto} ; nul tant que rien n'est choisi. */
+    @Column(name = "mode_affichage", length = 8)
+    private String modeAffichage;
+
+    public String getModeAffichage() { return modeAffichage; }
+    public void setModeAffichage(String modeAffichage) { this.modeAffichage = modeAffichage; }
+
     @Column(name = "last_login_ip", length = 45)
     private String lastLoginIp;
 

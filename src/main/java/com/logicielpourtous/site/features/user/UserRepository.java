@@ -1,6 +1,7 @@
 package com.logicielpourtous.site.features.user;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -63,4 +64,13 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByResetToken(String resetToken);
 
     Optional<User> findByEmailVerificationToken(String emailVerificationToken);
+
+    /** Preference de mode d'affichage du compte (nulle si aucun choix). */
+    @Query("SELECT u.modeAffichage FROM User u WHERE u.id = :id")
+    String findModeAffichageById(@Param("id") Long id);
+
+    /** Met a jour la seule preference de mode d'affichage ; aucun autre champ du compte n'est touche. */
+    @Modifying
+    @Query("UPDATE User u SET u.modeAffichage = :mode WHERE u.id = :id")
+    int mettreAJourModeAffichage(@Param("id") Long id, @Param("mode") String mode);
 }
