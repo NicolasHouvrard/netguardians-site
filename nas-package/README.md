@@ -5,6 +5,9 @@ connexion Headscale, détection du rôle (Maître = nom d'hôte `logipourtous`),
 Nginx local de bascule bleu-vert, Agent (service systemd, JRE embarqué) et première
 instance Docker de l'application. Design : `docs/superpowers/specs/2026-11-04-paquet-synology-nas-design.md`.
 
+> **Le Maître peut aussi tourner hors du NAS**, sur le VPS : un site en `APP_ROLE=MASTER`, avec Authelia et lldap, sans ce paquet. Voir `docs/exploitation-vps.md`
+> (passage en rôle MASTER, sauvegardes, mises à jour manuelles). Ce paquet reste la voie d'installation d'un NAS comme serveur du réseau.
+
 ## Arborescence
 
 | Chemin | Rôle |

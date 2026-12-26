@@ -21,3 +21,22 @@ services:
     volumes:
       - ./config:/config                 # configuration.yml + base SQLite (a SAUVEGARDER)
       - ./secrets:/secrets:ro            # un fichier par secret, droits 0400, jamais dans le depot
+
+  # Annuaire des utilisateurs : lldap, dans le MEME compose qu'Authelia. Authelia le joint par ldap://lldap:3890 sur le reseau Docker
+  # du compose : le port LDAP n'est donc PAS publie sur l'hote. Seule l'interface web est exposee, sur 127.0.0.1 (acces par tunnel SSH).
+  lldap:
+    image: lldap/lldap:stable            # epinglez un tag precis apres un « docker pull »
+    container_name: lldap
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:17170:17170"          # interface web d'administration : tunnel SSH seulement, jamais publique
+    environment:
+      TZ: Europe/Paris
+      LLDAP_LDAP_BASE_DN: dc=CHANGER_MOI,dc=com
+      # Secrets en fichiers (a verifier dans la documentation de la version de lldap installee).
+      LLDAP_JWT_SECRET_FILE: /secrets/jwt
+      LLDAP_KEY_SEED_FILE: /secrets/key_seed
+      LLDAP_LDAP_USER_PASS_FILE: /secrets/admin_pass
+    volumes:
+      - ./lldap/data:/data               # base SQLite de l'annuaire (a SAUVEGARDER)
+      - ./lldap/secrets:/secrets:ro      # jwt, key_seed, admin_pass : droits 0400, jamais dans le depot

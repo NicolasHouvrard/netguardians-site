@@ -16,7 +16,7 @@ les secrets : ils ne sont jamais écrits dans un fichier du dépôt).
 Le bouton « Se connecter avec le compte unique » n'apparaît que si les TROIS premières valeurs sont renseignées.
 Adresse de retour à déclarer dans Authelia : `https://<adresse-publique-du-serveur>/login/oauth2/code/authelia`.
 
-## Maître (NAS)
+## Maître
 
 Les trois propriétés ci-dessus (le Maître est aussi un client, avec ses propres identifiants, par exemple `site-maitre`), plus :
 

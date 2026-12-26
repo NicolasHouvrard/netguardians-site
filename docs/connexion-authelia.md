@@ -1,12 +1,15 @@
 # Connexion unique par Authelia et LDAP : procédure d'installation
 
 Objectif : une personne a UN identifiant et UN mot de passe pour tous les serveurs du site. Elle se connecte sur le
-portail `https://auth.logicielpourtous.com` (Authelia, sur le VPS, adossé au LDAP du NAS), puis arrive sur le serveur de
+portail `https://auth.logicielpourtous.com` (Authelia, sur le VPS, adossé à l'annuaire lldap hébergé au même endroit), puis arrive sur le serveur de
 sa société sans retaper son mot de passe. Les mots de passe ne sont jamais saisis dans le site lui-même.
+
+Exploitation courante du serveur (le Maître sur le VPS, sauvegardes, mises à jour) : voir `docs/exploitation-vps.md`.
 
 Architecture :
 
-- LDAP Synology (NAS, `100.64.0.2`) : annuaire des utilisateurs, joignable seulement par le réseau privé Tailscale/Headscale.
+- lldap (conteneur du même `compose.yml` qu'Authelia, sur le VPS) : annuaire des utilisateurs. Son port LDAP n'est joignable que par Authelia, sur
+  le réseau Docker du compose (aucun port publié) ; seule l'interface web écoute, sur `127.0.0.1`, et s'atteint par tunnel SSH.
 - Authelia (VPS, `100.64.0.3`) : portail et fournisseur OpenID Connect, derrière le Nginx du VPS.
 - Chaque serveur du site (Maître `https://master.logicielpourtous.com`, VPS, serveurs de partenaires et de clients) est un client
   OpenID Connect d'Authelia, avec son propre identifiant et son propre secret.
@@ -19,29 +22,33 @@ Ordre conseillé : 1, 2, 3, 4, 5, puis les tests de base (point 9) et la vérifi
 
 ---
 
-## 1. LDAP Synology (sur le NAS)
+## 1. Annuaire lldap (sur le VPS, dans le compose d'Authelia)
 
-1. Dans le Centre de paquets, ouvrir « Synology Directory Server » / « LDAP Server » (paquet déjà installé) et l'activer. Noter le
-   **DN de base** affiché (par exemple `dc=CHANGER_MOI,dc=local`).
-2. Dans le paquet, créer l'unité d'organisation ou le conteneur des utilisateurs (par défaut `cn=users`) et un groupe
-   `administrateurs` pour les administrateurs du site.
-3. Créer un compte de service `authelia` : c'est lui qu'Authelia utilise pour chercher les utilisateurs. Lui donner un mot de passe fort et
-   unique. **Deux options pour les mots de passe des utilisateurs** :
-   - **(a) retenue par défaut dans l'exemple (recommandée tant que l'outil de migration n'existe pas)** : la réinitialisation de mot de passe
-     par Authelia est désactivée (`password_reset.disable: true`) et le compte de service reste en **lecture seule**. Les mots de passe sont définis par
-     l'administration directement dans le LDAP. Le lien de réinitialisation par e-mail du site ne s'applique pas aux comptes du LDAP ;
-   - **(b)** activer la réinitialisation par Authelia (`disable: false`) ; elle s'exécute avec le compte de service, qui doit alors avoir une écriture
-     **limitée à l'attribut `userPassword`** (liste de contrôle d'accès du LDAP Synology/OpenLDAP), et **jamais** à `mail` ni aux autres attributs :
-     qui peut modifier l'e-mail d'un utilisateur peut prendre le compte du site correspondant.
-4. Créer les utilisateurs. Pour chacun : identifiant (`uid`), nom, et surtout l'attribut **`mail` obligatoire et unique**. Authelia accepte à la connexion
-   l'e-mail OU l'`uid`. Le site rattache la personne à son compte existant par l'e-mail. Ajouter les administrateurs au groupe `administrateurs`
-   (le LDAP Synology liste les membres d'un groupe par `memberUid`, c'est-à-dire par `uid`) : c'est ce groupe qui déclenche le double facteur obligatoire.
-5. **Réserver l'écriture à l'administration.** Celui qui peut modifier l'e-mail d'un utilisateur dans le LDAP peut prendre le compte
-   du site correspondant : seuls les administrateurs du NAS doivent pouvoir modifier l'annuaire, et les utilisateurs ne doivent pas pouvoir
-   changer leur propre e-mail.
-6. **Limiter l'accès au réseau privé** : n'écouter (ou n'autoriser dans le pare-feu du NAS) que l'interface Tailscale/Headscale ; aucune
-   redirection de port depuis Internet. Activer LDAPS (port 636) et exporter le certificat si Authelia doit le valider.
-7. Tester depuis le VPS (réseau privé actif) : une recherche LDAP avec le compte `authelia` doit retrouver un utilisateur et son `mail`.
+lldap est un annuaire LDAP léger. Il tourne dans le **même `compose.yml`** qu'Authelia (voir `docs/exemples/authelia/compose.exemple.yml`) : Authelia le
+joint par `ldap://lldap:3890` sur le réseau Docker du compose, sans publier le port LDAP sur l'hôte.
+
+1. **Secrets**, un fichier chacun dans `lldap/secrets/` (droits `0400`, dossier en `0700`), jamais dans le dépôt : `jwt` et `key_seed` (chaînes aléatoires
+   longues, par exemple `openssl rand -base64 48 | tr -d '\n'`) et `admin_pass` (mot de passe du compte `admin` de lldap, à saisir sans qu'il apparaisse
+   dans l'historique). Les variables `LLDAP_JWT_SECRET_FILE`, `LLDAP_KEY_SEED_FILE` et `LLDAP_LDAP_USER_PASS_FILE` du compose sont à vérifier dans la
+   documentation de la version de lldap installée.
+2. `docker compose up -d lldap`, puis `docker logs lldap` : aucune erreur.
+3. **Interface web par tunnel SSH** : depuis votre poste, `ssh -L 17170:127.0.0.1:17170 <utilisateur>@<serveur>`, puis `http://127.0.0.1:17170`. Connexion avec
+   l'identifiant `admin` et le mot de passe du fichier `admin_pass`. L'interface n'est jamais exposée sur Internet.
+4. **Compte de service `authelia`** : créer l'utilisateur `authelia`, avec un e-mail qui n'est celui d'aucune personne (par exemple
+   `authelia@service.invalid`, domaine réservé qui ne peut ni exister ni recevoir de courrier), le mettre dans le groupe **`lldap_password_manager`** (il peut
+   alors changer les mots de passe sans être administrateur de l'annuaire), et lui donner un mot de passe **identique au contenu du fichier
+   `secrets/ldap_password`** d'Authelia, écrit sans retour à la ligne (`printf '%s'`). Pour désactiver la réinitialisation de mot de passe par Authelia
+   (`password_reset.disable: true`), un compte du groupe `lldap_strict_readonly` suffit.
+5. **Utilisateurs** : pour chacun, identifiant (`uid`), nom et surtout l'**e-mail, obligatoire et unique**. Authelia accepte à la connexion l'e-mail OU
+   l'identifiant ; le site rattache la personne à son compte existant par l'e-mail. Créer un groupe `administrateurs` (nom exact utilisé par la politique
+   d'autorisation du point 5) et y mettre les administrateurs : c'est ce groupe qui déclenche le double facteur obligatoire.
+6. **Réserver l'écriture à l'administration.** Celui qui peut modifier l'e-mail d'un utilisateur de l'annuaire peut prendre le compte du site
+   correspondant : seuls les administrateurs de l'annuaire doivent y écrire, et les utilisateurs ne doivent pas pouvoir changer leur propre e-mail.
+7. **Ne pas publier le port LDAP.** Si un annuaire LDAP distant est préféré (par exemple un NAS), le joindre uniquement par un réseau privé, en `ldaps://`,
+   avec un certificat valide, et adapter l'`address` d'Authelia (point 2) ; l'implémentation `lldap` d'Authelia convient aux deux cas.
+8. Contrôle : après le démarrage d'Authelia (point 2), `docker logs authelia` ne doit signaler aucune erreur de connexion LDAP. Un mot de passe du compte de
+   service différent de celui du fichier `ldap_password` produit `invalid credentials` ; un nom d'hôte erroné (`ldap` au lieu de `lldap`) produit un échec de
+   résolution de nom qui fait redémarrer Authelia en boucle.
 
 ## 2. Authelia sur le VPS (4.39 ou plus récent)
 
@@ -56,16 +63,16 @@ Fichiers de départ : `compose.exemple.yml` et `configuration.exemple.yml`.
    puis renommer `secrets/private.pem` en `secrets/oidc_jwks_rsa.pem` (et supprimer `public.pem`, inutile). (`openssl rand -hex 64` et
    `openssl genrsa -out oidc_jwks_rsa.pem 4096` conviennent aussi.) Le tag `4.39.28` était la dernière 4.39 connue à la rédaction : vérifiez-le avec
    `docker pull authelia/authelia:4.39.28`, sinon prenez la dernière 4.39.x.
-3. Copier `configuration.exemple.yml` vers `config/configuration.yml` et renseigner : DN de base LDAP (remplacer `CHANGER_MOI` par le vôtre), adresse
-   `ldaps://100.64.0.2:636` (adresse privée du NAS), nom du groupe des administrateurs, SMTP. Points à connaître :
-   - **Identifiant et groupes** : `attributes.username` vaut `uid`, la connexion accepte l'e-mail ou l'`uid` (`users_filter`), et les groupes sont trouvés par
-     `memberUid` (`groups_filter`). Il ne faut pas mettre `mail` comme `username` : `memberUid` contient l'`uid`, le groupe des administrateurs ne serait
-     alors jamais trouvé et le double facteur ne leur serait **jamais exigé**, sans erreur visible. Vérifier les classes d'objets et les attributs réels
-     avec un `ldapsearch` sur le NAS.
-   - **Certificat du LDAP** : le certificat du NAS doit couvrir l'adresse utilisée (ou poser `tls.server_name`). `tls.certificate_chain` sert à présenter un
-     certificat *client*, pas à faire confiance à une autorité ; pour une autorité privée, voir `certificates_directory` dans la documentation d'Authelia 4.39 (à vérifier).
-     Éviter `skip_verify: true`.
-   - **Mots de passe** : `password_reset.disable` et `password_change.disable` valent `true` (option (a) du point 1).
+3. Copier `configuration.exemple.yml` vers `config/configuration.yml` et renseigner : DN de base LDAP (remplacer `CHANGER_MOI` par le vôtre, le même que
+   `LLDAP_LDAP_BASE_DN`), adresse `ldap://lldap:3890` (nom du conteneur lldap), nom du groupe des administrateurs, SMTP. Points à connaître :
+   - **Identifiant et groupes** : `implementation: lldap` fournit les filtres adaptés. La connexion accepte l'e-mail ou l'identifiant (`uid`), et les groupes
+     sont lus par l'attribut `member`. Si un autre annuaire LDAP est utilisé, vérifier les classes d'objets et les attributs réels avec un `ldapsearch`,
+     et ne pas mettre `mail` comme `username` : le groupe des administrateurs ne serait alors jamais trouvé et le double facteur ne leur serait **jamais
+     exigé**, sans erreur visible.
+   - **Mots de passe** : avec l'exemple fourni, `password_reset.disable` et `password_change.disable` valent `false`, ce qui suppose le compte de service dans le
+     groupe `lldap_password_manager` (point 1). Pour les désactiver, les mettre à `true` et réduire le compte à `lldap_strict_readonly`.
+   - **Redémarrage** : Authelia ne relit sa configuration qu'au redémarrage (`docker compose restart authelia`) : `docker compose up -d` seul ne la
+     recharge pas si le conteneur n'a pas changé.
    - **Sessions** : le cookie est limité au portail `auth.logicielpourtous.com` (à vérifier avec la documentation d'Authelia de votre version, 4.39) ; il n'y a
      pas de `default_redirection_url` (inutile ici, et elle doit appartenir au domaine du cookie). « Se souvenir de moi » est désactivé (`remember_me: -1`) : la
      déconnexion n'étant que locale (point 7), une session longue sur un poste partagé resterait ouverte ; on peut accepter une durée courte si le
@@ -81,7 +88,9 @@ Fichiers de départ : `compose.exemple.yml` et `configuration.exemple.yml`.
      (la commande affiche le secret en clair et son empreinte : l'empreinte `$pbkdf2-sha512$...` va dans `client_secret` du fichier
      de configuration ; le secret en clair va uniquement dans les propriétés du serveur concerné, point 4) ;
    - `redirect_uris` : exactement `https://<adresse-publique-du-serveur>/login/oauth2/code/authelia` (pour le Maître :
-     `https://master.logicielpourtous.com/login/oauth2/code/authelia`) ;
+     `https://master.logicielpourtous.com/login/oauth2/code/authelia`). **Si un même site est joint par plusieurs adresses** (par exemple l'adresse publique de
+     l'application ET celle du Maître sur la même instance), la liste doit contenir **chaque** adresse de retour : Authelia refuse la connexion sur un hôte
+     absent de la liste (`redirect_uri ... did not match` dans `docker logs authelia`). Lors d'une modification, **ajouter** une adresse sans remplacer les autres ;
    - `scopes` : `openid`, `email`, `profile` ;
    - PKCE exigé : `require_pkce: true` et `pkce_challenge_method: 'S256'`. Le site envoie PKCE `S256` pour le fournisseur `authelia` (résolveur de requêtes d'autorisation dédié) ;
      contrôlez-le au premier essai : si Authelia refuse l'autorisation pour une raison de PKCE, la requête n'envoie pas `code_challenge` ;
@@ -328,9 +337,8 @@ ne casse pas la connexion locale.
 
 À faire avant d'ajouter la moindre propriété Authelia au site (ordre conseillé : après les points 1 à 3, avant le point 10).
 
-1. **Réseau privé, depuis le VPS** : `docker run --rm busybox nc -zv 100.64.0.2 636` doit répondre « open ». Refaire le test **depuis le conteneur
-   Authelia** une fois démarré (`docker compose exec authelia ...` si l'image contient l'outil, sinon un conteneur de test sur le même réseau Docker) : un conteneur peut ne pas
-   atteindre l'interface Tailscale de l'hôte si le routage ou la traduction d'adresses n'est pas en place.
+1. **Annuaire, depuis le réseau du compose** : lldap doit tourner (`docker compose ps`) et `docker logs lldap` ne doit montrer aucune erreur. Authelia le joint par son nom
+   de conteneur : un nom erroné (`ldap` au lieu de `lldap`) se voit tout de suite dans `docker logs authelia` (échec de résolution de nom, redémarrage en boucle).
 2. **Validation de la configuration** : `docker compose run --rm authelia authelia validate-config --config /config/configuration.yml` ne doit signaler aucune erreur
    (la commande ne teste pas la connexion LDAP ni SMTP ; confirmez-la avec `authelia validate-config --help` si elle diffère dans votre version).
 3. **Démarrage et journaux** : `docker compose up -d`, puis `docker compose logs authelia` : pas d'erreur de configuration, ni de connexion au LDAP ou au SMTP.

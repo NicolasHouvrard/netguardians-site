@@ -10,44 +10,26 @@ server:
 log:
   level: info
 
-# --- Annuaire : LDAP du NAS, joint par le reseau prive uniquement ---------------------------------------
+# --- Annuaire : lldap (conteneur du meme compose), joint par le reseau Docker du compose -----------------
 authentication_backend:
   refresh_interval: '5m'
-  # OPTION (a) RETENUE PAR DEFAUT : reinitialisation et changement de mot de passe par Authelia DESACTIVES. Les mots de passe sont
-  # definis par l'administration dans le LDAP, et le compte de service ci-dessous reste en lecture seule.
-  # Option (b) : mettre « disable: false » ET donner au compte de service une ecriture LIMITEE a l'attribut userPassword
-  # (ACL du LDAP), JAMAIS a « mail » ni aux autres attributs (voir docs/connexion-authelia.md, point 1).
+  # Avec lldap, le compte de service « authelia » est membre du groupe « lldap_password_manager » : il peut changer les mots de
+  # passe (reinitialisation par Authelia) sans etre administrateur de l'annuaire. Pour une reinitialisation desactivee, mettre
+  # « disable: true » et reduire le compte de service a « lldap_strict_readonly » (voir docs/connexion-authelia.md, point 1).
   password_reset:
-    disable: true
+    disable: false
   password_change:
-    disable: true
+    disable: false
   ldap:
-    implementation: custom                  # sans valeurs par defaut : toutes les cles ci-dessous doivent etre posees
-    address: 'ldaps://100.64.0.2:636'       # adresse privee du NAS (Tailscale/Headscale), jamais une adresse publique
+    implementation: lldap                   # valeurs par defaut adaptees a lldap (filtres, attributs, ou=people / ou=groups)
+    address: 'ldap://lldap:3890'            # nom du conteneur lldap sur le reseau du compose ; port LDAP non publie sur l'hote
     timeout: '5s'
-    start_tls: false
-    tls:
-      skip_verify: false                    # a eviter a true
-      # Le certificat du NAS doit couvrir cette adresse (SAN) ; sinon indiquez le nom qu'il porte :
-      # server_name: 'CHANGER_MOI.nas.local'
-      # NB : tls.certificate_chain / tls.private_key servent a presenter un certificat CLIENT, pas a faire confiance a une autorite.
-      # Pour une autorite privee (certificat du NAS auto-signe), voir la cle de premier niveau « certificates_directory »
-      # de la documentation d'Authelia 4.39 (a verifier) et y deposer le certificat de l'autorite.
-    base_dn: 'dc=CHANGER_MOI,dc=local'      # base DN affichee par le paquet LDAP de Synology
-    additional_users_dn: 'cn=users'
-    additional_groups_dn: 'cn=groups'
-    # Connexion par e-mail OU par uid. Groupes par memberUid (attribut des membres dans le LDAP Synology), qui contient l'UID :
-    # c'est pourquoi attributes.username doit etre « uid ». Avec « mail » ici, le groupe des administrateurs ne serait jamais
-    # trouve et le double facteur ne leur serait JAMAIS exige, sans aucune erreur visible.
-    users_filter: '(&(|({username_attribute}={input})({mail_attribute}={input}))(objectClass=posixAccount))'
-    groups_filter: '(&(memberUid={username})(objectClass=posixGroup))'
-    attributes:
-      username: 'uid'
-      mail: 'mail'                           # l'e-mail de l'annuaire fait foi pour le rattachement au compte du site
-      display_name: 'cn'
-      group_name: 'cn'
-    user: 'uid=authelia,cn=users,dc=CHANGER_MOI,dc=local'   # compte de service dedie, LECTURE SEULE (option a)
-    # le mot de passe vient de AUTHELIA_AUTHENTICATION_BACKEND_LDAP_PASSWORD_FILE
+    start_tls: false                        # le trafic reste sur le reseau Docker du compose ; pour un LDAP distant, utilisez ldaps://
+    base_dn: 'dc=CHANGER_MOI,dc=com'        # le meme que LLDAP_LDAP_BASE_DN dans le compose
+    # Connexion par e-mail OU par identifiant (uid) : le comportement par defaut de l'implementation lldap. Les groupes sont lus par
+    # l'attribut « member ». L'e-mail de l'annuaire fait foi pour le rattachement au compte du site : il doit etre unique.
+    user: 'uid=authelia,ou=people,dc=CHANGER_MOI,dc=com'   # compte de service dedie, membre de lldap_password_manager
+    # le mot de passe vient de AUTHELIA_AUTHENTICATION_BACKEND_LDAP_PASSWORD_FILE (meme valeur que dans lldap, sans retour a la ligne)
 
 # Usage OpenID Connect seul : l'acces des clients du site est gouverne par authorization_policies (plus bas), pas par des
 # regles access_control (qui servent a proteger des sites derriere Authelia par Nginx). On garde donc « deny » sans regle.
@@ -117,7 +99,9 @@ identity_providers:
             subject: 'group:administrateurs'      # groupe LDAP des administrateurs (cn du groupe ; CHANGER_MOI si different)
 
     clients:
-      # --- Le Maitre (NAS) ---
+      # --- Le Maitre ---
+      # Si le meme site est joint par plusieurs adresses (par exemple l'adresse publique de l'application ET celle du Maitre), la liste
+      # « redirect_uris » du client doit contenir CHAQUE adresse de retour : une adresse absente refuse la connexion sur cet hote.
       - client_id: 'site-maitre'
         client_name: 'Site - Maitre'
         client_secret: '$pbkdf2-sha512$310000$CHANGER_MOI_EMPREINTE_DU_SECRET_DU_MAITRE'   # EMPREINTE (hash), jamais le secret en clair
