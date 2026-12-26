@@ -28,18 +28,22 @@ public class AccueilController {
 
 	@GetMapping("/accueil")
 	public String accueil(@RequestParam(name = "q", defaultValue = "") String q,
-			HttpServletRequest requete,
+			@RequestParam(name = "espace", required = false) String espace, HttpServletRequest requete,
 			@ModelAttribute(name = "apps", binding = false) Apps apps, Model model) {
 		String motif = normaliser(q);
-		List<TuileApp> grille = apps.tuiles().stream()
+		// Seule la valeur exacte « client » filtre ; toute autre valeur est ignorée et n'est jamais renvoyée.
+		boolean espaceClient = "client".equals(espace);
+		List<TuileApp> grille = (espaceClient ? apps.tuilesClient() : apps.tuiles()).stream()
 				.filter(t -> motif.isEmpty() || normaliser(t.libelle()).contains(motif)).toList();
 		model.addAttribute("tuilesGrille", grille);
 		model.addAttribute("q", q);
+		model.addAttribute("espaceClient", espaceClient);
 		if (HtmxRequetes.fragmentSeulement(requete)) {
 			return "socle/accueil :: grille";
 		}
-		model.addAttribute("titre", "Accueil");
-		model.addAttribute("moduleActif", "Accueil");
+		String titre = espaceClient ? "Mon espace client" : "Accueil";
+		model.addAttribute("titre", titre);
+		model.addAttribute("moduleActif", titre);
 		return "socle/accueil";
 	}
 

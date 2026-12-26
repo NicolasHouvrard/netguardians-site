@@ -23,6 +23,7 @@ import com.logicielpourtous.site.features.commun.ServerRole;
 import com.logicielpourtous.site.features.commun.ServerRoleProperties;
 import com.logicielpourtous.site.features.plateforme.NavigationService.Tuile;
 import com.logicielpourtous.site.sdk.ManifestePlugin;
+import com.logicielpourtous.site.sdk.ZoneNavigation;
 
 /**
  * Expose à tous les écrans l'attribut {@code apps}, utilisé par le menu d'applications du socle. L'objet est PARESSEUX :
@@ -168,6 +169,8 @@ public class AppsAdvice {
 
 		private List<TuileApp> tuiles;
 
+		private List<TuileApp> tuilesClient;
+
 		/** {@code navigation} nul : plateforme désactivée. */
 		Apps(NavigationService navigation, boolean maitre, AdminPrincipalCourant adminPrincipal) {
 			this.navigation = navigation;
@@ -220,6 +223,34 @@ public class AppsAdvice {
 				tuiles = List.copyOf(liste);
 			}
 			return tuiles;
+		}
+
+		/**
+		 * Applications de l'espace client : tuiles du socle de cet espace filtrées par rôle (jamais pour un
+		 * administrateur), puis tuiles de plugins de zone CLIENT. Ne modifie pas {@link #tuiles()}. Une erreur de
+		 * lecture des plugins les omet seulement (échec fermé).
+		 */
+		public synchronized List<TuileApp> tuilesClient() {
+			if (tuilesClient == null) {
+				Set<String> roles = rolesCourants();
+				List<TuileApp> liste = new ArrayList<>();
+				if (!roles.contains("ROLE_ADMIN")) {
+					TUILES_ESPACE.stream().filter(t -> t.roles().stream().anyMatch(roles::contains))
+							.forEach(t -> liste.add(t.tuile()));
+					if (navigation != null) {
+						try {
+							navigation.tuilesAutorisees(null).stream()
+									.filter(t -> t.zone() == ZoneNavigation.CLIENT && t.url() != null)
+									.map(TuileApp::depuis).forEach(liste::add);
+						}
+						catch (RuntimeException e) {
+							log.warn("Espace client : lecture des applications de plugins en échec, omises", e);
+						}
+					}
+				}
+				tuilesClient = List.copyOf(liste);
+			}
+			return tuilesClient;
 		}
 
 		/** Échec fermé : sans vérificateur, ou si la vérification échoue, la réponse est non. */

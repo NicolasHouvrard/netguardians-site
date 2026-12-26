@@ -179,6 +179,61 @@ class AccueilControllerTest {
 				.contains("Facturation");
 	}
 
+	private String pageClient(String url, boolean htmx) throws Exception {
+		var req = get(url).with(user(compte("CLIENT")));
+		if (htmx) {
+			req = req.header("HX-Request", "true");
+		}
+		return mvc.perform(req).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+	}
+
+	private void pluginsClientEtPartenaire() {
+		when(navigation.tuilesAutorisees(null)).thenReturn(List.of(
+				new Tuile("devis", "Mes devis", "file-text", "/liste", ZoneNavigation.CLIENT, "1.0.0", "vert"),
+				tuile("Clients du partenaire", "people", "orange")));
+	}
+
+	@Test
+	void espaceClient_neMontreQueLesApplicationsDeLEspaceClient() throws Exception {
+		pluginsClientEtPartenaire();
+		String html = pageClient("/accueil?espace=client", false);
+		// Le menu d'applications de la barre (hors grille) n'est pas concerne par le filtre : on ne juge que la grille.
+		String grille = html.substring(html.indexOf("id=\"grille-apps\""));
+		assertThat(html).contains("Mon espace client");
+		assertThat(grille).contains("Mon profil").contains("Mes devis").doesNotContain("Clients du partenaire");
+		// Sans filtre, la grille complete reste servie.
+		String complete = pageClient("/accueil", false);
+		assertThat(complete.substring(complete.indexOf("id=\"grille-apps\""))).contains("Clients du partenaire");
+	}
+
+	@Test
+	void espaceInconnu_estIgnore() throws Exception {
+		pluginsClientEtPartenaire();
+		String valeur = "<script>alert(1)</script>";
+		String html = page("/accueil?espace=" + valeur, false);
+		assertThat(html.substring(html.indexOf("id=\"grille-apps\""))).contains("Clients du partenaire")
+				.contains("Fiches clients");
+		assertThat(html).doesNotContain(valeur).doesNotContain("alert(1)").doesNotContain("Mon espace client");
+	}
+
+	@Test
+	void espaceClientSansFragmentHtmx_etAvecFragment() throws Exception {
+		pluginsClientEtPartenaire();
+		String complete = pageClient("/accueil?espace=client", false);
+		assertThat(complete).contains("<html").contains("id=\"grille-apps\"");
+		assertThat(complete.substring(complete.indexOf("id=\"grille-apps\""))).doesNotContain("Clients du partenaire");
+		String fragment = pageClient("/accueil?espace=client", true);
+		assertThat(fragment).contains("id=\"grille-apps\"").contains("Mon profil").contains("Mes devis")
+				.doesNotContain("<html").doesNotContain("Clients du partenaire");
+	}
+
+	@Test
+	void rechercheEtFiltreSeCombinent() throws Exception {
+		pluginsClientEtPartenaire();
+		String html = pageClient("/accueil?espace=client&q=profil", true);
+		assertThat(html).contains("Mon profil").doesNotContain("Mes comptes").doesNotContain("Mes devis");
+	}
+
 	private CustomUserDetails compte(String role) {
 		Tenant tenant = new Tenant();
 		tenant.setName("Test Tenant");

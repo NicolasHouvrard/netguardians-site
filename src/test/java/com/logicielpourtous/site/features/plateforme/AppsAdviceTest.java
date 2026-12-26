@@ -261,4 +261,60 @@ class AppsAdviceTest {
 			throw new IllegalStateException("panne");
 		}).apps().tuiles()).extracting(TuileApp::url).doesNotContain("/intra/demandes-partenariat");
 	}
+
+	private static NavigationService navigationAvecPlugins() {
+		NavigationService navigation = mock(NavigationService.class);
+		when(navigation.tuilesAutorisees(null)).thenReturn(List.of(
+				new Tuile("devis", "Mes devis", "file-text", "/liste", ZoneNavigation.CLIENT, "1.0.0"),
+				new Tuile("clients", "Clients", "people", "/liste", ZoneNavigation.PARTENAIRE, "1.0.0")));
+		return navigation;
+	}
+
+	@Test
+	void tuilesClient_clientVoitSesApplicationsEtLesTuilesDePluginsDeZoneClient() {
+		connecte("ROLE_CLIENT");
+
+		List<TuileApp> tuiles = apps(navigationAvecPlugins()).tuilesClient();
+
+		assertThat(tuiles).extracting(TuileApp::libelle).containsExactly("Mon profil", "Mes comptes", "Mes devis");
+	}
+
+	@Test
+	void tuilesClient_gestionnaireVoitAussiMaSocieteEtMesCollaborateurs() {
+		connecte("ROLE_GESTIONNAIRE");
+
+		assertThat(apps(navigationVide()).tuilesClient()).extracting(TuileApp::libelle).contains("Ma société",
+				"Mes collaborateurs");
+	}
+
+	@Test
+	void tuilesClient_administrateurNAPasDEspaceClient() {
+		connecte("ROLE_ADMIN", "ROLE_CLIENT");
+
+		assertThat(apps(navigationAvecPlugins()).tuilesClient()).isEmpty();
+	}
+
+	@Test
+	void tuilesClient_sansPlateformeEtEnCasDeFailure() {
+		connecte("ROLE_CLIENT");
+		NavigationService enEchec = mock(NavigationService.class);
+		when(enEchec.tuilesAutorisees(null)).thenThrow(new IllegalStateException("boum"));
+
+		assertThat(apps(null).tuilesClient()).extracting(TuileApp::libelle).containsExactly("Mon profil", "Mes comptes");
+		assertThat(apps(enEchec).tuilesClient()).extracting(TuileApp::libelle).containsExactly("Mon profil",
+				"Mes comptes");
+	}
+
+	@Test
+	void tuiles_inchangeeParTuilesClient() {
+		connecte("ROLE_CLIENT");
+		Apps apps = apps(navigationAvecPlugins());
+		List<TuileApp> avant = apps.tuiles();
+
+		apps.tuilesClient();
+
+		assertThat(apps.tuiles()).isEqualTo(avant);
+		assertThat(avant).extracting(TuileApp::libelle).containsExactly("Mes devis", "Clients", "Mon profil",
+				"Mes comptes");
+	}
 }

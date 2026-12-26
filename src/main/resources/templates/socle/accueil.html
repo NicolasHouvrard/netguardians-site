@@ -6,7 +6,7 @@
     <div class="socle-accueil-recherche mb-3">
         <input type="search" name="q" class="form-control" placeholder="Rechercher une application" autofocus
                autocomplete="off" aria-label="Rechercher une application" th:value="${q}"
-               hx-get="/accueil" hx-trigger="keyup changed delay:150ms, search" hx-target="#grille-apps"
+               hx-get="/accueil" th:attr="hx-get=${espaceClient} ? '/accueil?espace=client' : '/accueil'" hx-trigger="keyup changed delay:150ms, search" hx-target="#grille-apps"
                hx-swap="outerHTML" hx-push-url="false">
     </div>
     <div th:replace="~{socle/accueil :: grille}"></div>
