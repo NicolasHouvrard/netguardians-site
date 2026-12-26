@@ -14,17 +14,15 @@ import org.junit.jupiter.api.Test;
 /** Garde-fou de derive : socle.css et les cles du theme doivent rester alignes. */
 class ThemeSocleCssTest {
 
-    /** Les trois reglages a choix ne sont pas des variables CSS : ils sont consommes via les variables DERIVEES (ThemeValeurs.variablesDerivees). */
-    private static final Set<String> CLES_SANS_USAGE_CSS = Set.of(
-            "liste-densite", "liste-lignes-alternees", "fiche-statut-style");
-
     /**
-     * Cles ajoutees par le chantier des themes clair et sombre. Les cles {@code sombre-*} ne sont jamais des variables
-     * CSS sous leur nom : le bloc sombre de theme.css redefinit les variables de la cle claire. {@code mode-defaut} est
-     * lu par le serveur (mode d'affichage initial), jamais par une feuille de style.
+     * Les trois reglages a choix ne sont pas des variables CSS : ils sont consommes via les variables DERIVEES
+     * (ThemeValeurs.variablesDerivees). Les cles {@code sombre-*} ne sont jamais des variables CSS sous leur nom : le bloc
+     * sombre de theme.css redefinit les variables de la cle claire. {@code mode-defaut} est lu par le serveur (mode
+     * d'affichage initial), jamais par une feuille de style.
      */
-    private static boolean sansUsageCssPourLInstant(String cle) {
-        return cle.equals("mode-defaut") || cle.startsWith("sombre-");
+    private static boolean exemptee(String cle) {
+        return Set.of("liste-densite", "liste-lignes-alternees", "fiche-statut-style", "mode-defaut").contains(cle)
+                || cle.startsWith("sombre-");
     }
 
     private static String socleCss() throws Exception {
@@ -73,6 +71,68 @@ class ThemeSocleCssTest {
     }
 
     @Test
+    void barre_toutesLesReglesSontCadreesSousLaBarre() throws Exception {
+        String css = barreCss().replaceAll("(?s)/\\*.*?\\*/", "");
+        Matcher m = Pattern.compile("([^{}]+)\\{[^{}]*\\}").matcher(css);
+        int regles = 0;
+        while (m.find()) {
+            regles++;
+            for (String sel : m.group(1).split(",")) {
+                String s = sel.trim();
+                assertThat(s.matches("\\.socle-topbar(?:[\\s.:>+~\\[].*)?") || s.matches("body\\.avec-barre(?:[\\s.:>+~\\[].*)?"))
+                        .as("selecteur non cadre sous la barre dans barre.css : " + s).isTrue();
+            }
+        }
+        assertThat(regles).isGreaterThan(5);
+    }
+
+    @Test
+    void chaqueCleDuThemeEstConsommeeOuExplicitementExemptee() throws Exception {
+        Set<String> utilisees = variablesUtilisees(socleCss());
+        utilisees.addAll(variablesUtilisees(barreCss()));
+        utilisees.addAll(variablesUtilisees(ressource("/static/css/pont-theme.css")));
+        for (String cle : ThemeValeurs.cles()) {
+            if (!exemptee(cle)) {
+                assertThat(utilisees).as("la cle de theme --socle-" + cle + " n'est utilisee nulle part dans socle.css, barre.css ni pont-theme.css").contains(cle);
+            }
+        }
+        for (String nom : ThemeValeurs.nomsVariablesDerivees()) {
+            assertThat(utilisees).as("la variable derivee --socle-" + nom + " n'est utilisee nulle part").contains(nom);
+        }
+    }
+
+    @Test
+    void socleCssNeDefinitAucuneVariableDuThemeEtLesPolicesSontRelatives() throws Exception {
+        String css = socleCss();
+        assertThat(css).doesNotContain("--socle-couleur-primaire:").doesNotContain("--socle-primaire");
+        assertThat(css).doesNotContain("url('/css/fonts/").doesNotContain("@font-face");
+    }
+
+    @Test
+    void pontTheme_toutesLesReglesSousUneDesTroisRacines() throws Exception {
+        String css = ressource("/static/css/pont-theme.css").replaceAll("(?s)/\\*.*?\\*/", "");
+        Matcher m = Pattern.compile("([^{}]+)\\{[^{}]*\\}").matcher(css);
+        int regles = 0;
+        while (m.find()) {
+            regles++;
+            for (String sel : m.group(1).split(",(?![^(]*\\))")) {
+                String s = sel.trim();
+                assertThat(s.matches("(?:body\\.avec-barre|body\\.socle|\\.apercu-socle)(?:[\\s.:>+~\\[].*)?"))
+                        .as("selecteur non cadre sous une des trois racines dans pont-theme.css : " + s).isTrue();
+            }
+        }
+        assertThat(regles).isGreaterThan(1);
+        assertThat(css).as("couleur des liens posee directement")
+                .containsPattern("body\\.avec-barre a:where\\(:not\\([^{]*\\.btn[^{]*\\.socle-topbar \\*\\)\\)\\s*\\{[^}]*color:\\s*var\\(--socle-couleur-primaire")
+                .containsPattern(":hover\\s*\\{[^}]*color-mix");
+        for (String variable : new String[] {"--bs-body-font-family", "--bs-body-font-size", "--bs-body-color", "--bs-body-bg",
+                "--bs-border-color", "--bs-border-radius", "--bs-link-color", "--bs-btn-bg", "--bs-btn-border-color",
+                "--bs-btn-hover-bg", "--bs-btn-hover-border-color", "--bs-btn-active-bg", "--bs-btn-border-radius"}) {
+            assertThat(css).as("variable Bootstrap non reglee : " + variable).contains(variable + ":");
+        }
+    }
+
+    @Test
     void socleCss_plusDeBlancDePanneauEnDurHorsRepli() throws Exception {
         String css = socleCss().replaceAll("(?s)/\\*.*?\\*/", "");
         assertThat(verifierBlancsEnDur(css)).isGreaterThan(0);
@@ -109,6 +169,11 @@ class ThemeSocleCssTest {
     void barre_boutonsDeModeDerivesDuTheme() throws Exception {
         String css = barreCss();
         assertThat(css).contains("color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 15%, transparent)");
+        assertThat(css).contains("color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 40%, transparent)");
+        Matcher m = Pattern.compile("\\.socle-mode-btn \\{([^{}]*)\\}").matcher(css);
+        assertThat(m.find()).isTrue();
+        assertThat(m.group(1)).as("texte du bouton de mode sur la couleur de la barre")
+                .contains("color: var(--socle-topbar-texte, #ffffff)").doesNotContain("color: var(--socle-couleur-texte");
     }
 
     private static final String[] RACINES = {"body.avec-barre", "body.socle", ".apercu-socle"};
@@ -131,7 +196,7 @@ class ThemeSocleCssTest {
                 "--bs-list-group-border-color", "--bs-secondary-color", "--bs-secondary-bg", "--bs-tertiary-bg"}) {
             assertThat(css).as("variable Bootstrap non reglee : " + v).contains(v + ":");
         }
-        for (String champ : new String[] {".form-control", ".form-select"}) {
+        for (String champ : new String[] {".form-control", ".form-select", ".input-group-text"}) {
             assertThat(css).as("champ de formulaire non couvert : " + champ).contains(champ);
         }
     }
@@ -139,11 +204,15 @@ class ThemeSocleCssTest {
     @Test
     void pont_utilitairesEtRepli() throws Exception {
         String css = pontSansCommentaires();
-        for (String u : new String[] {".bg-white", ".bg-light", ".text-muted"}) {
-            Matcher m = Pattern.compile(Pattern.quote(u) + "[^{}]*\\{([^{}]*)\\}").matcher(css);
-            assertThat(m.find()).as("utilitaire absent : " + u).isTrue();
-            assertThat(m.group(1)).as("utilitaire " + u + " sans variable du theme").contains("var(--socle-couleur-");
-            assertThat(m.group(1)).as("utilitaire " + u + " sans couleur de repli").containsPattern("#[0-9a-fA-F]{6}|rgba\\(");
+        String[][] attendus = {{".bg-white", "background-color: #ffffff !important;"}, {".bg-light", "background-color: #f8f9fa !important;"},
+                {".text-muted", "color: rgba(33, 37, 41, .75) !important;"}};
+        for (String[] u : attendus) {
+            Matcher m = Pattern.compile(Pattern.quote(u[0]) + "[^{}]*\\{([^{}]*)\\}").matcher(css);
+            assertThat(m.find()).as("utilitaire absent : " + u[0]).isTrue();
+            assertThat(m.group(1)).as("utilitaire " + u[0] + " sans variable du theme").contains("var(--socle-couleur-");
+            assertThat(m.group(1)).as("utilitaire " + u[0] + " : repli de Bootstrap attendu, declare avant la variable")
+                    .contains(u[1]);
+            assertThat(m.group(1).indexOf(u[1])).isLessThan(m.group(1).indexOf("var(--socle-couleur-"));
         }
     }
 

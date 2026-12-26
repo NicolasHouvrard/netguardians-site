@@ -88,8 +88,10 @@ body.avec-barre .editor-topbar { top: var(--socle-topbar-hauteur, 46px); }
 /* Choix du mode d'affichage (automatique, clair, sombre). */
 .socle-topbar .socle-mode-choix { display: flex; gap: .25rem; }
 .socle-topbar .socle-mode-btn {
-    background: transparent; color: var(--socle-couleur-texte, #212529);
-    border: var(--socle-epaisseur-trait, 1px) solid var(--socle-couleur-bordure, #d9dde3);
+    background: transparent;
+    color: #ffffff; color: var(--socle-topbar-texte, #ffffff);
+    border: var(--socle-epaisseur-trait, 1px) solid rgba(255, 255, 255, .4);
+    border: var(--socle-epaisseur-trait, 1px) solid color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 40%, transparent);
     border-radius: var(--socle-arrondi, 8px); padding: .2rem .5rem; font-size: .8rem; line-height: 1.2;
 }
 .socle-topbar .socle-mode-btn:hover {
