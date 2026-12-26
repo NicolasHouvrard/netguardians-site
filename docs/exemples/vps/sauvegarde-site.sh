@@ -3,8 +3,8 @@
 # Installation : /usr/local/sbin/sauvegarde-site.sh (chmod 700), declenchement par /etc/cron.d (voir docs/exploitation-vps.md).
 # Aucun secret ici : la phrase de passe est lue dans un fichier reserve a root (jamais dans le depot).
 set -euo pipefail
-D=$(date +%F); R=/home/ubuntu/sauvegardes; P=/root/.sauvegarde-phrase
-umask 077; mkdir -p "$R"
+D=$(date +%F); R=/var/backups/site; P=/root/.sauvegarde-phrase
+umask 077; install -d -o root -g root -m 0700 "$R"   # dossier entierement a root : aucun compte ne peut y substituer un fichier
 chiffrer() { gpg --batch --yes --pinentry-mode loopback --passphrase-file "$P" --symmetric --cipher-algo AES256 -o "$1"; }
 
 docker exec site-postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc site' | chiffrer "$R/site-$D.dump.gpg"
@@ -15,5 +15,4 @@ tar czf - --exclude=site-data/postgres -C /var/lib site-data | chiffrer "$R/site
 # garde-fou : une sauvegarde vide est une erreur
 for f in "$R"/*-$D.*.gpg; do [ -s "$f" ] || { echo "VIDE: $f" >&2; exit 1; }; done
 find "$R" -name '*.gpg' -mtime +7 -delete
-find -P "$R" -maxdepth 1 -type f -name '*.gpg' -exec chown ubuntu:ubuntu {} + -exec chmod 600 {} +
 echo "OK $D"

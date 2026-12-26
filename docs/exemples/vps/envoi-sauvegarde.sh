@@ -4,7 +4,7 @@
 # il ne peut ni y creer de lien symbolique, ni remplacer un fichier, ni detourner les operations faites ici en root.
 # Installation : /usr/local/sbin/envoi-sauvegarde.sh (chmod 700), cron apres la sauvegarde (voir docs/exploitation-vps.md).
 set -euo pipefail
-S=/home/ubuntu/sauvegardes; E=/srv/envoi-sauvegarde
+S=/var/backups/site; E=/srv/envoi-sauvegarde
 install -d -o root -g sauvegarde -m 0750 "$E"
 for f in "$S"/*.gpg; do
   # uniquement de vrais fichiers reguliers : jamais de lien symbolique
