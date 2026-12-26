@@ -20,16 +20,20 @@
     <style>
         .intra-topnav {
             background: #0f172a;
+            background: color-mix(in srgb, var(--socle-topbar-fond, #0f172a) 88%, #000000);
             border-bottom: 1px solid rgba(255,255,255,.07);
+            border-bottom: 1px solid color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 12%, transparent);
         }
         .intra-topnav .navbar-brand {
             color: #fff;
+            color: var(--socle-topbar-texte, #ffffff);
             font-weight: 700;
             font-size: .95rem;
             letter-spacing: .01em;
         }
         .intra-topnav .navbar-brand .brand-badge {
             background: #6366f1;
+            background: var(--socle-couleur-primaire, #6366f1);
             color: #fff;
             font-size: .6rem;
             padding: .1rem .35rem;
@@ -40,6 +44,7 @@
         }
         .intra-topnav .nav-link {
             color: rgba(255,255,255,.7);
+            color: color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 70%, transparent);
             font-size: .85rem;
             padding: .5rem .9rem;
             border-radius: .375rem;
@@ -47,31 +52,71 @@
         .intra-topnav .nav-link:hover,
         .intra-topnav .nav-link.show {
             color: #fff;
+            color: var(--socle-topbar-texte, #ffffff);
             background: rgba(255,255,255,.08);
+            background: color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 12%, transparent);
         }
         .intra-topnav .dropdown-menu {
             background: #0f172a;
+            background: color-mix(in srgb, var(--socle-topbar-fond, #0f172a) 88%, #000000);
             border: 1px solid rgba(255,255,255,.1);
+            border: 1px solid color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 12%, transparent);
             min-width: 210px;
         }
         .intra-topnav .dropdown-item {
             color: rgba(255,255,255,.75);
+            color: color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 70%, transparent);
             font-size: .85rem;
             padding: .45rem 1rem;
         }
         .intra-topnav .dropdown-item:hover,
         .intra-topnav .dropdown-item.active {
             background: #6366f1;
+            background: var(--socle-couleur-primaire, #6366f1);
             color: #fff;
+            color: var(--socle-topbar-texte, #ffffff);
         }
         .intra-topnav .dropdown-item i { width: 18px; }
-        .intra-topnav .dropdown-divider { border-color: rgba(255,255,255,.1); }
+        .intra-topnav .dropdown-divider {
+            border-color: rgba(255,255,255,.1);
+            border-color: color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 12%, transparent);
+        }
         .intra-topnav .nav-link.active {
             color: #fbbf24 !important;
             background: rgba(251,191,36,.12);
         }
+        .intra-topnav .intra-brand-icone { color: #6366f1; color: var(--socle-couleur-primaire, #6366f1); }
+        .intra-topnav .intra-tenant {
+            border-left: 1px solid rgba(255,255,255,.12);
+            border-left: 1px solid color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 12%, transparent);
+            padding-left: .9rem;
+        }
+        .intra-topnav .intra-tenant-icone {
+            font-size: .75rem;
+            color: rgba(255,255,255,.4) !important;
+            color: color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 40%, transparent) !important;
+        }
+        .intra-topnav .intra-tenant-texte {
+            font-size: .78rem;
+            color: rgba(255,255,255,.55);
+            color: color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 55%, transparent);
+            white-space: nowrap;
+        }
+        .intra-topnav .intra-tenant-nom {
+            color: rgba(255,255,255,.85);
+            color: var(--socle-topbar-texte, #ffffff);
+        }
+        .intra-topnav .intra-tenant-separateur {
+            color: rgba(255,255,255,.4);
+            color: color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 40%, transparent);
+        }
+        .intra-topnav .intra-tenant-lien {
+            color: rgba(255,255,255,.55);
+            color: color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 55%, transparent);
+        }
         .intra-main {
             background: #f1f5f9;
+            background: var(--socle-couleur-fond, #f1f5f9);
             min-height: calc(100vh - 98px);
         }
     </style>
@@ -84,24 +129,22 @@
     <div class="container-fluid px-3">
 
         <a href="/accueil" class="navbar-brand me-3">
-            <i class="fas fa-network-wired me-2" style="color:#6366f1"></i>
+            <i class="fas fa-network-wired me-2 intra-brand-icone"></i>
             Portail ESN
             <span class="brand-badge ms-1">PRO</span>
         </a>
 
         <!-- Tenant courant -->
-        <div th:if="${currentTenant != null}" class="d-flex align-items-center gap-1 me-3"
-             style="border-left:1px solid rgba(255,255,255,.12); padding-left:.9rem">
-            <i class="fas fa-building text-muted" style="font-size:.75rem; color:rgba(255,255,255,.4)!important"></i>
-            <span style="font-size:.78rem; color:rgba(255,255,255,.55); white-space:nowrap">
-                <span th:text="${currentTenant.name}" class="fw-semibold" style="color:rgba(255,255,255,.85)"></span>
+        <div th:if="${currentTenant != null}" class="d-flex align-items-center gap-1 me-3 intra-tenant">
+            <i class="fas fa-building text-muted intra-tenant-icone"></i>
+            <span class="intra-tenant-texte">
+                <span th:text="${currentTenant.name}" class="fw-semibold intra-tenant-nom"></span>
                 <span th:if="${tenantCustomer != null}" sec:authorize="hasAnyRole('ADMIN','USER')"
-                      class="ms-1" style="color:rgba(255,255,255,.4)">·</span>
+                      class="ms-1 intra-tenant-separateur">·</span>
                 <a th:if="${tenantCustomer != null}" sec:authorize="hasAnyRole('ADMIN','USER')"
                    th:href="@{/intra/customers/{id}(id=${tenantCustomer.id})}"
                    th:text="${tenantCustomer.companyName}"
-                   class="ms-1 text-decoration-none"
-                   style="color:rgba(255,255,255,.55)"></a>
+                   class="ms-1 text-decoration-none intra-tenant-lien"></a>
             </span>
         </div>
 

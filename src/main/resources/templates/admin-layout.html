@@ -18,15 +18,40 @@
     <link rel="stylesheet" th:href="@{/css/pont-theme.css}">
     <link rel="stylesheet" th:href="@{/css/theme.css}">
     <style>
-        .adm-nav { background: #1a1a2e; min-height: 100vh; width: 240px; flex-shrink: 0; }
-        .adm-nav .nav-link { color: rgba(255,255,255,.8); padding: .5rem 1.1rem; border-radius: .375rem; font-size: .9rem; }
+        .adm-nav {
+            background: #1a1a2e;
+            background: color-mix(in srgb, var(--socle-topbar-fond, #1a1a2e) 88%, #000000);
+            min-height: 100vh; width: 240px; flex-shrink: 0;
+        }
+        .adm-nav .nav-link {
+            color: rgba(255,255,255,.8);
+            color: color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 70%, transparent);
+            padding: .5rem 1.1rem; border-radius: .375rem; font-size: .9rem;
+        }
         .adm-nav .nav-link:hover,
-        .adm-nav .nav-link.active { background: rgba(255,255,255,.15); color: #fff; }
+        .adm-nav .nav-link.active {
+            background: rgba(255,255,255,.15);
+            background: color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 12%, transparent);
+            color: #fff;
+            color: var(--socle-topbar-texte, #ffffff);
+        }
         .adm-nav .nav-link i { width: 20px; }
-        .adm-section { color: rgba(255,255,255,.35); font-size: .65rem; text-transform: uppercase;
-                       letter-spacing: .1em; padding: .75rem 1.1rem .15rem; display: block; }
-        .adm-brand { color: #fff; font-size: 1.05rem; font-weight: 700; letter-spacing: .02em; }
-        .adm-main { flex: 1; min-height: 100vh; background: #f8f9fa; }
+        .adm-section {
+            color: rgba(255,255,255,.35);
+            color: color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 40%, transparent);
+            font-size: .65rem; text-transform: uppercase;
+            letter-spacing: .1em; padding: .75rem 1.1rem .15rem; display: block;
+        }
+        .adm-brand {
+            color: #fff;
+            color: var(--socle-topbar-texte, #ffffff);
+            font-size: 1.05rem; font-weight: 700; letter-spacing: .02em;
+        }
+        .adm-main {
+            flex: 1; min-height: 100vh;
+            background: #f8f9fa;
+            background: var(--socle-couleur-fond, #f8f9fa);
+        }
         .adm-main .container-fluid { padding: 1.5rem; }
     </style>
 </head>

@@ -20,44 +20,56 @@
     <style>
         .espace-topnav {
             background: #1e293b;
+            background: color-mix(in srgb, var(--socle-topbar-fond, #1e293b) 88%, #000000);
             border-bottom: 1px solid rgba(255,255,255,.08);
+            border-bottom: 1px solid color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 12%, transparent);
         }
         .espace-topnav .navbar-brand {
             color: #fff;
+            color: var(--socle-topbar-texte, #ffffff);
             font-weight: 600;
             font-size: .95rem;
         }
         .espace-topnav .nav-link {
             color: rgba(255,255,255,.75);
+            color: color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 70%, transparent);
             font-size: .85rem;
             padding: .5rem .9rem;
         }
         .espace-topnav .nav-link:hover,
         .espace-topnav .nav-link.show {
             color: #fff;
+            color: var(--socle-topbar-texte, #ffffff);
             background: rgba(255,255,255,.1);
+            background: color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 12%, transparent);
             border-radius: .375rem;
         }
         .espace-topnav .dropdown-menu {
             background: #1e293b;
+            background: color-mix(in srgb, var(--socle-topbar-fond, #1e293b) 88%, #000000);
             border: 1px solid rgba(255,255,255,.12);
+            border: 1px solid color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 12%, transparent);
             min-width: 200px;
         }
         .espace-topnav .dropdown-item {
             color: rgba(255,255,255,.8);
+            color: color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 70%, transparent);
             font-size: .85rem;
             padding: .45rem 1rem;
         }
         .espace-topnav .dropdown-item:hover,
         .espace-topnav .dropdown-item.active {
             background: rgba(255,255,255,.12);
+            background: color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 12%, transparent);
             color: #fff;
+            color: var(--socle-topbar-texte, #ffffff);
         }
         .espace-topnav .dropdown-item i {
             width: 18px;
         }
         .espace-main {
             background: #f8f9fa;
+            background: var(--socle-couleur-fond, #f8f9fa);
             min-height: calc(100vh - 120px);
         }
     </style>
