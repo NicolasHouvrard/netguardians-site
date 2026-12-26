@@ -324,6 +324,8 @@ public final class ThemeValeurs {
     private static final Map<String, String> DENSITE_PADDING = Map.of(
             "compact", ".25rem .5rem", "normal", ".5rem .75rem", "aere", ".9rem 1rem");
     private static final Map<String, String> LIGNE_PAIRE = Map.of("oui", "#f8f9fa", "non", "transparent");
+    /** Ligne paire de la palette sombre : gris fonce lisible avec le texte sombre, distinct de la surface sombre. */
+    private static final Map<String, String> LIGNE_PAIRE_SOMBRE = Map.of("oui", "#222b3c", "non", "transparent");
     private static final Map<String, String> STATUT_RAYON = Map.of("chevron", "0", "pilule", "999px");
     private static final Map<String, String> STATUT_POINTE = Map.of("chevron", "10px", "pilule", "0px");
 
@@ -343,6 +345,16 @@ public final class ThemeValeurs {
         m.put("statut-rayon", constante(STATUT_RAYON, statutStyle));
         m.put("statut-pointe", constante(STATUT_POINTE, statutStyle));
         return m;
+    }
+
+    /** Nom (sans {@code --socle-}) de la seule variable derivee qui change de palette : la ligne paire des listes. */
+    public static String nomVariableDeriveeSombre() {
+        return "liste-ligne-paire";
+    }
+
+    /** Valeur sombre de la ligne paire, selon la valeur effective (unique, partagee) de {@code liste-lignes-alternees}. */
+    public static String lignePaireSombre(String alternees) {
+        return constante(LIGNE_PAIRE_SOMBRE, alternees);
     }
 
     private static String constante(Map<String, String> table, String cle) {

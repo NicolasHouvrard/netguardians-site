@@ -235,6 +235,8 @@ public class ThemeService {
             String valeur = modifiees.containsKey(cle) ? modifiees.get(cle) : defauts.get(cle);
             sb.append("--socle-").append(ThemeValeurs.cleClaire(cle)).append(':').append(ThemeValeurs.rendreCss(cle, valeur)).append(";\n");
         }
+        sb.append("--socle-").append(ThemeValeurs.nomVariableDeriveeSombre()).append(':')
+                .append(ThemeValeurs.lignePaireSombre(effective("liste-lignes-alternees", defauts, modifiees))).append(";\n");
         return sb.append("}\n").toString();
     }
 

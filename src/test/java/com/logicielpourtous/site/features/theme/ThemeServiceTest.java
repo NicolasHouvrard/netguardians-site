@@ -177,8 +177,9 @@ class ThemeServiceTest {
             assertThat(m.matches()).as(l).isTrue();
             clesSombres.add(m.group(1));
         }
-        assertThat(clesSombres).containsExactlyElementsOf(
-                ThemeValeurs.clesSombres().stream().map(ThemeValeurs::cleClaire).toList());
+        List<String> attenduesSombres = new ArrayList<>(ThemeValeurs.clesSombres().stream().map(ThemeValeurs::cleClaire).toList());
+        attenduesSombres.add("liste-ligne-paire");
+        assertThat(clesSombres).containsExactlyElementsOf(attenduesSombres);
         assertThat(css).doesNotContain("<").doesNotContain("url(").doesNotContain("@import").doesNotContain("/*");
     }
 
@@ -297,7 +298,7 @@ class ThemeServiceTest {
         }
         assertThat(sombre).doesNotContain("--socle-sombre-").doesNotContain("--socle-mode-defaut")
                 .contains("--socle-tuile-fond:var(--socle-couleur-surface);");
-        assertThat(sombre.lines().filter(l -> l.startsWith("--socle-")).count()).isEqualTo(ThemeValeurs.clesSombres().size());
+        assertThat(sombre.lines().filter(l -> l.startsWith("--socle-")).count()).isEqualTo(ThemeValeurs.clesSombres().size() + 1);
         // un réglage sombre modifié est publié sous le nom de la clé claire, uniquement dans le bloc sombre
         service.definir(ADMIN_A, "sombre-couleur-fond", "#0a0b0c");
         String css2 = service.css();
@@ -383,5 +384,20 @@ class ThemeServiceTest {
         cassee.valeurs.putAll(source.valeurs());
         cassee.valeurs.put("mode-defaut", "bleu");
         assertThat(new ThemeService(cassee, reglages, journal).modeParDefaut()).isEqualTo("clair");
+    }
+
+    @Test
+    void blocSombre_redefinitLaLigneDeListePaire() {
+        String css = service.css(); // defaut : lignes alternees = oui
+        String clair = css.substring(0, css.indexOf(BLOC_SOMBRE));
+        String sombre = css.substring(css.indexOf(BLOC_SOMBRE));
+        assertThat(clair).contains("--socle-liste-ligne-paire:#f8f9fa;");
+        assertThat(sombre).contains("--socle-liste-ligne-paire:#222b3c;").doesNotContain("#f8f9fa");
+        // les autres variables derivees ne dependent pas des couleurs : jamais repetees dans le bloc sombre
+        assertThat(sombre).doesNotContain("--socle-liste-cellule-padding").doesNotContain("--socle-statut-");
+        service.definir(ADMIN_A, "liste-lignes-alternees", "non");
+        String css2 = service.css();
+        assertThat(css2.substring(0, css2.indexOf(BLOC_SOMBRE))).contains("--socle-liste-ligne-paire:transparent;");
+        assertThat(css2.substring(css2.indexOf(BLOC_SOMBRE))).contains("--socle-liste-ligne-paire:transparent;");
     }
 }
