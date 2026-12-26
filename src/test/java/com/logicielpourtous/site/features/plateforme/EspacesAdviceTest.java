@@ -66,10 +66,22 @@ class EspacesAdviceTest {
 	}
 
 	@Test
+	void connecte_voitMesApplicationsEnPremier() {
+		for (String role : new String[] { "ROLE_USER", "ROLE_CLIENT", "ROLE_ADMIN" }) {
+			connecte(role);
+			List<EspaceAcces> liste = espaces(navigationAvec()).liste();
+			assertThat(liste.get(0).cle()).as(role).isEqualTo("applications");
+			assertThat(liste.get(0).libelle()).isEqualTo("Mes applications");
+			assertThat(liste.get(0).icone()).isEqualTo("bi-grid-3x3-gap");
+			assertThat(liste.get(0).url()).isEqualTo("/accueil");
+		}
+	}
+
+	@Test
 	void client_voitPublicEtEspaceClient() {
 		connecte("ROLE_CLIENT");
 
-		assertThat(cles(espaces(navigationAvec()))).containsExactly("public", "client");
+		assertThat(cles(espaces(navigationAvec()))).containsExactly("applications", "public", "client");
 	}
 
 	@Test
@@ -136,7 +148,7 @@ class EspacesAdviceTest {
 	void sansPlateforme_pasEntreeClientsDuPartenaire() {
 		connecte("ROLE_USER");
 
-		assertThat(cles(espaces(null))).containsExactly("public");
+		assertThat(cles(espaces(null))).containsExactly("applications", "public");
 	}
 
 	@Test

@@ -81,6 +81,8 @@ public class EspacesAdvice {
 			if (roles.isEmpty() || roles.contains("ROLE_SELECTION_SOCIETE")) {
 				return resultat;
 			}
+			// Retour à la grille des applications : tout connecté (hors choix de société), en tête de liste.
+			resultat.add(new EspaceAcces("applications", "Mes applications", "bi-grid-3x3-gap", "/accueil"));
 			resultat.add(new EspaceAcces("public", "Site public", "bi-globe", "/"));
 			// Même condition que les tuiles de l'espace client dans AppsAdvice : jamais pour un administrateur.
 			if ((roles.contains("ROLE_CLIENT") || roles.contains("ROLE_GESTIONNAIRE")) && !roles.contains("ROLE_ADMIN")) {

@@ -49,7 +49,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
  * sinon une navigation boostée (clic sur une tuile) ou une restauration de l'historique remplacerait tout le corps de
  * la page par ce fragment ;</li>
  * <li>noms d'attributs de modèle RÉSERVÉS au socle, à ne pas réutiliser pour autre chose : {@code apps},
- * {@code uiSlots}, {@code tuiles}, {@code titre}, {@code moduleActif}, {@code menuModule}, {@code fil} ;</li>
+ * {@code uiSlots}, {@code tuiles}, {@code titre}, {@code moduleActif}, {@code menuModule}, {@code fil}, {@code espaces} ;</li>
  * <li>le cœur applique aux pages {@code /p/**} les mêmes gardes que ses écrans : contexte de tenant et obligation de
  * changer un mot de passe temporaire (redirection vers {@code /change-password}), avant tout intercepteur du plugin.</li>
  * </ul>

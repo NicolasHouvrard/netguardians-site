@@ -69,3 +69,11 @@ body.avec-barre .editor-topbar { top: var(--socle-topbar-hauteur, 46px); }
     .socle-topbar .socle-replie .socle-menu-module { flex-direction: column; width: 100%; }
     .socle-topbar .socle-replie .dropdown-menu { position: static !important; transform: none !important; width: 100%; }
 }
+/* Menus « Espaces » et de compte : alignes a droite de leur bouton, ouverts au clic seulement. style.css ouvre tout
+   .dropdown au survol (>= 992px) sans le positionner : on annule cet effet tant que le menu n'est pas ouvert au clic. */
+.socle-topbar .socle-espaces .dropdown-menu,
+.socle-topbar .socle-compte .dropdown-menu { right: 0; left: auto; }
+@media (min-width: 992px) {
+    .socle-topbar .socle-espaces:hover > .dropdown-menu:not(.show),
+    .socle-topbar .socle-compte:hover > .dropdown-menu:not(.show) { display: none; }
+}

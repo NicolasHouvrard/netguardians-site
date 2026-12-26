@@ -127,6 +127,21 @@ class BarreAnciensGabaritsTest {
 	}
 
 	@Test
+	void public_connecte_menuEspacesContientUnLienVersAccueil() throws Exception {
+		String html = page("/", user(compte("CLIENT")));
+		assertThat(html).containsPattern("<a class=\"dropdown-item\" href=\"/accueil\"");
+	}
+
+	@Test
+	void barreCss_alignePuisNeDeplieQuAuClicLesMenusEspacesEtCompte() throws Exception {
+		String css = new String(new org.springframework.core.io.ClassPathResource("static/css/barre.css")
+				.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+		assertThat(css).contains(".socle-topbar .socle-compte .dropdown-menu").contains("right: 0; left: auto")
+				.contains(".socle-topbar .socle-espaces:hover > .dropdown-menu:not(.show)")
+				.contains(".socle-topbar .socle-compte:hover > .dropdown-menu:not(.show)");
+	}
+
+	@Test
 	void intra_afficheLaBarre() throws Exception {
 		String html = page("/intra/customers", user(compte("ADMIN")));
 		assertBarreSurAncienGabarit(html);
