@@ -6,7 +6,7 @@
 **Objectif :** une palette sombre réglable dans Apparence, un mode (automatique, clair, sombre) choisi par chaque utilisateur (cookie et compte), et un site dont tous les
 composants suivent le thème dans les deux modes.
 
-**Architecture :** 45 clés de thème (palette claire + `couleur-surface` + `mode-defaut` + 13 clés `sombre-*`) ; `theme.css` à deux blocs (`:root{…}` puis
+**Architecture :** 44 clés de thème (palette claire + `couleur-surface` + `mode-defaut` + 12 clés `sombre-*`) ; `theme.css` à deux blocs (`:root{…}` puis
 `:root[data-bs-theme=dark]{…}`) ; un bean `themeMode` qui résout le mode (cookie, compte, défaut du site) et pose `data-bs-theme` sur chaque document complet ; un petit
 `mode.js` bloquant pour « Automatique » ; un contrôle de mode dans le menu de compte et la barre publique ; `socle.css` et `pont-theme.css` qui suivent la surface.
 
@@ -50,16 +50,16 @@ Chacun a son test dans la tâche indiquée.
 - Consumes : `ThemeValeurs.cles()`, `Regle.couleur(groupe)`, `Regle.choix(groupe, valeurs…)`, `validerDefauts`, `rendreCss`, `estReference`, `cibleReference` ; `ThemeService#rendu()`, `construire`, `sain`, `VIDE`.
 - Produit :
   - **Clés (dans cet ordre d'affichage, groupe « Général » puis un nouveau groupe `sombre` libellé « Palette sombre »)** : `couleur-surface` (couleur, après `couleur-fond`), `mode-defaut` (`Regle.choix("general", "clair", "sombre", "auto")`),
-    et les treize `sombre-couleur-primaire`, `sombre-couleur-secondaire`, `sombre-couleur-fond`, `sombre-couleur-surface`, `sombre-couleur-texte`, `sombre-couleur-bordure`, `sombre-topbar-fond`, `sombre-topbar-texte`,
-    `sombre-tuile-fond`, `sombre-liste-entete-fond`, `sombre-fiche-statut-actif-fond`, `sombre-bouton-primaire-fond` (+ `sombre-couleur-surface` déjà comptée) : total **45 clés**. Vérifie le compte exact : 30 + `couleur-surface` + `mode-defaut` + 13.
+    et les douze `sombre-couleur-primaire`, `sombre-couleur-secondaire`, `sombre-couleur-fond`, `sombre-couleur-surface`, `sombre-couleur-texte`, `sombre-couleur-bordure`, `sombre-topbar-fond`, `sombre-topbar-texte`,
+    `sombre-tuile-fond`, `sombre-liste-entete-fond`, `sombre-fiche-statut-actif-fond`, `sombre-bouton-primaire-fond` (+ `sombre-couleur-surface` déjà comptée) : total **44 clés**. Vérifie le compte exact : 30 + `couleur-surface` + `mode-defaut` + 12 = 44.
   - `ThemeValeurs.clesSombres() : List<String>` (les clés `sombre-*`, dans l'ordre) et `ThemeValeurs.cleClaire(String cleSombre) : String` (retire le préfixe `sombre-` ; clé inconnue : `IllegalArgumentException`).
   - `ThemeService#modeParDefaut() : String` : valeur effective de `mode-defaut` (`"clair"`, `"sombre"` ou `"auto"`) ; repli `"clair"` si la lecture échoue ; ne lève jamais d'exception.
   - `theme.css` : `:root{…}` (toutes les clés **sauf** les `sombre-*`, comme aujourd'hui, plus les variables dérivées) puis `:root[data-bs-theme=dark]{…}` qui redéfinit sous les **mêmes noms** `--socle-<clé claire>` les valeurs des 13 couleurs sombres (`ref:` d'une clé sombre rendue `var(--socle-<clé claire correspondante>)`).
 
 - [ ] **Step 1: Écrire les tests qui échouent.**
-  - `ThemeValeursTest` : `cles_comptent45`, `clesSombres_sontLesTreizeAttendues` (noms et ordre), `cleClaire_retireLePrefixe`, `modeDefaut_n_accepteQueClairSombreAuto` (valeur `bleu` refusée), `sombre_refAutoriseVersUneCleSombre` et `sombre_refVersUneCleClaireRefusee` (un `ref:` ne passe jamais d'une palette à l'autre).
-  - `ThemeParDefautFichierTest` : le fichier de défauts contient les 45 clés ; `paletteSombre_contrastesWcagAA` : calcule le rapport de contraste (formule WCAG) pour `sombre-couleur-texte` sur `sombre-couleur-fond` et sur `sombre-couleur-surface`, `topbar-texte` sur `topbar-fond` sombres, texte blanc sur `sombre-bouton-primaire-fond` et sur `sombre-fiche-statut-actif-fond` : tous **≥ 4,5**.
-  - `ThemeServiceTest` : `themeCss_contientLesDeuxBlocsDansLOrdre` (`:root{` puis `:root[data-bs-theme=dark]{`), `blocClair_neContientAucuneVariableSombre` (aucun `--socle-sombre-`), `blocSombre_redefinitLes13Couleurs`, `sain_accepteLesDeuxBlocs_etRefuseUnTroisieme`, `sain_refuseUnSelecteurInattendu` (par exemple `:root[onclick=x]{`), `reglageEnregistreSansLesNouvellesCles_reprendLesDefauts` (un thème qui ne connaît que les 30 anciennes clés rend les valeurs par défaut pour les 15 nouvelles), `repliParDefaut_produitLesDeuxBlocs`, `modeParDefaut_repliClairSiLectureImpossible`.
+  - `ThemeValeursTest` : `cles_comptent44`, `clesSombres_sontLesDouzeAttendues` (noms et ordre), `cleClaire_retireLePrefixe`, `modeDefaut_n_accepteQueClairSombreAuto` (valeur `bleu` refusée), `sombre_refAutoriseVersUneCleSombre` et `sombre_refVersUneCleClaireRefusee` (un `ref:` ne passe jamais d'une palette à l'autre).
+  - `ThemeParDefautFichierTest` : le fichier de défauts contient les 44 clés ; `paletteSombre_contrastesWcagAA` : calcule le rapport de contraste (formule WCAG) pour `sombre-couleur-texte` sur `sombre-couleur-fond` et sur `sombre-couleur-surface`, `topbar-texte` sur `topbar-fond` sombres, texte blanc sur `sombre-bouton-primaire-fond` et sur `sombre-fiche-statut-actif-fond` : tous **≥ 4,5**.
+  - `ThemeServiceTest` : `themeCss_contientLesDeuxBlocsDansLOrdre` (`:root{` puis `:root[data-bs-theme=dark]{`), `blocClair_neContientAucuneVariableSombre` (aucun `--socle-sombre-`), `blocSombre_redefinitLes13Couleurs`, `sain_accepteLesDeuxBlocs_etRefuseUnTroisieme`, `sain_refuseUnSelecteurInattendu` (par exemple `:root[onclick=x]{`), `reglageEnregistreSansLesNouvellesCles_reprendLesDefauts` (un thème qui ne connaît que les 30 anciennes clés rend les valeurs par défaut pour les 14 nouvelles), `repliParDefaut_produitLesDeuxBlocs`, `modeParDefaut_repliClairSiLectureImpossible`.
 - [ ] **Step 2: Lancer pour voir l'échec** : `-Dtest=ThemeValeursTest`, `ThemeParDefautFichierTest`, `ThemeServiceTest` (erreurs de compilation ou assertions).
 - [ ] **Step 3: Implémenter** : les clés et le groupe dans `ThemeValeurs` ; `clesSombres()` et `cleClaire()` ; les valeurs par défaut dans `theme-defaut.properties` (`couleur-surface=#ffffff`, `mode-defaut=clair`, `tuile-fond=ref:couleur-surface`, la palette sombre avec `sombre-tuile-fond=ref:sombre-couleur-surface`,
   `sombre-topbar-fond=ref:sombre-couleur-primaire`, etc., et le commentaire d'en-tête qui documente les rapports de contraste mesurés) ; dans `ThemeService` : `construire` à deux blocs, `STRUCTURE` (deux blocs exactement), `CARACTERES` (ajouter `[`, `]`, `=`), `sain`, repli, `modeParDefaut()`.
@@ -76,7 +76,7 @@ Chacun a son test dans la tâche indiquée.
 - Test: `ApparenceControllerTest`
 
 **Interfaces:**
-- Consumes : les 45 clés et le groupe `sombre` (tâche 1) ; `styleApercu(effectives(), suivis(), saisies)` existant ; `remplirApercu(Model, String)`.
+- Consumes : les 44 clés et le groupe `sombre` (tâche 1) ; `styleApercu(effectives(), suivis(), saisies)` existant ; `remplirApercu(Model, String)`.
 - Produit : le fragment `admin/apparence-apercu :: apercu(styleApercu, modeApercu)` (second paramètre `modeApercu` : `light` ou `dark`, jamais une valeur de requête) ; l'écran affiche **deux volets** : clair (variables des clés claires, `data-bs-theme="light"`) et sombre (variables des clés `sombre-*` posées sous les noms `--socle-<clé claire>`, `data-bs-theme="dark"`) ;
   `POST /admin/apparence/apercu` renvoie les deux volets dans **une seule réponse** (deux appels du fragment) ; valeur invalide : fragment `erreur` existant ; sur petit écran les volets s'empilent (CSS en grille, sans nouvelle clé de thème).
 
