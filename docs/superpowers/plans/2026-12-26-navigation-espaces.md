@@ -217,3 +217,26 @@ suivent pas le thème ; ils le suivront à mesure que les écrans migrent vers `
 - [ ] **Step 4: Relancer** les classes ci-dessus, puis `ApparenceControllerTest`, `ThemeCssControllerTest` (s'il existe) et les tests des écrans touchés, une classe à la fois ; vérifier qu'aucune sortie de `theme.css` n'est modifiée (le pont ne lit que ce que le thème publie déjà).
 - [ ] **Step 5: Commit** : « feat: les anciens écrans reprennent les réglages de base du thème (police, couleurs, boutons) ».
 - [ ] **Step 6: Vérification visuelle (propriétaire)** : sur les cinq écrans types, changer la police et la couleur principale dans Apparence ; la police, la taille, le fond, le texte, les bordures et le bouton principal des écrans doivent suivre ; noter les éléments qui ne suivent pas (couleurs en dur) pour une migration ultérieure.
+
+---
+
+### Task 6: Adresses du menu du site restreintes aux formes attendues
+
+Durcissement d'un code existant (le menu du site, géré par `/intra/menu`, ADMIN et MARKETING), repéré en relisant la tâche 3 : l'adresse et la cible d'un
+élément du menu sont reprises telles quelles dans les liens de la barre publique. À faire **après** la tâche 4, dans un commit séparé.
+
+**Files:**
+- Modify: `src/main/java/com/logicielpourtous/site/features/pages/MenuItem.java`
+- Test: `src/test/java/com/logicielpourtous/site/features/pages/MenuItemTest.java` (nouveau, test pur)
+
+**Interfaces:**
+- Consumes : `MenuItem#getUrl()`, `getTarget()`, `getLinkedPage()` (inchangés).
+- Produit : `MenuItem#getResolvedUrl()` ne renvoie une adresse explicite que si elle a l'une des formes attendues ; sinon elle renvoie `"#"`. Formes acceptées : chemin du site commençant par un seul `/` (pas `//`), ancre commençant par `#`,
+  `http://…`, `https://…`, `mailto:…`, `tel:…` ; **aucun** caractère de contrôle ni espace dans l'adresse. `getTarget()` ne renvoie que `_self` ou `_blank` (toute autre valeur, y compris nulle, donne `_self`).
+  Le comportement existant pour une adresse vide (repli sur la page liée, puis `"#"`) est inchangé.
+
+- [ ] **Step 1: Écrire les tests qui échouent** dans `MenuItemTest` : `cheminDuSite_accepte` (`/blog`), `ancre_acceptee` (`#contact`), `httpEtHttps_acceptes`, `mailtoEtTel_acceptes`, `schemaNonAttendu_donneDiese` (une adresse commençant par un schéma de script, avec majuscules et variantes d'espacement), `adresseAvecEspaceOuControle_donneDiese`, `deuxBarresInitiales_donneDiese` (`//hote`), `adresseVide_replieSurLaPageLiee_puisDiese` (non-régression), `cibleInconnue_donneSelf`, `cibleBlank_conservee`.
+- [ ] **Step 2: Lancer pour voir l'échec** : `-Dtest=MenuItemTest`.
+- [ ] **Step 3: Implémenter** dans `MenuItem` (une méthode privée de validation, sans dépendance nouvelle). Ne pas modifier les contrôleurs d'édition du menu dans ce commit.
+- [ ] **Step 4: Relancer** `MenuItemTest`, puis les tests existants du module `pages` qui rendent le menu (`grep -rln "MenuItem" src/test`), une classe à la fois.
+- [ ] **Step 5: Commit** : « fix: adresses du menu du site restreintes aux formes attendues » (le message ne détaille pas d'exploitation).
