@@ -177,3 +177,10 @@ Chacun a son test dans la tâche indiquée.
 - [ ] **Step 3: Lancer** `RenduSombreTest`, puis la **suite complète par groupes** (une exécution à la fois, lire les journaux) et `ModularityTests` ; tout vert.
 - [ ] **Step 4: Vérification visuelle (propriétaire, après déploiement)** : consignée dans le message de fin : choisir « Sombre » dans le menu de compte sur les cinq écrans types ; passer en « Automatique » en changeant le réglage de l'appareil ; vérifier le contraste du texte, des tableaux, des formulaires, des fenêtres et des menus ; vérifier l'absence de clignotement au rechargement ; vérifier l'aperçu à deux volets dans Apparence et le bouton « Réinitialiser ».
 - [ ] **Step 5: Commit** : « test: rendu en mode sombre des cinq écrans types ».
+
+---
+
+## Reports de la relecture de la tâche 1 (2026-12-27)
+
+- **Tâche 2** : le style de l'aperçu (`ApparenceController#styleApercu`) émet désormais des variables `--socle-sombre-*` : le volet **clair** ne doit contenir aucune variable `--socle-sombre-*` (elles sont inutiles et trompeuses) ; le volet sombre pose les valeurs des clés `sombre-*` sous les noms `--socle-<clé claire>` ; test à ajouter : `apercu_voletClair_neContientAucuneVariableSombre`.
+- **Tâche 5** : (a) la ligne paire des listes **garde** `var(--socle-liste-ligne-paire)` : cette variable est désormais publiée dans les DEUX blocs de `theme.css` (valeur sombre dédiée) ; ne la remplace PAS par un `color-mix` ; seul le survol (`#eef2f7`) devient un `color-mix` de la surface et du texte ; (b) retirer `couleur-surface` de l'exemption provisoire de `ThemeSocleCssTest` (« chaque clé est utilisée dans le CSS ») dès que `socle.css` la consomme.
