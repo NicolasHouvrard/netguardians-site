@@ -26,6 +26,6 @@ class DeconnexionCookieModeTest {
     void logout_effaceLeCookieModeAffichage() throws Exception {
         List<String> entetes = mockMvc.perform(post("/logout").with(csrf()).cookie(new Cookie("mode-affichage", "sombre")))
                 .andReturn().getResponse().getHeaders(HttpHeaders.SET_COOKIE);
-        assertThat(entetes).anySatisfy(e -> assertThat(e).startsWith("mode-affichage=;").containsIgnoringCase("Max-Age=0"));
+        assertThat(entetes).anySatisfy(e -> assertThat(e).startsWith("mode-affichage=;").containsIgnoringCase("Max-Age=0").containsIgnoringCase("Path=/"));
     }
 }

@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** Migration V38 : colonne users.mode_affichage (clair, sombre, auto ou nulle). */
 @SpringBootTest
 @Transactional
-class V38MigrationIT {
+class MigrationV38Test {
 
     @Autowired private JdbcTemplate jdbc;
 

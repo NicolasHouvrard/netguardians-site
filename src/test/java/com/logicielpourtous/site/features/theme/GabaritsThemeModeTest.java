@@ -24,8 +24,9 @@ import jakarta.servlet.http.Cookie;
  * {@code /js/mode.js} avant tout autre script de son {@code <head>}.
  *
  * <p>Regle d'un « document complet » (la meme que dans le rapport de la tache) : le fichier contient {@code <html} et
- * {@code <head}, ne contient ni {@code layout:decorate} (il herite alors de la balise html de son layout) ni
- * {@code th:fragment} (conteneur de fragments, jamais rendu comme page).
+ * {@code <head}, ne contient pas {@code layout:decorate} (il herite alors de la balise html de son layout) et ne loge aucun
+ * {@code th:fragment} dans son {@code <head>} (conteneur de fragments, jamais rendu comme page). {@code <head} s'entend
+ * de la balise exacte (pas {@code <header}).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -35,9 +36,17 @@ class GabaritsThemeModeTest {
 
     @Autowired private MockMvc mockMvc;
 
+    private static final java.util.regex.Pattern HEAD = java.util.regex.Pattern.compile("<head[\\s>]");
+
     static boolean estDocumentComplet(String contenu) {
-        return contenu.contains("<html") && contenu.contains("<head")
-                && !contenu.contains("layout:decorate") && !contenu.contains("th:fragment");
+        java.util.regex.Matcher m = HEAD.matcher(contenu);
+        if (!contenu.contains("<html") || !m.find() || contenu.contains("layout:decorate")) {
+            return false;
+        }
+        // Un conteneur de fragments peut loger un fragment dans son <head> (ex. jeton.html) : pas une page.
+        int fin = contenu.indexOf("</head>", m.start());
+        String tete = fin < 0 ? contenu.substring(m.start()) : contenu.substring(m.start(), fin);
+        return !tete.contains("th:fragment");
     }
 
     private static List<Path> documentsComplets() throws IOException {

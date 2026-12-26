@@ -119,4 +119,51 @@ class ThemeModeTest {
         when(theme.modeParDefaut()).thenReturn("sombre");
         assertThat(mode.valeur()).isEqualTo("dark");
     }
+
+    @Test
+    void cookieAbsent_utiliseLeCompte() {
+        requete(null);
+        when(compte.preferenceDuCompteCourant()).thenReturn("sombre");
+        when(theme.modeParDefaut()).thenReturn("clair");
+        assertThat(mode.valeur()).isEqualTo("dark");
+    }
+
+    @Test
+    void cookieNull_n_ignorePasLeCompteNiLeDefaut() {
+        MockHttpServletRequest r = new MockHttpServletRequest();
+        Cookie c = mock(Cookie.class);
+        when(c.getName()).thenReturn("mode-affichage");
+        when(c.getValue()).thenReturn(null);
+        r.setCookies(c);
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(r));
+        when(compte.preferenceDuCompteCourant()).thenReturn("sombre");
+        assertThat(mode.valeur()).isEqualTo("dark");
+        // Sans compte : le defaut du site est utilise.
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(r));
+        r.removeAttribute(ThemeMode.class.getName() + ".valeur");
+        when(compte.preferenceDuCompteCourant()).thenReturn(null);
+        when(theme.modeParDefaut()).thenReturn("auto");
+        assertThat(mode.valeur()).isEqualTo("auto");
+    }
+
+    @Test
+    void aucunLogDErreurSurLeCheminNormal() {
+        // Le repli du catch journalise en debug : on capture ce logger au niveau debug, il doit rester muet.
+        ch.qos.logback.classic.Logger journal = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(ThemeMode.class);
+        ch.qos.logback.classic.Level avant = journal.getLevel();
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> liste = new ch.qos.logback.core.read.ListAppender<>();
+        liste.start();
+        journal.addAppender(liste);
+        journal.setLevel(ch.qos.logback.classic.Level.DEBUG);
+        try {
+            requete(null);
+            when(compte.preferenceDuCompteCourant()).thenReturn(null);
+            when(theme.modeParDefaut()).thenReturn("clair");
+            assertThat(mode.valeur()).isEqualTo("light");
+            assertThat(liste.list).isEmpty();
+        } finally {
+            journal.detachAppender(liste);
+            journal.setLevel(avant);
+        }
+    }
 }

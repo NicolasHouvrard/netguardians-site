@@ -88,7 +88,7 @@ public class ThemeMode {
 
     /** @return la valeur si elle vaut exactement {@code clair}, {@code sombre} ou {@code auto}, sinon {@code null} */
     private static String valide(String v) {
-        return ModeAffichageCompte.VALEURS.contains(v) ? v : null;
+        return v != null && ModeAffichageCompte.VALEURS.contains(v) ? v : null;
     }
 
     private static String traduire(String v) {
