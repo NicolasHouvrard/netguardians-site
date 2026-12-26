@@ -67,6 +67,10 @@ class BarreAnciensGabaritsTest {
 		assertThat(html).containsPattern("<body[^>]*avec-barre").contains("socle-topbar").doesNotContain("navbar-dark")
 				.doesNotContain("/css/socle.css").contains("/css/barre.css").contains("/css/theme.css");
 		assertThat(occurrences(html, "class=\"socle-topbar\"")).as("une seule barre").isEqualTo(1);
+		assertThat(html).contains("/css/polices.css").contains("/css/pont-theme.css");
+		assertThat(html.indexOf("/css/pont-theme.css")).as("pont-theme.css apres style.css")
+				.isGreaterThan(html.indexOf("/css/style.css"));
+		assertThat(html.indexOf("/css/style.css")).isGreaterThanOrEqualTo(0);
 	}
 
 	@Test
@@ -76,6 +80,9 @@ class BarreAnciensGabaritsTest {
 		assertThat(html).containsPattern("<body[^>]*avec-barre").contains("/css/barre.css").contains("/css/theme.css")
 				.doesNotContain("/css/socle.css");
 		assertThat(occurrences(html, "class=\"socle-topbar\"")).isEqualTo(1);
+		assertThat(html).contains("/css/polices.css").contains("/css/pont-theme.css");
+		assertThat(html.indexOf("/css/pont-theme.css")).isGreaterThan(html.indexOf("/css/style.css"));
+		assertThat(html.indexOf("/css/style.css")).isGreaterThanOrEqualTo(0);
 	}
 
 	@Test
@@ -136,6 +143,12 @@ class BarreAnciensGabaritsTest {
 		String html = page("/espace/profile", user(compte("CLIENT")));
 		assertBarreSurAncienGabarit(html);
 		assertThat(html).contains("espace-topnav").contains("href=\"/espace/profile\"");
+	}
+
+	@Test
+	void apparence_pageDuSocleChargeLesPolices() throws Exception {
+		String html = page("/admin/apparence", user(compte("ADMIN")));
+		assertThat(html).contains("/css/polices.css").contains("/css/socle.css").doesNotContain("/css/pont-theme.css");
 	}
 
 	private CustomUserDetails compte(String role) {

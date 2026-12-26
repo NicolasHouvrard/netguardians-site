@@ -32,6 +32,13 @@ class ThemeSocleCssTest {
         }
     }
 
+    private static String ressource(String chemin) throws Exception {
+        try (InputStream in = ThemeSocleCssTest.class.getResourceAsStream(chemin)) {
+            assertThat(in).as(chemin + " introuvable sur le classpath").isNotNull();
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
     private static Set<String> variablesUtilisees(String css) {
         Matcher m = Pattern.compile("var\\(--socle-([a-z0-9-]+)").matcher(css);
         Set<String> noms = new LinkedHashSet<>();
@@ -87,6 +94,53 @@ class ThemeSocleCssTest {
     void socleCssNeDefinitAucuneVariableDuThemeEtLesPolicesSontRelatives() throws Exception {
         String css = socleCss();
         assertThat(css).doesNotContain("--socle-couleur-primaire:").doesNotContain("--socle-primaire");
-        assertThat(css).doesNotContain("url('/css/fonts/").contains("url('fonts/inter-latin-400-normal.woff2')");
+        assertThat(css).doesNotContain("url('/css/fonts/").doesNotContain("@font-face");
+    }
+
+    @Test
+    void pontTheme_variablesDuThemeSeulement() throws Exception {
+        Set<String> permises = new LinkedHashSet<>(ThemeValeurs.cles());
+        permises.addAll(ThemeValeurs.nomsVariablesDerivees());
+        Set<String> utilisees = variablesUtilisees(ressource("/static/css/pont-theme.css"));
+        assertThat(utilisees).isNotEmpty();
+        for (String nom : utilisees) {
+            assertThat(permises).as("variable --socle-" + nom + " utilisee dans pont-theme.css mais inconnue du theme").contains(nom);
+        }
+    }
+
+    @Test
+    void pontTheme_toutesLesReglesSousLeCorpsAvecBarre() throws Exception {
+        String css = ressource("/static/css/pont-theme.css").replaceAll("(?s)/\\*.*?\\*/", "");
+        Matcher m = Pattern.compile("([^{}]+)\\{[^{}]*\\}").matcher(css);
+        int regles = 0;
+        while (m.find()) {
+            regles++;
+            for (String sel : m.group(1).split(",")) {
+                String s = sel.trim();
+                assertThat(s.matches("body\\.avec-barre(?:[\\s.:>+~\\[].*)?"))
+                        .as("selecteur non cadre sous body.avec-barre dans pont-theme.css : " + s).isTrue();
+            }
+        }
+        assertThat(regles).isGreaterThan(1);
+        for (String variable : new String[] {"--bs-body-font-family", "--bs-body-font-size", "--bs-body-color", "--bs-body-bg",
+                "--bs-border-color", "--bs-border-radius", "--bs-link-color", "--bs-btn-bg", "--bs-btn-border-color",
+                "--bs-btn-hover-bg", "--bs-btn-hover-border-color", "--bs-btn-active-bg", "--bs-btn-border-radius"}) {
+            assertThat(css).as("variable Bootstrap non reglee : " + variable).contains(variable + ":");
+        }
+    }
+
+    @Test
+    void polices_lesSixFontFaceSontDansPolicesCss_etPlusDansSocleCss() throws Exception {
+        String polices = ressource("/static/css/polices.css");
+        assertThat(socleCss()).doesNotContain("@font-face");
+        Matcher m = Pattern.compile("@font-face\\s*\\{[^}]*url\\('(fonts/[^']+)'\\)").matcher(polices);
+        int n = 0;
+        while (m.find()) {
+            n++;
+            assertThat(ThemeSocleCssTest.class.getResource("/static/css/" + m.group(1)))
+                    .as("fichier de police manquant : " + m.group(1)).isNotNull();
+        }
+        assertThat(n).isEqualTo(6);
+        assertThat(polices.split("@font-face", -1).length - 1).isEqualTo(6);
     }
 }
