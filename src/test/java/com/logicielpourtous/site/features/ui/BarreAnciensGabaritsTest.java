@@ -161,9 +161,11 @@ class BarreAnciensGabaritsTest {
 	}
 
 	@Test
-	void apparence_pageDuSocleChargeLesPolices() throws Exception {
+	void apparence_pageDuSocleChargeLesPolicesEtLePont() throws Exception {
 		String html = page("/admin/apparence", user(compte("ADMIN")));
-		assertThat(html).contains("/css/polices.css").contains("/css/socle.css").doesNotContain("/css/pont-theme.css");
+		assertThat(html).contains("/css/polices.css").contains("/css/socle.css").contains("/css/pont-theme.css");
+		assertThat(html.indexOf("/css/pont-theme.css")).as("pont-theme.css charge apres socle.css")
+				.isGreaterThan(html.indexOf("/css/socle.css"));
 	}
 
 	private CustomUserDetails compte(String role) {

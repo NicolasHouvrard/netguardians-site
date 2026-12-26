@@ -1,7 +1,7 @@
 /* Pont du theme vers les anciens ecrans (Bootstrap 5.3) : les reglages de base du module Apparence
    (police, taille, couleurs, bordures, arrondis, bouton principal) sont reportes sur les variables --bs-* de Bootstrap.
    Aucune regle de mise en page ici. Chaque variable garde pour repli la valeur actuelle de Bootstrap, de sorte que sans
-   theme pose l'aspect ne bouge pas. Toutes les regles sont cadrees sous body.avec-barre ; un test (ThemeSocleCssTest) le garantit.
+   theme pose l'aspect ne bouge pas. Toutes les regles sont cadrees sous body.avec-barre, body.socle ou .apercu-socle ; un test (ThemeSocleCssTest) le garantit.
    Limite : les couleurs ecrites en dur (style.css, styles en ligne) et les utilitaires Bootstrap a triplets RGB
    (text-primary, bg-primary, btn-outline-primary...) ne suivent pas le theme. */
 body.avec-barre {
@@ -34,4 +34,118 @@ body.avec-barre a:where(:not(.btn, .dropdown-item, .nav-link, .page-link, .list-
 body.avec-barre a:where(:not(.btn, .dropdown-item, .nav-link, .page-link, .list-group-item, .navbar-brand, .socle-topbar *)):hover {
     color: #0a58ca;
     color: color-mix(in srgb, var(--socle-couleur-primaire, #0d6efd) 80%, #000000);
+}
+
+/* ---- Composants Bootstrap : surface, texte et bordures suivent le mode (clair ou sombre) ----
+   Bootstrap declare les variables --bs-card-*, --bs-table-*, etc. sur la classe du composant elle-meme : on les
+   redefinit donc sur le composant, sous l'une des trois racines (anciens ecrans, socle, apercu de l'administration).
+   Chaque valeur a pour repli (ligne precedente ou second argument de var()) la valeur de Bootstrap 5.3. */
+body.avec-barre,
+body.socle,
+.apercu-socle {
+    --bs-secondary-color: rgba(33, 37, 41, .75);
+    --bs-secondary-color: var(--socle-couleur-secondaire, #6c757d);
+    --bs-secondary-bg: #e9ecef;
+    --bs-secondary-bg: color-mix(in srgb, var(--socle-couleur-surface, #ffffff) 92%, var(--socle-couleur-texte, #000000));
+    --bs-tertiary-bg: #f8f9fa;
+    --bs-tertiary-bg: color-mix(in srgb, var(--socle-couleur-surface, #ffffff) 96%, var(--socle-couleur-texte, #000000));
+}
+body.avec-barre .card,
+body.socle .card,
+.apercu-socle .card {
+    --bs-card-bg: var(--socle-couleur-surface, #ffffff);
+    --bs-card-color: var(--socle-couleur-texte, #212529);
+    --bs-card-border-color: var(--socle-couleur-bordure, rgba(0, 0, 0, .175));
+    --bs-card-cap-bg: rgba(33, 37, 41, .03);
+    --bs-card-cap-bg: color-mix(in srgb, var(--socle-couleur-surface, #ffffff) 97%, var(--socle-couleur-texte, #000000));
+}
+body.avec-barre .table,
+body.socle .table,
+.apercu-socle .table {
+    --bs-table-bg: var(--socle-couleur-surface, #ffffff);
+    --bs-table-color: var(--socle-couleur-texte, #212529);
+    --bs-table-border-color: var(--socle-couleur-bordure, #dee2e6);
+    --bs-table-striped-bg: rgba(33, 37, 41, .05);
+    --bs-table-striped-bg: color-mix(in srgb, var(--socle-couleur-surface, #ffffff) 95%, var(--socle-couleur-texte, #000000));
+    --bs-table-hover-bg: rgba(33, 37, 41, .075);
+    --bs-table-hover-bg: color-mix(in srgb, var(--socle-couleur-surface, #ffffff) 92%, var(--socle-couleur-texte, #000000));
+}
+body.avec-barre .modal,
+body.socle .modal,
+.apercu-socle .modal {
+    --bs-modal-bg: var(--socle-couleur-surface, #ffffff);
+    --bs-modal-color: var(--socle-couleur-texte, #212529);
+    --bs-modal-border-color: var(--socle-couleur-bordure, rgba(0, 0, 0, .175));
+}
+body.avec-barre .dropdown-menu,
+body.socle .dropdown-menu,
+.apercu-socle .dropdown-menu {
+    --bs-dropdown-bg: var(--socle-couleur-surface, #ffffff);
+    --bs-dropdown-color: var(--socle-couleur-texte, #212529);
+    --bs-dropdown-border-color: var(--socle-couleur-bordure, rgba(0, 0, 0, .175));
+    --bs-dropdown-link-hover-bg: #e9ecef;
+    --bs-dropdown-link-hover-bg: color-mix(in srgb, var(--socle-couleur-surface, #ffffff) 92%, var(--socle-couleur-texte, #000000));
+}
+body.avec-barre .list-group,
+body.socle .list-group,
+.apercu-socle .list-group {
+    --bs-list-group-bg: var(--socle-couleur-surface, #ffffff);
+    --bs-list-group-color: var(--socle-couleur-texte, #212529);
+    --bs-list-group-border-color: var(--socle-couleur-bordure, rgba(0, 0, 0, .175));
+}
+
+/* Champs de formulaire (Bootstrap les peint avec son fond et son texte de page) */
+body.avec-barre .form-control,
+body.avec-barre .form-select,
+body.socle .form-control,
+body.socle .form-select,
+.apercu-socle .form-control,
+.apercu-socle .form-select {
+    background-color: var(--socle-couleur-surface, #ffffff);
+    color: var(--socle-couleur-texte, #212529);
+    border-color: var(--socle-couleur-bordure, #dee2e6);
+}
+body.avec-barre .input-group-text,
+body.socle .input-group-text,
+.apercu-socle .input-group-text {
+    background-color: #f8f9fa;
+    background-color: color-mix(in srgb, var(--socle-couleur-surface, #ffffff) 96%, var(--socle-couleur-texte, #000000));
+    color: var(--socle-couleur-texte, #212529);
+    border-color: var(--socle-couleur-bordure, #dee2e6);
+}
+body.avec-barre .form-control::placeholder,
+body.avec-barre .form-select::placeholder,
+body.socle .form-control::placeholder,
+body.socle .form-select::placeholder,
+.apercu-socle .form-control::placeholder,
+.apercu-socle .form-select::placeholder {
+    color: rgba(33, 37, 41, .75);
+    color: var(--socle-couleur-secondaire, #6c757d);
+}
+
+/* Utilitaires : Bootstrap les ecrit avec !important et des triplets RGB que le theme ne fournit pas ; on garde donc
+   !important, sur ces seules proprietes, pour qu'ils suivent la surface et le texte du mode. */
+body.avec-barre .bg-white,
+body.socle .bg-white,
+.apercu-socle .bg-white {
+    background-color: #ffffff !important;
+    background-color: var(--socle-couleur-surface, #ffffff) !important;
+}
+body.avec-barre .bg-light,
+body.socle .bg-light,
+.apercu-socle .bg-light {
+    background-color: #f8f9fa !important;
+    background-color: color-mix(in srgb, var(--socle-couleur-surface, #ffffff) 96%, var(--socle-couleur-texte, #000000)) !important;
+}
+body.avec-barre .text-muted,
+body.socle .text-muted,
+.apercu-socle .text-muted {
+    color: #6c757d !important;
+    color: var(--socle-couleur-secondaire, #6c757d) !important;
+}
+body.avec-barre .text-dark,
+body.socle .text-dark,
+.apercu-socle .text-dark {
+    color: #212529 !important;
+    color: var(--socle-couleur-texte, #212529) !important;
 }

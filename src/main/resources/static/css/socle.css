@@ -13,6 +13,7 @@ body.socle {
 .socle-panneau:empty { display: none; }
 .socle-panneau {
     background: #ffffff;
+    background: var(--socle-couleur-surface, #ffffff);
     border-bottom: var(--socle-epaisseur-trait, 1px) solid var(--socle-couleur-bordure, #d9dde3);
     padding: .5rem 1rem;
 }
@@ -33,17 +34,20 @@ body.socle .btn-primary {
 .socle-fil { font-size: .85rem; color: var(--socle-couleur-secondaire, #475569); }
 .socle-liste {
     background: #ffffff;
+    background: var(--socle-couleur-surface, #ffffff);
     border: var(--socle-epaisseur-trait, 1px) solid var(--socle-couleur-bordure, #d9dde3);
     border-radius: var(--socle-arrondi, 8px);
 }
 .socle-liste .table > :not(caption) > * > * { padding: var(--socle-liste-cellule-padding, .5rem .75rem); }
 .socle-liste thead th { background: var(--socle-liste-entete-fond, #e9ecf1); font-weight: 600; white-space: nowrap; }
 .socle-liste tbody tr:nth-child(even) > * { background-color: var(--socle-liste-ligne-paire, #f8f9fa); }
-.socle-liste tbody tr:hover > * { background: #eef2f7; }
+.socle-liste tbody tr:hover > * { background: #eef2f7; background: color-mix(in srgb, var(--socle-couleur-surface, #ffffff) 92%, var(--socle-couleur-texte, #000000)); }
 .socle-tri { opacity: .45; margin-left: .25rem; font-size: .75rem; color: var(--socle-couleur-secondaire, #475569); }
 .socle-statuts { display: flex; gap: .25rem; list-style: none; margin: 0 0 0 auto; padding: 0; }
 .socle-statut {
-    background: #e9ecef; color: var(--socle-couleur-secondaire, #475569);
+    background: #e9ecef;
+    background: color-mix(in srgb, var(--socle-couleur-surface, #ffffff) 88%, var(--socle-couleur-secondaire, #475569));
+    color: var(--socle-couleur-secondaire, #475569);
     padding: .2rem .75rem; font-size: .8rem;
     border-radius: var(--socle-statut-rayon, 0);
     clip-path: polygon(0 0, calc(100% - var(--socle-statut-pointe, 10px)) 0, 100% 50%, calc(100% - var(--socle-statut-pointe, 10px)) 100%, 0 100%);
@@ -51,6 +55,7 @@ body.socle .btn-primary {
 .socle-statut-courant { background: var(--socle-fiche-statut-actif-fond, #15803d); color: #ffffff; font-weight: 600; }
 .socle-fiche {
     background: #ffffff;
+    background: var(--socle-couleur-surface, #ffffff);
     border: var(--socle-epaisseur-trait, 1px) solid var(--socle-couleur-bordure, #d9dde3);
     border-radius: var(--socle-arrondi, 8px); padding: 1rem 1.25rem;
 }
@@ -68,7 +73,7 @@ body.socle .btn-primary {
     text-decoration: none; text-align: center;
 }
 .socle-tuile-grande i { font-size: 2rem; color: var(--socle-couleur-primaire, #6d4c9f); }
-.socle-tuile-grande:hover { background: #eef2f7; }
+.socle-tuile-grande:hover { background: #eef2f7; background: color-mix(in srgb, var(--socle-couleur-surface, #ffffff) 92%, var(--socle-couleur-texte, #000000)); }
 
 /* Accueil a tuiles : carre d'icone colore. Couleurs fermees (liste du manifeste), surchargeables par le theme
    via --socle-app-<nom> ; jamais de style en ligne issu des donnees d'un plugin. */

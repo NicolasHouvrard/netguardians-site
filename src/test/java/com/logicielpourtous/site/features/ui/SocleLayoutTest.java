@@ -28,7 +28,7 @@ import nz.net.ultraq.thymeleaf.layoutdialect.LayoutDialect;
 class SocleLayoutTest {
 
 	private static final List<String> REFERENCES = List.of("/css/vendor/bootstrap.min.css",
-			"/css/vendor/bootstrap-icons.min.css", "/css/barre.css", "/css/socle.css", "/css/theme.css",
+			"/css/vendor/bootstrap-icons.min.css", "/css/barre.css", "/css/socle.css", "/css/pont-theme.css", "/css/theme.css",
 			"/js/vendor/bootstrap.bundle.min.js", "/js/vendor/htmx.min.js", "/js/socle.js");
 
 	private SpringTemplateEngine moteur;

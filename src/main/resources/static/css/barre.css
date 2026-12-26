@@ -84,7 +84,10 @@ body.avec-barre .editor-topbar { top: var(--socle-topbar-hauteur, 46px); }
     border: var(--socle-epaisseur-trait, 1px) solid var(--socle-couleur-bordure, #d9dde3);
     border-radius: var(--socle-arrondi, 8px); padding: .2rem .5rem; font-size: .8rem; line-height: 1.2;
 }
-.socle-topbar .socle-mode-btn:hover { background: rgba(127, 127, 127, .15); }
+.socle-topbar .socle-mode-btn:hover {
+    background: rgba(127, 127, 127, .15);
+    background: color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 15%, transparent);
+}
 .socle-topbar .socle-mode-btn[aria-pressed="true"] {
     background: var(--socle-couleur-primaire, #0d6efd); border-color: var(--socle-couleur-primaire, #0d6efd); color: #ffffff;
 }
