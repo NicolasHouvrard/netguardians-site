@@ -51,7 +51,36 @@ class SocleLayoutTest {
 		IWebExchange echange = app.buildExchange(new MockHttpServletRequest(sc), new MockHttpServletResponse());
 		WebContext ctx = new WebContext(echange, Locale.FRENCH);
 		ctx.setVariables(variables);
+		ctx.setVariable(org.thymeleaf.spring6.expression.ThymeleafEvaluationContext.THYMELEAF_EVALUATION_CONTEXT_CONTEXT_VARIABLE_NAME,
+				new org.thymeleaf.spring6.expression.ThymeleafEvaluationContext(contexteAvecThemeMode(), null));
 		return moteur.process("testsocle/page", ctx);
+	}
+
+	/**
+	 * Petit contexte Spring : les gabarits lisent @themeMode (bean du module theme, absent d'un rendu autonome).
+	 */
+	static org.springframework.context.support.GenericApplicationContext contexteAvecThemeMode() {
+		org.springframework.context.support.GenericApplicationContext contexte = new org.springframework.context.support.GenericApplicationContext();
+		contexte.registerBean("themeMode", ThemeModeFactice.class);
+		contexte.refresh();
+		return contexte;
+	}
+
+	/** Remplace le bean themeMode : mode clair. */
+	public static class ThemeModeFactice {
+		public String valeur() {
+			return "light";
+		}
+
+		public String choixAffiche() {
+			return "clair";
+		}
+	}
+
+	@Test
+	void themeClair_etScriptDeModeSontPresents() {
+		String html = rendre(Map.of("titre", "T"));
+		assertThat(html).containsPattern("<html[^>]*data-bs-theme=\"light\"").contains("/js/mode.js");
 	}
 
 	@Test

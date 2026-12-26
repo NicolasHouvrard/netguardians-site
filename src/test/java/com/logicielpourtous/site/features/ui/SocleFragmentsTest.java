@@ -236,7 +236,17 @@ class SocleFragmentsTest {
 		ThymeleafViewResolver vr = new ThymeleafViewResolver();
 		vr.setTemplateEngine(moteur);
 		vr.setCharacterEncoding("UTF-8");
-		return MockMvcBuilders.standaloneSetup(new SocleStyleguideController()).setViewResolvers(vr).build();
+		// Petit contexte web (sans base ni application complete) : les gabarits lisent @themeMode, donc un bean factice
+		// (mode clair) doit etre resolvable par le contexte qui rend la vue.
+		org.springframework.web.context.support.GenericWebApplicationContext contexte = new org.springframework.web.context.support.GenericWebApplicationContext(
+				new MockServletContext());
+		contexte.registerBean("themeMode", SocleLayoutTest.ThemeModeFactice.class);
+		contexte.registerBean(SocleStyleguideController.class);
+		contexte.registerBean("viewResolver", ThymeleafViewResolver.class, () -> vr);
+		contexte.registerBean(org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping.class);
+		contexte.registerBean(org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter.class);
+		contexte.refresh();
+		return MockMvcBuilders.webAppContextSetup(contexte).build();
 	}
 
 	@Test
