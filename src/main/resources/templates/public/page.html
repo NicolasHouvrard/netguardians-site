@@ -75,7 +75,7 @@
 
             <!-- CTA -->
             <div th:if="${rb.block.blockType.name() == 'CTA'}"
-                 class="py-4 px-4 mb-4 rounded text-center"
+                 class="py-4 px-4 mb-4 rounded text-center bloc-fond-clair"
                  th:style="'background-color:' + ${rb.get('bgColor','#f0f9ff')}">
                 <h3 class="fw-bold" th:text="${rb.get('title')}"
                     th:if="${not #strings.isEmpty(rb.get('title'))}"></h3>
