@@ -84,6 +84,11 @@
     }
   }
 
+  // Le toast global n'est pas affiche pour une contribution d'extension marquee (elle gere son echec en silence).
+  function doitAfficherToast(elt) {
+    return !(elt && typeof elt.getAttribute === 'function' && elt.getAttribute('data-ext-echec'));
+  }
+
   if (typeof document !== 'undefined' && typeof window !== 'undefined') {
     // Pour les fetch() modifiants des gabarits : fetch(url, { method: 'POST', headers: socleEntetesJeton() }).
     window.socleEntetesJeton = function () {
@@ -116,12 +121,18 @@
     };
 
     document.addEventListener('htmx:responseError', function (evt) {
-      traiterEchec(document, evt.detail && evt.detail.elt);
-      afficherErreur("L'opération a échoué. Veuillez réessayer.");
+      var elt = evt.detail && evt.detail.elt;
+      traiterEchec(document, elt);
+      if (doitAfficherToast(elt)) {
+        afficherErreur("L'opération a échoué. Veuillez réessayer.");
+      }
     });
     document.addEventListener('htmx:sendError', function (evt) {
-      traiterEchec(document, evt.detail && evt.detail.elt);
-      afficherErreur('Connexion impossible. Vérifiez votre réseau puis réessayez.');
+      var elt = evt.detail && evt.detail.elt;
+      traiterEchec(document, elt);
+      if (doitAfficherToast(elt)) {
+        afficherErreur('Connexion impossible. Vérifiez votre réseau puis réessayez.');
+      }
     });
     // Affichage en direct de la valeur d'un curseur ou d'un selecteur de couleur : le texte est pose par
     // textContent dans l'element dont l'id est donne par data-miroir.
@@ -140,6 +151,6 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { memeSite: memeSite, doitAjouterJeton: doitAjouterJeton, lireJeton: lireJeton, entetesJeton: entetesJeton, creerMessage: creerMessage, traiterEchec: traiterEchec };
+    module.exports = { memeSite: memeSite, doitAjouterJeton: doitAjouterJeton, lireJeton: lireJeton, entetesJeton: entetesJeton, creerMessage: creerMessage, traiterEchec: traiterEchec, doitAfficherToast: doitAfficherToast };
   }
 })();

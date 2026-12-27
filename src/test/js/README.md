@@ -18,9 +18,8 @@ ou le fichier `src/test/js/socle.test.js`.)
 - Contrôle de même site : adresses relatives, absolues, `//hôte`, `javascript:`, trucs d'identifiant
   (`https://site.example@evil.com/`), hôtes ressemblants, entrées illisibles.
 - Messages d'erreur sans HTML : le texte passe par `textContent` uniquement.
-
 - Échec fermé des contributions d'extension (`traiterEchec`) : `retirer`, `indisponible` (texte seul),
-  panneau d'onglet désigné par `hx-target` limité à `#identifiant-simple`, entrées douteuses sans effet.
+  panneau d'onglet désigné par `hx-target` limité à `#identifiant-simple`, entrées douteuses sans effet ; pas de toast global pour un élément marqué `data-ext-echec`.
 
 ## Non couvert
 

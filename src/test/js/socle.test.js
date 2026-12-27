@@ -117,7 +117,7 @@ test('creerMessage : le texte reste du texte', () => {
   assert.equal(el.getAttribute('role'), 'alert');
 });
 
-function fauxElement(attrs, parent) {
+function fauxElement(attrs) {
   return {
     removed: false,
     textContent: 'Chargement',
@@ -176,4 +176,26 @@ test('traiterEchec : sans marque, valeur inconnue ou element nul, aucun effet', 
   assert.equal(autre.textContent, 'Chargement');
   assert.doesNotThrow(() => socle.traiterEchec(fauxDocumentParId({}), null));
   assert.doesNotThrow(() => socle.traiterEchec(fauxDocumentParId({}), {}));
+});
+
+test('doitAfficherToast : pas de toast pour une contribution marquee, toast sinon', () => {
+  assert.equal(socle.doitAfficherToast(fauxElement({ 'data-ext-echec': 'retirer' })), false);
+  assert.equal(socle.doitAfficherToast(fauxElement({ 'data-ext-echec': 'indisponible' })), false);
+  assert.equal(socle.doitAfficherToast(fauxElement({})), true);
+  assert.equal(socle.doitAfficherToast(null), true);
+  assert.equal(socle.doitAfficherToast(undefined), true);
+  assert.equal(socle.doitAfficherToast({}), true);
+});
+
+test('traiterEchec : les hx-target produits par le fragment onglets sont acceptes', () => {
+  // Meme construction que slots.html : panneau-<emplacement avec points -> tirets>-<index>
+  for (const empl of ['client.fiche.onglets', 'demo.fiche.onglets', 'autre.zone.onglets']) {
+    for (const i of [0, 1, 12]) {
+      const id = 'panneau-' + empl.replace(/\./g, '-') + '-' + i;
+      const panneau = fauxElement({});
+      const elt = fauxElement({ 'data-ext-echec': 'indisponible', 'hx-target': '#' + id });
+      socle.traiterEchec(fauxDocumentParId({ [id]: panneau }), elt);
+      assert.equal(panneau.textContent, 'Indisponible', id);
+    }
+  }
 });
