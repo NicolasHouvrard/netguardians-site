@@ -94,6 +94,53 @@ affichage et envoi ; les tests couvrent le manifeste, la passerelle (chemins non
 plugin inconnu), la protection d'envoi (jeton absent/falsifié/expiré/trop rapide, champ piège, débit, taille), le
 rendu de la page publique et de l'éditeur, et l'absence de régression des widgets du cœur.
 
+## Décisions du concepteur (suite à la relecture)
+
+Marquées « mon choix » : l'utilisateur peut les corriger.
+
+1. **Société de la requête anonyme (mon choix)** : aucun contexte de société ni de tenant n'est posé par la passerelle.
+   Le plugin rattache lui-même l'envoi (le plugin « demandes » demandera le partenaire principal du serveur par un
+   contrat du cœur, hors de ce chantier). Un même widget peut donc servir plusieurs pages sans variante.
+2. **Comment la requête arrive au contrôleur (mon choix)** : un troisième préfixe de montage, disjoint des deux
+   existants. Une annotation du SDK `@WidgetPublic` (sur la classe contrôleur du plugin) fait monter ce contrôleur sous
+   `/pub/<nom>` et **jamais** sous `/p/<nom>` (même technique de prédicats disjoints que `/p/` et `/api/plugins/`).
+   La passerelle étend `nomDuPlugin`, le filtre « en vol » et la maintenance à `/pub/`, applique la liste blanche du
+   manifeste (méthode + chemin exact), et NE pose NI contexte de tenant NI garde de session. Un chemin déclaré `pub`
+   n'est donc pas joignable en connecté sous `/p/`.
+3. **Jeton et champs dans le gabarit du plugin (mon choix)** : le cœur injecte les variables de modèle `jetonPublic`
+   et `urlEnvoiPublic` pour les réponses d'affichage d'un widget public. Il fournit un fragment
+   `socle/fragments/widget-public :: champs` qui rend le champ caché du jeton (`_jeton`) et le champ piège (`site_web`,
+   masqué par CSS, `tabindex=-1`, `autocomplete=off`) ; le plugin l'inclut dans son formulaire et utilise
+   `urlEnvoiPublic` comme `hx-post`. Un envoi sans le champ `_jeton` est refusé, donc un plugin qui oublie le fragment
+   s'en aperçoit tout de suite ; la conformité (`ConformiteContribution`) vérifie l'appel du fragment pour les
+   fragments d'un widget public.
+4. **CSRF et adresse source (mon choix)** : `/pub/**` en POST est exclu du jeton CSRF de session dans la chaîne web, le
+   jeton HMAC le remplace ; l'adresse source est celle fournie par la configuration de proxy du serveur
+   (`server.forward-headers-strategy` déjà en vigueur, jamais un en-tête lu à la main) ; le réalisateur vérifie la
+   configuration existante et documente ce qui s'applique derrière le proxy du Maître.
+5. **Réponses de refus (mon choix)** : htmx ne remplace pas un 4xx. Tous les refus du cœur (jeton absent, falsifié,
+   expiré, trop rapide, débit dépassé, corps trop gros) répondent donc **200** avec un fragment neutre du cœur (classe
+   d'alerte du thème, texte fixe : « Envoi refusé. Rechargez la page puis réessayez. » ou « Trop d'envois, réessayez
+   plus tard. »), plus un en-tête interne `X-Widget-Refus: <code>` pour les journaux et les tests ; débit dépassé
+   ajoute aussi `Retry-After`. Le champ piège rempli répond 200 avec un fragment vide (même aspect qu'un succès côté
+   robot).
+6. **Jeton (mon choix)** : sans état, réutilisable pendant sa validité (2 h) et jusqu'à la limite de débit ; chaque
+   affichage du fragment émet un nouveau jeton (nouvel horodatage) ; un envoi refusé par la validation du plugin peut
+   donc être renvoyé sans recharger. Le délai minimal de 2 s se compte depuis l'émission.
+7. **Clé HMAC (mon choix)** : dérivée d'un secret serveur existant (le réalisateur choisit lequel parmi les secrets
+   déjà configurés, avec un séparateur de domaine `widget-public`) ; elle survit au redémarrage et est propre à chaque
+   serveur (Maître et serveurs de partenaires ont chacun la leur : un jeton ne vaut que sur le serveur qui l'a émis).
+8. **Registre des widgets de plugin (mon choix)** : pas de registre mis à jour à l'activation : le cœur lit les
+   manifestes des plugins actifs à chaque besoin (éditeur et rendu), comme `EmplacementsService` ; même source pour
+   l'éditeur et le rendu, donc cohérents. Aucun cache de rendu de page n'est ajouté ; si un cache existe, le
+   réalisateur le signale.
+9. **HTMX sur les pages publiques (mon choix)** : le réalisateur vérifie `layout` ; si HTMX n'y est pas chargé, il
+   n'est chargé (avec l'écouteur d'échec) que sur les pages qui contiennent au moins un widget de plugin, sans
+   changer le reste des pages publiques. Il vérifie aussi toute politique CSP.
+10. **Chemins du manifeste (mon choix)** : comparaison exacte, aucune variable `{…}` ni paramètre `?x=` dans
+    `cheminAffichage` / `cheminEnvoi` ; un widget de plugin ne prend aucun paramètre (le bloc de page ne transmet
+    rien) ; si un paramétrage devient nécessaire, ce sera un autre chantier.
+
 ## Laissé au réalisateur
 
 Mécanique exacte de la passerelle (réutiliser `RoutagePlugins`/`PluginGeneration` ou dispatch interne dédié) ;
