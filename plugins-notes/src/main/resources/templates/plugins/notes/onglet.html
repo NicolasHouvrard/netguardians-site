@@ -1,0 +1,15 @@
+<!-- Onglet « Notes » de la fiche client : liste echappee (th:text) et formulaire d'ajout (jeton CSRF ajoute par le socle) -->
+<div xmlns:th="http://www.thymeleaf.org" class="notes-panneau" th:fragment="contenu" th:id="|notes-panneau-${id}|">
+    <div class="alert alert-warning" role="alert" th:if="${erreur != null}" th:text="${erreur}">Erreur</div>
+    <ul class="list-group mb-3" th:if="${!#lists.isEmpty(notes)}">
+        <li class="list-group-item" th:each="n : ${notes}" th:text="${n}">Note</li>
+    </ul>
+    <p class="text-muted ext-vide" th:if="${#lists.isEmpty(notes)}">Aucune note</p>
+    <form method="post" th:action="@{/p/notes/onglet/{id}(id=${id})}"
+          th:attr="hx-post=@{/p/notes/onglet/{id}(id=${id})},hx-target=|#notes-panneau-${id}|,hx-swap='outerHTML'">
+        <label class="form-label" th:for="|notes-texte-${id}|">Nouvelle note</label>
+        <textarea class="form-control mb-2" name="texte" rows="3" maxlength="500" required
+                  th:id="|notes-texte-${id}|"></textarea>
+        <button type="submit" class="btn btn-primary btn-sm">Ajouter</button>
+    </form>
+</div>

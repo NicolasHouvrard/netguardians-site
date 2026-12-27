@@ -1,0 +1,14 @@
+<!-- Widget d'accueil « Mes notes » : les 5 dernieres notes de l'utilisateur, toutes societes confondues -->
+<th:block xmlns:th="http://www.thymeleaf.org" th:fragment="contenu">
+    <th:block th:replace="~{socle/fragments/composants :: carte-widget('Mes notes', ~{::#notes-corps})}"></th:block>
+    <th:block th:remove="all">
+        <div id="notes-corps">
+            <ul class="list-unstyled mb-1" th:if="${!#lists.isEmpty(notes)}">
+                <li th:each="n : ${notes}" th:text="${n}">Note</li>
+            </ul>
+            <small class="text-muted" th:if="${!#lists.isEmpty(notes)}" th:text="|${total} note(s) au total|">Total</small>
+            <th:block th:if="${#lists.isEmpty(notes)}"
+                      th:replace="~{socle/fragments/composants :: etat-vide('Aucune note')}"></th:block>
+        </div>
+    </th:block>
+</th:block>
