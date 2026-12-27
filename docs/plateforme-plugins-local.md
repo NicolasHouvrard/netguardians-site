@@ -143,6 +143,134 @@ Le plugin `notes` (`plugins-notes`) est le **modèle** à imiter ; il n'est pas 
 2. Faire appeler le fragment d'emplacement (`slots.html`) par l'écran hôte, avec l'identifiant d'entité s'il y en a un.
 3. Documenter ici le contrat de la route si un nouveau type de fragment est attendu.
 
+## Widgets publics
+
+Un plugin peut fournir un bloc affichable sur une **page publique** (éditeur de pages), y compris avec un formulaire
+d'envoi, pour des visiteurs **anonymes**. Le cœur garde le contrôle : liste blanche de chemins, jeton signé, limites de
+débit, conteneur HTMX construit par le cœur.
+
+### Déclaration (`pub.N`)
+
+Dans le manifeste du plugin, une ligne par widget, numérotée sans trou à partir de 1 :
+
+```
+pub.1=<id>|<libellé>|<cheminAffichage>[|<cheminEnvoi>]
+```
+
+- `id` : `^[a-z][a-z0-9-]{0,39}$`, unique dans le plugin. Dans l'éditeur le widget apparaît sous `<plugin>:<id>`
+  (ex. `essai:formulaire`).
+- `libellé` : 1 à 60 caractères, sans caractère de contrôle ni `<`, `>`.
+- `cheminAffichage` (GET, rend le fragment) et `cheminEnvoi` (POST, **4e champ optionnel** ; absent = widget en lecture
+  seule, tout POST est refusé en 404) : 200 caractères au plus, commencent par `/`, segments `A-Z a-z 0-9 _ - .`
+  séparés par `/`, sans barre finale, sans segment `.`/`..` ni commençant par un point, sans variable ni paramètre. Le
+  chemin d'envoi diffère du chemin d'affichage. Un chemin ne sert qu'une fois dans le plugin (casse ignorée).
+- Toute clé `pub.*` hors numérotation, ou toute valeur invalide, fait refuser le manifeste.
+
+Le contrôleur correspondant porte l'annotation `@WidgetPublic` **sur la classe** : il est alors monté sous
+`/pub/<plugin>/…` et **jamais** sous `/p/<plugin>/…` (un contrôleur sans l'annotation n'est jamais joignable sous
+`/pub`, même si un chemin le désigne). Seuls les couples méthode + chemin déclarés sont servis ; tout autre accès
+(chemin, méthode, adresse « piégée ») donne un 404 identique. Le cœur n'ouvre jamais `/p/` à un anonyme à cause d'un
+widget public.
+
+### Contrat du plugin
+
+- Les requêtes sont **anonymes** : ni identité, ni société, ni tenant, ni session (aucun cookie n'est posé, les
+  réponses sont `Cache-Control: no-store`). Ne rien en attendre.
+- **Valider soi-même tout ce que le plugin reçoit** : le cœur ne contrôle ni les valeurs, ni le sens des champs.
+- **Répondre 200 avec le message dans le fragment**, y compris pour une erreur de saisie : htmx ne remplace pas la
+  cible sur un 4xx/5xx.
+- Dans le `<form>` : `th:action="${urlEnvoiPublic}"` et `<th:block th:replace="~{socle/fragments/widget-public :: champs}"></th:block>`
+  (jeton `_jeton` émis par le cœur à chaque affichage et champ piège `site_web`, masqué, qui doit rester vide).
+  `urlEnvoiPublic` est vide pour un widget sans chemin d'envoi.
+- Ne produire que des **fragments** : pas de document complet, pas de `<script>` ni de `<style>`.
+- Ne pas compter sur `/p/` : ces routes exigent une session ouverte.
+- Une exception du plugin donne un 503 sans détail ; le cœur retire de lui-même tout contexte de tenant du thread.
+
+### Ce que le cœur refuse avant le plugin
+
+Un envoi (POST) refusé reçoit une réponse **neutre : HTTP 200**, un fragment d'alerte fourni par le cœur et l'en-tête
+`X-Widget-Refus`. Le plugin n'est pas appelé. Ordre des contrôles : taille, jeton, champ piège, débit.
+
+| `X-Widget-Refus` | Cas | Texte |
+|---|---|---|
+| `taille` | corps de plus de 16 Ko (avec ou sans `Content-Length`, lecture bornée) | Envoi refusé. Rechargez la page puis réessayez. |
+| `jeton-absent` | champ `_jeton` manquant | idem |
+| `jeton-invalide` | signature fausse, ou jeton d'un autre widget ou plugin | idem |
+| `jeton-expire` | jeton plus vieux que la durée de vie | idem |
+| `trop-rapide` | envoi avant l'âge minimal du jeton | idem |
+| `debit` | limite d'envois atteinte (avec `Retry-After`, en secondes) | Trop d'envois, réessayez plus tard. |
+
+Champ piège rempli (jeton valide) : **200 vide**, sans `X-Widget-Refus` et sans consommer de quota (le robot
+n'apprend rien). Le jeton reste réutilisable pendant sa durée de vie : il n'est pas à usage unique.
+
+### Réglages
+
+Dans `application.properties` (voir `application.properties.example`) :
+
+| Propriété | Défaut | Rôle |
+|---|---|---|
+| `app.plateforme.widget-public.limite-par-heure` | 10 | envois acceptés par heure, par adresse (IPv6 : par /64) et par widget |
+| `app.plateforme.widget-public.limite-par-bloc-48-par-heure` | 30 | idem par bloc IPv6 /48 (pas d'équivalent IPv4) |
+| `app.plateforme.widget-public.limite-globale-par-heure` | 200 | plafond global par widget, toutes adresses confondues |
+| `app.plateforme.widget-public.duree-vie-heures` | 2 | durée de validité du jeton |
+| `app.plateforme.widget-public.age-min-secondes` | 2 | âge minimal du jeton avant envoi |
+| `app.plateforme.widget-public.taille-max` | 16384 | taille maximale du corps (octets) |
+
+Les compteurs sont locaux à l'instance et perdus au redémarrage. Seuls les envois qui ont passé la taille, le jeton et le
+piège consomment du quota : un robot sans jeton ne bloque pas une adresse partagée.
+
+**Compromis assumé** : le plafond global protège le plugin contre la submersion, mais un appelant disposant de très
+nombreuses adresses peut le saturer et priver les visiteurs légitimes d'envoi jusqu'à la fin de l'heure. Le cœur écrit
+alors un avertissement `WARN` « plafond global atteint pour <plugin>:<id> » (au plus une fois par minute et par widget,
+sans adresse) : c'est le signal à surveiller.
+
+### Adresse source derrière le proxy
+
+La clé de débit est l'adresse que calcule le serveur, jamais un en-tête lu par le code. Réglage requis :
+`server.forward-headers-strategy=native`. Tomcat ne croit alors `X-Forwarded-For` **que d'un relais de confiance**
+(plages privées par défaut ; ajuster `server.tomcat.remoteip.internal-proxies` si besoin) ; nginx doit **transmettre**
+`X-Forwarded-For` (`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). Sans cela, tous les visiteurs
+partagent l'adresse du relais (et donc une seule limite), ou, pire, une adresse forgée serait crue. **À vérifier avant
+de publier un widget public.**
+
+### Clé du jeton
+
+Le jeton est un HMAC dérivé du secret serveur `app.jwt.secret` (clé = HMAC du secret avec le libellé `widget-public`),
+sans stockage ni session. En production, le garde de démarrage refuse déjà les secrets par défaut ; hors production la
+valeur par défaut est tolérée avec un avertissement, un secret vide est refusé partout. Changer le secret invalide les
+jetons émis (les formulaires ouverts doivent être rechargés).
+
+### Ce que le cœur ne fait PAS
+
+- Aucune validation métier : contenu, format, doublons, e-mail, etc. relèvent du plugin.
+- Aucune société, aucun compte, aucun tenant : le plugin ne sait pas « qui » envoie.
+- Aucun captcha : seuls le jeton, le champ piège, l'âge minimal, la taille et le débit protègent l'envoi.
+
+### Éditeur de pages, maintenance, désinstallation
+
+Les widgets des plugins **actifs** apparaissent dans l'éditeur sous `<plugin>:<id>`. Le rendu public place un conteneur
+HTMX construit par le cœur (`hx-get` vers le chemin d'affichage, rien de fourni par le plugin n'y est inséré tel quel).
+Pendant une **maintenance** du plugin, la page reste rendue sans erreur (conteneur caché) et le chemin d'affichage
+répond **503 + `Retry-After: 2`** ; à la fin de la maintenance le widget revient. Si le plugin est **désinstallé** (ou
+l'identifiant inconnu), la page affiche simplement un conteneur caché ; le chemin répond 404.
+
+### Tester le plugin
+
+- Gabarits : `ConformiteContribution.violationsWidgetPublic(gabarit)` doit renvoyer une liste vide (mêmes interdits que
+  les emplacements ; un gabarit avec `<form` doit inclure `widget-public :: champs` et utiliser `urlEnvoiPublic`).
+- Rendu avec le **vrai** fragment du cœur : le `pom.xml` du plugin copie `widget-public.html` dans ses `testResources`
+  (même bloc que pour `slots.html` et `composants.html`, répertoire `socle/fragments`).
+- Le scénario complet du cœur est dans `WidgetsPublicsBoutEnBoutTest` (page, fragment, envoi, refus, maintenance).
+
+### Liste de contrôle avant publication d'un widget public
+
+1. `server.forward-headers-strategy=native` présent dans la configuration de production.
+2. nginx transmet `X-Forwarded-For` (et le relais est bien dans les relais de confiance de Tomcat).
+3. `app.jwt.secret` fort et propre au serveur (pas de valeur par défaut).
+4. Une **première soumission réelle** depuis la page publique de production : réponse du plugin affichée, un seul appel.
+5. La limite testée depuis **deux réseaux** différents : la 11e soumission d'un réseau est refusée (`debit`) sans gêner
+   l'autre.
+
 ## Points d'attention
 
 - **Migrations** : seules les migrations `db/plugin/<nom>/V<n>__*.sql` au premier niveau sont acceptées ; tout
