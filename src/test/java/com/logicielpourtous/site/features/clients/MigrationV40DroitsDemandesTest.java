@@ -61,13 +61,15 @@ class MigrationV40DroitsDemandesTest {
     }
 
     /** Appartenance d'un utilisateur a la societe, avec le role donne (tenant different par societe : contrainte d'unicite). */
-    private long membre(long societeId, String role) {
+    private long membre(long societeId, String... roles) {
         long user = utilisateur();
         long appartenance = jdbc.queryForObject(
                 "INSERT INTO appartenances (user_id, tenant_id, societe_id) VALUES (?, ?, ?) RETURNING id", Long.class,
                 user, tenantId, societeId);
-        jdbc.update("INSERT INTO appartenances_roles (appartenance_id, role_id) SELECT ?, id FROM roles WHERE name = ?",
-                appartenance, role);
+        for (String role : roles) {
+            jdbc.update("INSERT INTO appartenances_roles (appartenance_id, role_id) SELECT ?, id FROM roles WHERE name = ?",
+                    appartenance, role);
+        }
         return user;
     }
 
@@ -124,13 +126,22 @@ class MigrationV40DroitsDemandesTest {
     }
 
     @Test
-    void unManagerPartenaireConvertiRecoitAussiLeRoleGestionnairePartenaire() {
-        long p = societe("PARTENAIRE");
-        membre(p, "ROLE_GESTIONNAIRE_PARTENAIRE");
+    void uneSocieteConvertieReserveLesDroitsPartenaireAuRoleGestionnairePartenaire() {
+        // Convertie : Alice (designee) a les deux roles, Bob (ancien gestionnaire client) ROLE_GESTIONNAIRE seul.
+        long p = societe("PARTENAIRE", "CLIENT");
+        long alice = membre(p, MANAGER, "ROLE_GESTIONNAIRE_PARTENAIRE");
+        long bob = membre(p, MANAGER);
 
         rejouer();
 
         assertThat(reglage(p, "ROLE_GESTIONNAIRE_PARTENAIRE")).containsExactlyInAnyOrderElementsOf(DROITS_PARTENAIRE);
+        assertThat(reglage(p, MANAGER)).containsExactly("demandes.client");
+        assertThat(droits.autorise(alice, p, "demandes.traiter")).isTrue();
+        assertThat(droits.autorise(alice, p, "demandes.client")).isTrue();
+        for (String d : DROITS_PARTENAIRE) {
+            assertThat(droits.autorise(bob, p, d)).as(d).isFalse();
+        }
+        assertThat(droits.autorise(bob, p, "demandes.client")).isTrue();
     }
 
     @Test
@@ -164,7 +175,7 @@ class MigrationV40DroitsDemandesTest {
     }
 
     @Test
-    void uneSocieteAvecLesDeuxCapacitesRecoitChaqueDroitCorrespondant() {
+    void unPartenaireNatifAvecLesDeuxCapacitesRecoitChaqueDroitSurLeRoleGestionnaire() {
         long s = societe("PARTENAIRE", "CLIENT");
         membre(s, MANAGER);
 

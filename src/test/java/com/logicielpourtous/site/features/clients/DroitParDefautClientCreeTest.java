@@ -122,4 +122,27 @@ class DroitParDefautClientCreeTest {
         }
         throw new IllegalStateException();
     }
+
+    @Test
+    void unPartenaireCreeParDemandeDePartenariatRecoitAussiDemandesClient() {
+        // DemandePartenariatService : creation du partenaire PUIS rattachement au principal (referent.rattacher).
+        Long principal = partenaire;
+        Long nouveau = societe();
+        jdbc.update("INSERT INTO societe_capacites (societe_id, capacite) VALUES (?, 'PARTENAIRE')", nouveau);
+        creationPartenaire.initialiserDroitsEtEtat(nouveau);
+        referent.rattacher(nouveau, principal, PartenaireReferentService.ORIGINE_PARTENAIRE);
+
+        assertThat(plafond(nouveau)).contains("demandes.client", "demandes.lire", "demandes.creer", "demandes.traiter");
+        assertThat(reglage(nouveau)).contains("demandes.client", "demandes.lire", "demandes.creer", "demandes.traiter");
+    }
+
+    @Test
+    void unModeleClientVideNAccordeRienSansErreur() {
+        jdbc.update("DELETE FROM modele_droits_client");
+        Long client = societe();
+
+        referent.rattacher(client, partenaire, "PARTENAIRE");
+
+        assertThat(plafond(client)).isEmpty();
+    }
 }

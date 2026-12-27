@@ -79,8 +79,10 @@ public class SuppressionsClient {
     /** Tables dont une ligne peut referencer une societe cliente du registre (hors lien et capacites propres). */
     private static final List<String> REFERENCES_SOCIETE = List.of(
             "SELECT COUNT(*) FROM demandes_changement_partenaire WHERE client_societe_id = ? OR nouveau_partenaire_societe_id = ?",
-            "SELECT COUNT(*) FROM plafonds_client WHERE client_societe_id = ?",
-            "SELECT COUNT(*) FROM reglages_manager WHERE client_societe_id = ?",
+            // Les droits de depart d'un client (modele_droits_client) ne bloquent pas : ils sont supprimes avec la societe.
+            // Un droit pose explicitement hors modele reste une reference bloquante, comme avant.
+            "SELECT COUNT(*) FROM plafonds_client WHERE client_societe_id = ? AND droit NOT IN (SELECT droit FROM modele_droits_client)",
+            "SELECT COUNT(*) FROM reglages_manager WHERE client_societe_id = ? AND droit NOT IN (SELECT droit FROM modele_droits_client)",
             "SELECT COUNT(*) FROM appartenances WHERE societe_id = ?",
             "SELECT COUNT(*) FROM demandes_societe_connue WHERE societe_identite_id = ?",
             "SELECT COUNT(*) FROM partenaires_etat WHERE societe_id = ?",
@@ -97,6 +99,9 @@ public class SuppressionsClient {
                 customerId);
         for (Long societeId : lignes) {
             if (peutEtreRetiree(societeId)) {
+                // Droits de depart (seuls restants, le controle a ecarte tout autre droit), avant lien, capacites, identite.
+                jdbc.update("DELETE FROM reglages_manager WHERE client_societe_id = ?", societeId);
+                jdbc.update("DELETE FROM plafonds_client WHERE client_societe_id = ?", societeId);
                 jdbc.update("DELETE FROM liens_clients WHERE client_societe_id = ?", societeId);
                 jdbc.update("DELETE FROM societe_capacites WHERE societe_id = ?", societeId);
                 jdbc.update("DELETE FROM societes_identites WHERE id = ?", societeId);

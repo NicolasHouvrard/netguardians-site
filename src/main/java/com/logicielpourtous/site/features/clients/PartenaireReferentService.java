@@ -33,8 +33,8 @@ public class PartenaireReferentService {
     private final String partenaireDefautConfigure;
     private final SocieteGlobaleService societeGlobale;
     private final AtomicLong dernierAvertissement = new AtomicLong(0);
-    /** Droits de depart d'un client ; absent quand le service est construit a la main (tests unitaires). */
-    private DroitsParDefautClient droitsParDefaut;
+    /** Droits de depart d'un client ; {@code null} quand le service est construit a la main (tests unitaires). */
+    private final DroitsParDefautClient droitsParDefaut;
 
     /**
      * Usage hors Spring et tests : le role de serveur est celui par defaut (MASTER), donc une societe globale
@@ -46,22 +46,25 @@ public class PartenaireReferentService {
                 new SocieteGlobaleService(capacites, liens, registre, new com.logicielpourtous.site.features.commun.ServerRoleProperties()));
     }
 
+    /** Sans droits de depart de client (tests qui construisent le service a la main). */
+    public PartenaireReferentService(LienClientRepository liens, CapaciteSocieteRepository capacites,
+            SocieteIdentiteRepository registre, ReglageServeurRepository reglages, String partenaireDefautConfigure,
+            SocieteGlobaleService societeGlobale) {
+        this(liens, capacites, registre, reglages, partenaireDefautConfigure, societeGlobale, null);
+    }
+
     @Autowired
     public PartenaireReferentService(LienClientRepository liens, CapaciteSocieteRepository capacites,
             SocieteIdentiteRepository registre, ReglageServeurRepository reglages,
             @Value("${app.clients.partenaire-defaut-societe-id:}") String partenaireDefautConfigure,
-            SocieteGlobaleService societeGlobale) {
+            SocieteGlobaleService societeGlobale, DroitsParDefautClient droitsParDefaut) {
+        this.droitsParDefaut = droitsParDefaut;
         this.societeGlobale = societeGlobale;
         this.liens = liens;
         this.capacites = capacites;
         this.registre = registre;
         this.reglages = reglages;
         this.partenaireDefautConfigure = partenaireDefautConfigure;
-    }
-
-    @Autowired(required = false)
-    void setDroitsParDefaut(DroitsParDefautClient droitsParDefaut) {
-        this.droitsParDefaut = droitsParDefaut;
     }
 
     /**

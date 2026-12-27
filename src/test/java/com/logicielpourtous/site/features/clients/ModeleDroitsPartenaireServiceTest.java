@@ -31,8 +31,9 @@ class ModeleDroitsPartenaireServiceTest {
     }
 
     @Test
-    void droitsRenvoieLesDroitsDeDepart() {
-        assertThat(modele.droits()).containsExactlyInAnyOrderElementsOf(INITIAL);
+    void droitsRenvoieLeModeleCourant() {
+        modele.remplacer(Set.of("clients.lire", "demandes.lire"));
+        assertThat(modele.droits()).containsExactlyInAnyOrder("clients.lire", "demandes.lire");
     }
 
     @Test

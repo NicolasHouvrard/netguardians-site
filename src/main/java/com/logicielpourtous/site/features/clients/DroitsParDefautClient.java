@@ -14,6 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class DroitsParDefautClient {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(DroitsParDefautClient.class);
+
     private final ModeleDroitsClientRepository modele;
     private final DroitsService droits;
 
@@ -25,8 +27,11 @@ public class DroitsParDefautClient {
     @Transactional
     public void accorder(Long clientSocieteId) {
         Set<String> depart = modele.findAll().stream().map(ModeleDroitsClient::getDroit).collect(Collectors.toSet());
-        if (!depart.isEmpty()) {
-            droits.ajouterAuPlafondEtAuRole(clientSocieteId, ManagersService.ROLE_MANAGER, depart);
+        if (depart.isEmpty()) {
+            log.warn("Le modele de droits des clients est vide : aucun droit de depart accorde a la societe {}.",
+                    clientSocieteId);
+            return;
         }
+        droits.ajouterAuPlafondEtAuRole(clientSocieteId, ManagersService.ROLE_MANAGER, depart);
     }
 }
