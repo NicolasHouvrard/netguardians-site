@@ -165,4 +165,14 @@ class ManifestePluginWidgetsPublicsTest {
 		assertThatThrownBy(() -> ManifestePlugin.depuis(p)).isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("pub.3");
 	}
+
+	@Test
+	void refuse_un_segment_contenant_deux_points_consecutifs() {
+		for (String valeur : List.of("a|Un|/a..b", "a|Un|/c|/e..f", "a|Un|/x/..y/z", "a|Un|/x/y..")) {
+			assertThatThrownBy(() -> ManifestePlugin.depuis(avec(valeur))).as(valeur)
+					.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("pub.1");
+		}
+		// Un point isole dans un segment reste permis.
+		assertThat(ManifestePlugin.depuis(avec("a|Un|/v1.2/a.b")).widgetsPublics()).hasSize(1);
+	}
 }

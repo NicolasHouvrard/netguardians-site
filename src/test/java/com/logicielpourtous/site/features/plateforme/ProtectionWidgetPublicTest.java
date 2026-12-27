@@ -567,6 +567,42 @@ class ProtectionWidgetPublicTest {
 	}
 
 	@Test
+	void post_accepte_qui_reaffiche_une_vue_recoit_un_jeton_neuf_d_age_minimal_compte_depuis_son_emission()
+			throws Exception {
+		HandlerInterceptor i = protection.intercepteur("x", FORMULAIRE);
+		MockHttpServletRequest requete = post(adresseNeuve(), corps(jetonPret(FORMULAIRE), ""));
+		MockHttpServletResponse r = new MockHttpServletResponse();
+		assertThat(jouer(FORMULAIRE, requete, r)).isTrue();
+		ModelAndView vue = new ModelAndView("plugins/x/vue");
+		i.postHandle(requete, r, new Object(), vue);
+		assertThat((String) vue.getModel().get("jetonPublic")).isNotBlank();
+		assertThat(vue.getModel().get("urlEnvoiPublic")).isEqualTo("/pub/x/envoi");
+		// Age minimal compte depuis l'emission : renvoi immediat refuse, apres l'age minimal accepte.
+		String neuf = (String) vue.getModel().get("jetonPublic");
+		assertThat(protection.verifier("x", "formulaire", neuf)).contains(Refus.TROP_RAPIDE);
+		apres(3);
+		assertThat(protection.verifier("x", "formulaire", neuf)).isEmpty();
+		// Redirection, forward ou absence de vue : rien n'est ajoute.
+		ModelAndView redirection = new ModelAndView("redirect:/ailleurs");
+		i.postHandle(requete, r, new Object(), redirection);
+		assertThat(redirection.getModel()).doesNotContainKey("jetonPublic");
+		i.postHandle(requete, r, new Object(), null);
+	}
+
+	@Test
+	void la_repetition_asynchrone_du_post_n_est_pas_recontrolee() throws Exception {
+		HandlerInterceptor i = protection.intercepteur("x", FORMULAIRE);
+		MockHttpServletRequest requete = post(adresseNeuve(), "nom=Alice");
+		requete.setDispatcherType(jakarta.servlet.DispatcherType.ASYNC);
+		MockHttpServletResponse r = new MockHttpServletResponse();
+		// Un nouveau passage ASYNC ne consomme aucun quota et ne refuse rien : seul le passage initial est controle.
+		for (int n = 0; n < 30; n++) {
+			assertThat(i.preHandle(requete, r, new Object())).isTrue();
+		}
+		assertThat(r.getHeader("X-Widget-Refus")).isNull();
+	}
+
+	@Test
 	void le_get_n_est_jamais_controle() throws Exception {
 		MockHttpServletResponse r = new MockHttpServletResponse();
 		assertThat(protection.intercepteur("x", FORMULAIRE).preHandle(new MockHttpServletRequest("GET", "/pub/x/f"), r,

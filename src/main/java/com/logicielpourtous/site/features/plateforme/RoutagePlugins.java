@@ -16,6 +16,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.Ordered;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.stereotype.Component;
@@ -339,7 +340,6 @@ public class RoutagePlugins implements HandlerMapping, Ordered {
 		if (chaine == null) {
 			return null;
 		}
-		String etiquette = gen.etiquette();
 		if (protection != null) {
 			// Protection (jeton, piege, debit, taille) : apres le nettoyage du tenant ci-dessous, avant le plugin.
 			chaine.addInterceptor(0, protection.intercepteur(nom, widget));
@@ -352,7 +352,8 @@ public class RoutagePlugins implements HandlerMapping, Ordered {
 			@Override
 			public boolean preHandle(HttpServletRequest req, HttpServletResponse rep, Object handler) {
 				TenantContext.clear();
-				rep.setHeader("X-Plugin", etiquette);
+				// Le visiteur est anonyme pour le plugin, meme s'il a une session ouverte : aucune identite transmise.
+				SecurityContextHolder.clearContext();
 				rep.setHeader("Cache-Control", "no-store");
 				return true;
 			}

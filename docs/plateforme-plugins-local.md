@@ -132,8 +132,11 @@ jamais dans la requête), avec la même réponse 404 pour une entité inconnue o
 ### Test de conformité
 
 Le test de gabarits du plugin appelle `ConformiteContribution.violations(gabarit, Emplacements.Type.X)` et attend une
-liste vide. Pour vérifier le rendu avec les **vrais** fragments du cœur, le `pom.xml` du plugin copie `slots.html` et
-`composants.html` dans ses `testResources` (voir `plugins-clients/pom.xml` et `plugins-notes/pom.xml`).
+liste vide. Pour vérifier le rendu avec les **vrais** fragments du cœur, le `pom.xml` du plugin peut déclarer des
+`testResources` qui copient `slots.html` et `composants.html` (et, pour un widget public, `widget-public.html`) du
+répertoire `src/main/resources/templates/socle/fragments` du cœur vers `gabarits-test/socle/fragments` (`targetPath`) ;
+voir `plugins-notes/pom.xml` pour le modèle. Pour un widget public, ce bloc est à **ajouter** : ni `clients` ni `notes`
+n'ont encore de widget public.
 
 Le plugin `notes` (`plugins-notes`) est le **modèle** à imiter ; il n'est pas publié.
 
@@ -162,7 +165,7 @@ pub.1=<id>|<libellé>|<cheminAffichage>[|<cheminEnvoi>]
 - `libellé` : 1 à 60 caractères, sans caractère de contrôle ni `<`, `>`.
 - `cheminAffichage` (GET, rend le fragment) et `cheminEnvoi` (POST, **4e champ optionnel** ; absent = widget en lecture
   seule, tout POST est refusé en 404) : 200 caractères au plus, commencent par `/`, segments `A-Z a-z 0-9 _ - .`
-  séparés par `/`, sans barre finale, sans segment `.`/`..` ni commençant par un point, sans variable ni paramètre. Le
+  séparés par `/`, sans barre finale, sans `..` (nulle part), sans segment commençant par un point, sans variable ni paramètre. Le
   chemin d'envoi diffère du chemin d'affichage. Un chemin ne sert qu'une fois dans le plugin (casse ignorée).
 - Toute clé `pub.*` hors numérotation, ou toute valeur invalide, fait refuser le manifeste.
 
@@ -179,11 +182,22 @@ widget public.
 - **Valider soi-même tout ce que le plugin reçoit** : le cœur ne contrôle ni les valeurs, ni le sens des champs.
 - **Répondre 200 avec le message dans le fragment**, y compris pour une erreur de saisie : htmx ne remplace pas la
   cible sur un 4xx/5xx.
-- Dans le `<form>` : `th:action="${urlEnvoiPublic}"` et `<th:block th:replace="~{socle/fragments/widget-public :: champs}"></th:block>`
-  (jeton `_jeton` émis par le cœur à chaque affichage et champ piège `site_web`, masqué, qui doit rester vide).
-  `urlEnvoiPublic` est vide pour un widget sans chemin d'envoi.
+- Le fragment est inséré par htmx dans la page : le formulaire envoie **par htmx**, jamais par un envoi classique. Dans
+  le `<form>` : `th:attr="hx-post=${urlEnvoiPublic}"` (ou `th:hx-post="${urlEnvoiPublic}"`), `hx-target="this"`,
+  `hx-swap="outerHTML"`, **sans `action` ni `th:action`** (`th:action` ferait quitter la page vers un fragment nu et
+  ajouter le jeton CSRF de session, donc une session et un cookie), et
+  `<th:block th:replace="~{socle/fragments/widget-public :: champs}"></th:block>` (jeton `_jeton` émis par le cœur et
+  champ piège `site_web`, masqué, qui doit rester vide). `urlEnvoiPublic` est vide pour un widget sans chemin d'envoi.
+- Pour **réafficher le formulaire** après un envoi (message d'erreur de saisie, par exemple), répondre par la vue du
+  formulaire : le cœur fournit alors un jeton neuf (`jetonPublic`) et `urlEnvoiPublic`, comme à l'affichage. L'âge
+  minimal court depuis l'émission de ce jeton : un renvoi immédiat est refusé (`trop-rapide`) ; le visiteur corrige puis
+  renvoie après quelques secondes (le message de refus du cœur l'indique déjà).
 - Ne produire que des **fragments** : pas de document complet, pas de `<script>` ni de `<style>`.
 - Ne pas compter sur `/p/` : ces routes exigent une session ouverte.
+- Même un visiteur qui a une session ouverte est vu **sans identité** par le plugin sur `/pub` (le cœur vide le
+  contexte de sécurité avant le plugin) ; la réponse ne porte pas l'étiquette interne `X-Plugin`.
+- Pas de traitement asynchrone sur `/pub` à ce jour : si le plugin en utilise un, le cœur ne recontrôle ni ne recompte
+  l'envoi à la reprise (seul le premier passage l'est).
 - Une exception du plugin donne un 503 sans détail ; le cœur retire de lui-même tout contexte de tenant du thread.
 
 ### Ce que le cœur refuse avant le plugin
@@ -219,19 +233,18 @@ Dans `application.properties` (voir `application.properties.example`) :
 Les compteurs sont locaux à l'instance et perdus au redémarrage. Seuls les envois qui ont passé la taille, le jeton et le
 piège consomment du quota : un robot sans jeton ne bloque pas une adresse partagée.
 
-**Compromis assumé** : le plafond global protège le plugin contre la submersion, mais un appelant disposant de très
-nombreuses adresses peut le saturer et priver les visiteurs légitimes d'envoi jusqu'à la fin de l'heure. Le cœur écrit
-alors un avertissement `WARN` « plafond global atteint pour <plugin>:<id> » (au plus une fois par minute et par widget,
-sans adresse) : c'est le signal à surveiller.
+**Plafond global** : au-delà du plafond global d'un widget, les envois sont refusés jusqu'à la fin de l'heure. Le cœur
+écrit alors un avertissement `WARN` « plafond global atteint pour <plugin>:<id> » (au plus une fois par minute et par
+widget, sans adresse) : l'exploitation surveille cet avertissement.
 
 ### Adresse source derrière le proxy
 
 La clé de débit est l'adresse que calcule le serveur, jamais un en-tête lu par le code. Réglage requis :
-`server.forward-headers-strategy=native`. Tomcat ne croit alors `X-Forwarded-For` **que d'un relais de confiance**
-(plages privées par défaut ; ajuster `server.tomcat.remoteip.internal-proxies` si besoin) ; nginx doit **transmettre**
-`X-Forwarded-For` (`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). Sans cela, tous les visiteurs
-partagent l'adresse du relais (et donc une seule limite), ou, pire, une adresse forgée serait crue. **À vérifier avant
-de publier un widget public.**
+`server.forward-headers-strategy=native`. Sans ce réglage, l'adresse vue est celle du relais (tous les visiteurs
+partagent alors une seule limite). Avec `native`, Tomcat n'accepte `X-Forwarded-For` **que d'un relais déclaré** ;
+vérifier `server.tomcat.remoteip.internal-proxies` : les plages par défaut incluent les réseaux privés et Tailscale.
+nginx doit **transmettre** `X-Forwarded-For` (`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
+**À vérifier avant de publier un widget public.**
 
 ### Clé du jeton
 
@@ -252,12 +265,14 @@ Les widgets des plugins **actifs** apparaissent dans l'éditeur sous `<plugin>:<
 HTMX construit par le cœur (`hx-get` vers le chemin d'affichage, rien de fourni par le plugin n'y est inséré tel quel).
 Pendant une **maintenance** du plugin, la page reste rendue sans erreur (conteneur caché) et le chemin d'affichage
 répond **503 + `Retry-After: 2`** ; à la fin de la maintenance le widget revient. Si le plugin est **désinstallé** (ou
-l'identifiant inconnu), la page affiche simplement un conteneur caché ; le chemin répond 404.
+l'identifiant inconnu), la page affiche simplement un conteneur caché ; le chemin répond 404. En production, un 404
+réel qui passe par la page d'erreur du cœur (`/error`) peut créer une session : cette particularité vient de cette page
+d'erreur, pas du widget.
 
 ### Tester le plugin
 
 - Gabarits : `ConformiteContribution.violationsWidgetPublic(gabarit)` doit renvoyer une liste vide (mêmes interdits que
-  les emplacements ; un gabarit avec `<form` doit inclure `widget-public :: champs` et utiliser `urlEnvoiPublic`).
+  les emplacements ; un gabarit avec `<form` doit inclure `widget-public :: champs`, envoyer par `hx-post` lié à `urlEnvoiPublic` et ne pas employer `th:action`).
 - Rendu avec le **vrai** fragment du cœur : le `pom.xml` du plugin copie `widget-public.html` dans ses `testResources`
   (même bloc que pour `slots.html` et `composants.html`, répertoire `socle/fragments`).
 - Le scénario complet du cœur est dans `WidgetsPublicsBoutEnBoutTest` (page, fragment, envoi, refus, maintenance).

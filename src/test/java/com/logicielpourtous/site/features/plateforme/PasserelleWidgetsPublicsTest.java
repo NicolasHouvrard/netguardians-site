@@ -95,7 +95,7 @@ class PasserelleWidgetsPublicsTest {
 	}
 
 	private static final String VUE = """
-			<form method="post" th:action="${urlEnvoiPublic}">
+			<form method="post" th:attr="hx-post=${urlEnvoiPublic}" hx-target="this" hx-swap="outerHTML">
 			<th:block th:replace="~{socle/fragments/widget-public :: champs}"></th:block>
 			<button type="submit">Envoyer</button>
 			</form>
@@ -171,6 +171,25 @@ class PasserelleWidgetsPublicsTest {
 			        return "pose";
 			    }
 
+			    // Reaffiche le formulaire apres un POST accepte (le coeur doit fournir un jeton neuf).
+			    @org.springframework.web.bind.annotation.GetMapping("/reaffiche-vue")
+			    public String reafficheVue() { return "plugins/x/vue"; }
+
+			    @org.springframework.web.bind.annotation.PostMapping("/reaffiche")
+			    public String reaffiche() {
+			        com.logicielpourtous.site.features.plateforme.CompteurAppelsPlugin.ENVOIS.incrementAndGet();
+			        return "plugins/x/vue";
+			    }
+
+			    // Ce que le plugin voit de l'identite du visiteur.
+			    @org.springframework.web.bind.annotation.GetMapping("/identite")
+			    @org.springframework.web.bind.annotation.ResponseBody
+			    public String identite() {
+			        org.springframework.security.core.Authentication a =
+			                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+			        return "auth=" + (a == null ? "aucune" : a.getName());
+			    }
+
 			    @org.springframework.web.bind.annotation.GetMapping("/non-declare")
 			    @org.springframework.web.bind.annotation.ResponseBody
 			    public String nonDeclare() { return "non-declare-servi"; }
@@ -233,6 +252,8 @@ class PasserelleWidgetsPublicsTest {
 						new WidgetPublicDeclare("strict", "Strict", "/strict-vue", "/strict"),
 						new WidgetPublicDeclare("vue", "Vue", "/avec-vue", "/envoi-vue"),
 						new WidgetPublicDeclare("vueseule", "Vue seule", "/vue-seule", null),
+						new WidgetPublicDeclare("reaffiche", "Reaffiche", "/reaffiche-vue", "/reaffiche"),
+						new WidgetPublicDeclare("identite", "Identite", "/identite", null),
 						new WidgetPublicDeclare("tenant", "Tenant", "/tenant", "/laisse-tenant"),
 						// Chemin déclaré mais porté par un contrôleur NON annoté : doit rester introuvable sous /pub.
 						new WidgetPublicDeclare("liste", "Liste", "/liste", null)));
@@ -340,7 +361,7 @@ class PasserelleWidgetsPublicsTest {
 		MockHttpServletResponse r = res.getResponse();
 		assertThat(r.getStatus()).isEqualTo(200);
 		assertThat(r.getContentAsString()).contains("fragment-public");
-		assertThat(r.getHeader("X-Plugin")).isEqualTo(x.etiquette());
+		assertThat(r.getHeader("X-Plugin")).as("etiquette interne non exposee sur /pub").isNull();
 	}
 
 	@Test
@@ -525,7 +546,7 @@ class PasserelleWidgetsPublicsTest {
 		assertThat(ma.find()).as(a).isTrue();
 		assertThat(mb.find()).isTrue();
 		assertThat(ma.group(1)).isNotEqualTo(mb.group(1));
-		assertThat(a).contains("action=\"/pub/x/envoi-vue\"").contains("name=\"site_web\"")
+		assertThat(a).contains("hx-post=\"/pub/x/envoi-vue\"").doesNotContain("action=").contains("name=\"site_web\"")
 			.contains("tabindex=\"-1\"").contains("autocomplete=\"off\"").contains("aria-hidden=\"true\"");
 		// Le jeton rendu est celui qu'accepte l'envoi (apres l'age minimal) : boucle complete GET puis POST.
 		horloge.avancer(java.time.Duration.ofSeconds(3));
@@ -533,6 +554,45 @@ class PasserelleWidgetsPublicsTest {
 		assertThat(jouer(envoi("/pub/x/envoi-vue", adresseNeuve(), corps(ma.group(1), ""))).getResponse()
 			.getContentAsString()).isEqualTo("vue-recue");
 		assertThat(CompteurAppelsPlugin.ENVOIS.get()).isEqualTo(avant + 1);
+	}
+
+	@Test
+	void get_d_un_widget_avec_vue_ne_cree_aucune_session_ni_cookie() throws Exception {
+		// Le formulaire n'emploie ni th:action ni jeton CSRF de session : aucune session, aucun Set-Cookie.
+		for (String uri : List.of("/pub/x/avec-vue", "/pub/x/reaffiche-vue", "/pub/x/vue-seule")) {
+			MvcResult res = jouer(get(uri));
+			assertThat(res.getResponse().getStatus()).as(uri).isEqualTo(200);
+			assertThat(res.getResponse().getContentAsString()).as(uri).doesNotContain("_csrf");
+			aucuneSession(res);
+		}
+	}
+
+	@Test
+	void post_accepte_qui_reaffiche_le_formulaire_fournit_un_jeton_neuf_valide_apres_l_age_minimal() throws Exception {
+		String adresse = adresseNeuve();
+		int avant = CompteurAppelsPlugin.ENVOIS.get();
+		MvcResult premier = jouer(envoi("/pub/x/reaffiche", adresse, corps(jetonPret("reaffiche"), "")));
+		aucuneSession(premier);
+		String html = premier.getResponse().getContentAsString();
+		java.util.regex.Matcher m = java.util.regex.Pattern.compile("name=\"_jeton\" value=\"([A-Za-z0-9_-]{64})\"")
+			.matcher(html);
+		assertThat(m.find()).as(html).isTrue();
+		assertThat(html).contains("hx-post=\"/pub/x/reaffiche\"");
+		String neuf = m.group(1);
+		// Age minimal compte depuis l'emission du jeton neuf : renvoi immediat refuse, puis accepte.
+		assertRefusNeutre(jouer(envoi("/pub/x/reaffiche", adresse, corps(neuf, ""))).getResponse(), "trop-rapide");
+		horloge.avancer(java.time.Duration.ofSeconds(3));
+		assertThat(jouer(envoi("/pub/x/reaffiche", adresse, corps(neuf, ""))).getResponse().getContentAsString())
+			.contains("name=\"_jeton\"");
+		assertThat(CompteurAppelsPlugin.ENVOIS.get()).isEqualTo(avant + 2);
+	}
+
+	@Test
+	void l_identite_d_un_visiteur_connecte_n_atteint_pas_le_plugin() throws Exception {
+		MockHttpServletResponse connecte = jouer(get("/pub/x/identite").with(user("visiteur").roles("USER")))
+			.getResponse();
+		assertThat(connecte.getContentAsString()).isEqualTo("auth=aucune");
+		assertThat(jouer(get("/pub/x/identite")).getResponse().getContentAsString()).isEqualTo("auth=aucune");
 	}
 
 	@Test
@@ -655,7 +715,7 @@ class PasserelleWidgetsPublicsTest {
 		routage.maintenance("y", false);
 		MockHttpServletResponse apres = jouer(get("/pub/y/w")).getResponse();
 		assertThat(apres.getStatus()).isEqualTo(200);
-		assertThat(apres.getHeader("X-Plugin")).isEqualTo(neuve.etiquette());
+		assertThat(apres.getHeader("X-Plugin")).isNull();
 		routage.retirerRoute("y", neuve);
 	}
 

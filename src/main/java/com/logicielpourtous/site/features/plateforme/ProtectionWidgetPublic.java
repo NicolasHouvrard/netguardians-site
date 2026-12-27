@@ -563,13 +563,21 @@ public class ProtectionWidgetPublic {
 				if (!"POST".equals(requete.getMethod())) {
 					return true;
 				}
+				// Un traitement asynchrone rejoue preHandle : seul le passage initial est controle (et compte).
+				if (requete.getDispatcherType() == jakarta.servlet.DispatcherType.ASYNC) {
+					return true;
+				}
 				return controlerEnvoi(plugin, widget, requete, reponse);
 			}
 
 			@Override
 			public void postHandle(HttpServletRequest requete, HttpServletResponse reponse, Object handler,
 					ModelAndView mav) {
-				if (!"GET".equals(requete.getMethod()) || mav == null || !mav.hasView() || (mav.getViewName() != null
+				// GET, et POST accepte qui reaffiche une vue (formulaire avec message) : jeton neuf, age minimal
+				// compte depuis son emission.
+				boolean get = "GET".equals(requete.getMethod());
+				boolean post = "POST".equals(requete.getMethod());
+				if (!(get || post) || mav == null || !mav.hasView() || (mav.getViewName() != null
 						&& (mav.getViewName().startsWith("redirect:") || mav.getViewName().startsWith("forward:")))) {
 					return;
 				}

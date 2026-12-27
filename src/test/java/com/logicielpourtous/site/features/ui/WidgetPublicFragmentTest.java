@@ -63,25 +63,45 @@ class WidgetPublicFragmentTest {
 
 	// ---- conformité SDK ----
 
+	private static final String CHAMPS = "<th:block th:replace=\"~{socle/fragments/widget-public :: champs}\"></th:block>";
+
 	@Test
 	void formulaire_sans_le_fragment_ni_l_url_est_une_violation() {
 		String gabarit = "<form method=\"post\" action=\"/pub/x/envoi\"><input name=\"a\"></form>";
 		assertThat(ConformiteContribution.violationsWidgetPublic(gabarit)).hasSize(2)
-			.anyMatch(v -> v.contains("widget-public :: champs")).anyMatch(v -> v.contains("urlEnvoiPublic"));
+			.anyMatch(v -> v.contains("widget-public :: champs")).anyMatch(v -> v.contains("hx-post"));
 	}
 
 	@Test
-	void formulaire_avec_le_fragment_sans_l_url_est_une_violation() {
-		String gabarit = "<form method=\"post\" action=\"/pub/x/envoi\"><th:block th:replace=\"~{socle/fragments/widget-public :: champs}\"/></form>";
+	void formulaire_avec_le_fragment_sans_hx_post_est_une_violation() {
+		String gabarit = "<form method=\"post\">" + CHAMPS + "</form>";
+		assertThat(ConformiteContribution.violationsWidgetPublic(gabarit)).hasSize(1)
+			.allMatch(v -> v.contains("hx-post") && v.contains("urlEnvoiPublic"));
+	}
+
+	@Test
+	void hx_post_vers_une_autre_adresse_que_url_envoi_public_est_une_violation() {
+		String gabarit = "<form hx-post=\"/pub/x/envoi\">" + CHAMPS + "</form>";
 		assertThat(ConformiteContribution.violationsWidgetPublic(gabarit)).hasSize(1)
 			.allMatch(v -> v.contains("urlEnvoiPublic"));
 	}
 
 	@Test
-	void formulaire_avec_le_fragment_et_l_url_est_conforme() {
-		String gabarit = "<form method=\"post\" th:action=\"${urlEnvoiPublic}\">"
-				+ "<th:block th:replace=\"~{socle/fragments/widget-public :: champs}\"></th:block></form>";
-		assertThat(ConformiteContribution.violationsWidgetPublic(gabarit)).isEmpty();
+	void th_action_est_une_violation_meme_avec_url_envoi_public() {
+		// th:action ferait ajouter par Thymeleaf le jeton CSRF de session (session + cookie) et ferait quitter la page.
+		String gabarit = "<form method=\"post\" th:action=\"${urlEnvoiPublic}\" th:attr=\"hx-post=${urlEnvoiPublic}\">"
+				+ CHAMPS + "</form>";
+		assertThat(ConformiteContribution.violationsWidgetPublic(gabarit)).hasSize(1)
+			.allMatch(v -> v.contains("th:action"));
+	}
+
+	@Test
+	void formulaire_en_hx_post_lie_a_l_url_d_envoi_avec_le_fragment_est_conforme() {
+		for (String lien : new String[] { "th:attr=\"hx-post=${urlEnvoiPublic}\"", "th:hx-post=\"${urlEnvoiPublic}\"" }) {
+			String gabarit = "<form method=\"post\" " + lien + " hx-target=\"this\" hx-swap=\"outerHTML\">" + CHAMPS
+					+ "</form>";
+			assertThat(ConformiteContribution.violationsWidgetPublic(gabarit)).as(lien).isEmpty();
+		}
 	}
 
 	@Test
@@ -91,7 +111,7 @@ class WidgetPublicFragmentTest {
 
 	@Test
 	void les_memes_interdits_que_les_autres_contributions_s_appliquent() {
-		String gabarit = "<form th:action=\"${urlEnvoiPublic}\"><th:block th:replace=\"~{socle/fragments/widget-public :: champs}\"/>"
+		String gabarit = "<form th:attr=\"hx-post=${urlEnvoiPublic}\"><th:block th:replace=\"~{socle/fragments/widget-public :: champs}\"/>"
 				+ "<script>x()</script><p style=\"color:red\" th:utext=\"${a}\">c</p></form>";
 		assertThat(ConformiteContribution.violationsWidgetPublic(gabarit)).hasSize(3)
 			.anyMatch(v -> v.contains("script")).anyMatch(v -> v.contains("utext"))

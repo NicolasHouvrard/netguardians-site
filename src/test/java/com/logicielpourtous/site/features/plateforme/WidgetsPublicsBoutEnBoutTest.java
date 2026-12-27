@@ -98,7 +98,7 @@ class WidgetsPublicsBoutEnBoutTest {
 	}
 
 	private static final String VUE = """
-			<form method="post" th:action="${urlEnvoiPublic}">
+			<form method="post" th:attr="hx-post=${urlEnvoiPublic}" hx-target="this" hx-swap="outerHTML">
 			<th:block th:replace="~{socle/fragments/widget-public :: champs}"></th:block>
 			<input type="text" name="nom">
 			<button type="submit">Envoyer</button>
@@ -219,7 +219,7 @@ class WidgetsPublicsBoutEnBoutTest {
 			assertThat(fragment.getStatus()).isEqualTo(200);
 			String html = fragment.getContentAsString();
 			assertThat(html).contains("name=\"_jeton\"").contains("name=\"site_web\"")
-				.contains("action=\"/pub/essai/envoi\"");
+				.contains("hx-post=\"/pub/essai/envoi\"");
 			String jeton = champ(html, "_jeton");
 			assertThat(jeton).hasSize(64);
 
@@ -256,7 +256,7 @@ class WidgetsPublicsBoutEnBoutTest {
 				.doesNotContain("/pub/essai/formulaire");
 			MockHttpServletResponse indispo = mvc.perform(get("/pub/essai/formulaire")).andReturn().getResponse();
 			assertThat(indispo.getStatus()).isEqualTo(503);
-			assertThat(indispo.getHeader("Retry-After")).isNotBlank();
+			assertThat(indispo.getHeader("Retry-After")).isEqualTo("2");
 
 			// 6. Fin de maintenance avec la nouvelle generation : tout revient.
 			essai = monterPlugin();

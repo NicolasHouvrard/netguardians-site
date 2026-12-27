@@ -351,7 +351,7 @@ public class SecurityConfig {
                 // Pages de plugin : TOUTE methode modifiante exige le jeton, par prefixe (aucune liste de chemins).
                 chemins.matcher("/p/**"),
                 // /pub/** est volontairement ABSENT : les POST de la passerelle publique (anonymes, sans session) ne
-                // portent jamais de jeton CSRF de session ; le jeton HMAC signe de la tache 4 le remplace. Ne pas l'ajouter ici.
+                // portent jamais de jeton CSRF de session ; le jeton HMAC signe de ProtectionWidgetPublic le remplace. Ne pas l'ajouter ici.
                 // Ecrans de gestion de l'intranet (formulaires en th:action ; HTMX et fetch() envoient le jeton en
                 // en-tete via socle.js, charge par les layouts avec les balises meta du jeton).
                 chemins.matcher("/intra/users/**"),

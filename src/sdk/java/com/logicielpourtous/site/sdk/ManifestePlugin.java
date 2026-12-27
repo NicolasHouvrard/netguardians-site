@@ -223,9 +223,9 @@ public record ManifestePlugin(
 	/** Chemin de widget public : jeu de caractères fermé, segments non vides sans {@code .} ni {@code ..}, sans barre finale. */
 	private static void verifierCheminPublic(String chemin, String cle) {
 		verifierChemin(chemin, cle);
-		if (chemin.length() > 200 || !CHEMIN_PUB_VALIDE.matcher(chemin).matches()) {
+		if (chemin.length() > 200 || chemin.contains("..") || !CHEMIN_PUB_VALIDE.matcher(chemin).matches()) {
 			throw new IllegalArgumentException("chemin invalide dans " + cle + " : '" + court(chemin)
-					+ "' (200 caractères au plus, segments A-Z a-z 0-9 _ - . séparés par /, sans barre finale ni segment commençant par un point ; ni variable ni paramètre)");
+					+ "' (200 caractères au plus, segments A-Z a-z 0-9 _ - . séparés par /, sans barre finale, sans « .. » ni segment commençant par un point ; ni variable ni paramètre)");
 		}
 	}
 

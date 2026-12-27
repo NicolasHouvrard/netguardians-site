@@ -211,6 +211,12 @@ class WidgetsPluginsPagesTest {
 		assertThat(rendu.renderWidget("p:w", Map.of("x", "1"))).doesNotContain("x=1").doesNotContain("?");
 	}
 
+	@Test
+	void identifiant_de_widget_du_coeur_inconnu_est_echappe_dans_le_message() {
+		String h = rendu.renderWidget("<b>x</b>", Map.of());
+		assertThat(h).contains("Widget introuvable").contains("&lt;b&gt;x&lt;/b&gt;").doesNotContain("<b>x</b>");
+	}
+
 	// ---- page publique ----
 
 	@Test
