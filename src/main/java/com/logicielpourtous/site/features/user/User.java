@@ -76,6 +76,13 @@ public class User implements java.io.Serializable {
     public String getModeAffichage() { return modeAffichage; }
     public void setModeAffichage(String modeAffichage) { this.modeAffichage = modeAffichage; }
 
+    /** Adresse relative choisie comme page d'accueil ; nulle tant que rien n'est choisi. */
+    @Column(name = "page_accueil", length = 255)
+    private String pageAccueil;
+
+    public String getPageAccueil() { return pageAccueil; }
+    public void setPageAccueil(String pageAccueil) { this.pageAccueil = pageAccueil; }
+
     @Column(name = "last_login_ip", length = 45)
     private String lastLoginIp;
 

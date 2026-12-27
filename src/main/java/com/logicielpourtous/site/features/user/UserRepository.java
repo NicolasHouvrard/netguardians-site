@@ -73,4 +73,13 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Modifying
     @Query("UPDATE User u SET u.modeAffichage = :mode WHERE u.id = :id")
     int mettreAJourModeAffichage(@Param("id") Long id, @Param("mode") String mode);
+
+    /** Page d'accueil choisie par le compte (nulle si aucun choix). */
+    @Query("SELECT u.pageAccueil FROM User u WHERE u.id = :id")
+    String findPageAccueilById(@Param("id") Long id);
+
+    /** Met a jour la seule page d'accueil choisie ; aucun autre champ du compte n'est touche. */
+    @Modifying
+    @Query("UPDATE User u SET u.pageAccueil = :url WHERE u.id = :id")
+    int mettreAJourPageAccueil(@Param("id") Long id, @Param("url") String url);
 }
