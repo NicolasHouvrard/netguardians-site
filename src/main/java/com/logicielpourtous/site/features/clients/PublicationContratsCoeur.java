@@ -7,6 +7,7 @@ import com.logicielpourtous.site.features.plateforme.ContratRegistre;
 import com.logicielpourtous.site.sdk.AnnuaireClientsContrat;
 import com.logicielpourtous.site.sdk.GestionPartenairesContrat;
 import com.logicielpourtous.site.sdk.IdentiteContrat;
+import com.logicielpourtous.site.sdk.PartenairePrincipalContrat;
 
 /**
  * Publie au registre de la plateforme les contrats implémentés par le noyau (identité, annuaire clients), pour que les
@@ -17,10 +18,11 @@ import com.logicielpourtous.site.sdk.IdentiteContrat;
 class PublicationContratsCoeur {
 
 	PublicationContratsCoeur(ContratRegistre registre, IdentiteContrat identite, AnnuaireClientsContrat annuaire,
-			GestionPartenairesContrat gestionPartenaires) {
+			GestionPartenairesContrat gestionPartenaires, PartenairePrincipalContrat partenairePrincipal) {
 		registre.publierCoeur(IdentiteContrat.class, identite);
 		registre.publierCoeur(AnnuaireClientsContrat.class, annuaire);
 		registre.publierCoeur(GestionPartenairesContrat.class, gestionPartenaires);
+		registre.publierCoeur(PartenairePrincipalContrat.class, partenairePrincipal);
 	}
 
 }

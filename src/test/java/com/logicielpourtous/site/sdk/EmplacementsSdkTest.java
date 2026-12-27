@@ -18,15 +18,20 @@ class EmplacementsSdkTest {
 		assertThat(Emplacements.typeDe("client.fiche.onglets")).contains(Emplacements.Type.ONGLETS);
 		assertThat(Emplacements.typeDe("client.fiche.boutons")).contains(Emplacements.Type.BOUTONS);
 		assertThat(Emplacements.typeDe("accueil.widgets")).contains(Emplacements.Type.WIDGETS);
+		assertThat(Emplacements.typeDe("demande.fiche.bandeau")).contains(Emplacements.Type.BANDEAU);
+		assertThat(Emplacements.typeDe("demande.fiche.onglets")).contains(Emplacements.Type.ONGLETS);
+		assertThat(Emplacements.typeDe("demande.fiche.boutons")).contains(Emplacements.Type.BOUTONS);
 		assertThat(Emplacements.typeDe("a.b")).isEmpty();
 		assertThat(Emplacements.typeDe(null)).isEmpty();
 	}
 
 	@Test
-	void connusContientExactementLesQuatreConstantes() {
+	void connusContientExactementLesSeptConstantes() {
 		assertThat(Emplacements.CONNUS).containsExactlyInAnyOrder(Emplacements.CLIENT_FICHE_BANDEAU,
-				Emplacements.CLIENT_FICHE_ONGLETS, Emplacements.CLIENT_FICHE_BOUTONS, Emplacements.ACCUEIL_WIDGETS);
-		assertThat(Emplacements.CONNUS).hasSize(4);
+				Emplacements.CLIENT_FICHE_ONGLETS, Emplacements.CLIENT_FICHE_BOUTONS, Emplacements.ACCUEIL_WIDGETS,
+				Emplacements.DEMANDE_FICHE_BANDEAU, Emplacements.DEMANDE_FICHE_ONGLETS,
+				Emplacements.DEMANDE_FICHE_BOUTONS);
+		assertThat(Emplacements.CONNUS).hasSize(7);
 	}
 
 	@Test

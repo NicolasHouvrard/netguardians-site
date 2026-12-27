@@ -50,12 +50,19 @@ public final class Emplacements {
 	public static final String CLIENT_FICHE_ONGLETS = "client.fiche.onglets";
 	/** Boutons d'action supplémentaires de la fiche client. */
 	public static final String CLIENT_FICHE_BOUTONS = "client.fiche.boutons";
+	/** Bandeau en tête de la fiche d'une demande. */
+	public static final String DEMANDE_FICHE_BANDEAU = "demande.fiche.bandeau";
+	/** Onglets supplémentaires de la fiche d'une demande. */
+	public static final String DEMANDE_FICHE_ONGLETS = "demande.fiche.onglets";
+	/** Boutons d'action supplémentaires de la fiche d'une demande. */
+	public static final String DEMANDE_FICHE_BOUTONS = "demande.fiche.boutons";
 	/** Cartes du tableau de bord d'accueil. */
 	public static final String ACCUEIL_WIDGETS = "accueil.widgets";
 
 	/** Tous les emplacements connus du socle. */
 	public static final List<String> CONNUS = List.of(CLIENT_FICHE_BANDEAU, CLIENT_FICHE_ONGLETS,
-			CLIENT_FICHE_BOUTONS, ACCUEIL_WIDGETS);
+			CLIENT_FICHE_BOUTONS, ACCUEIL_WIDGETS, DEMANDE_FICHE_BANDEAU, DEMANDE_FICHE_ONGLETS,
+			DEMANDE_FICHE_BOUTONS);
 
 	private Emplacements() {
 	}

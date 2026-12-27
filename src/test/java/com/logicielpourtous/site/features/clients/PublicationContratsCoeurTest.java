@@ -14,6 +14,7 @@ import com.logicielpourtous.site.features.plateforme.ContratRegistre;
 import com.logicielpourtous.site.sdk.AnnuaireClientsContrat;
 import com.logicielpourtous.site.sdk.GestionPartenairesContrat;
 import com.logicielpourtous.site.sdk.IdentiteContrat;
+import com.logicielpourtous.site.sdk.PartenairePrincipalContrat;
 import com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante;
 
 /** Le noyau publie ses contrats au registre : un bean d'un contexte enfant (plugin) peut les injecter. */
@@ -29,7 +30,10 @@ class PublicationContratsCoeurTest {
         when(gestion.modeleDroits()).thenReturn(Set.of("clients.lire"));
 
         ContratRegistre registre = new ContratRegistre();
-        new PublicationContratsCoeur(registre, identite, annuaire, gestion);
+        PartenairePrincipalContrat principal = mock(PartenairePrincipalContrat.class);
+        when(principal.societeId()).thenReturn(java.util.Optional.of(9L));
+        new PublicationContratsCoeur(registre, identite, annuaire, gestion, principal);
+        assertThat(registre.obtenir(PartenairePrincipalContrat.class).societeId()).contains(9L);
 
         GenericApplicationContext parent = new GenericApplicationContext();
         parent.registerBean(ContratRegistre.class, () -> registre);
