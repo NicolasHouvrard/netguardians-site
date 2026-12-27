@@ -87,6 +87,62 @@ l'API d'administration.
 Sans jeton → 401 ; compte non administrateur → 403. Les routes du plugin sont servies sous
 `/api/plugins/<nom>/...` pour tout compte authentifié.
 
+## Contributions aux écrans des autres
+
+Un plugin peut ajouter des éléments à un écran hôte (cœur ou autre plugin) en déclarant des `ext.N` dans son manifeste.
+Le format `ext.N=<emplacement>|<libellé>|<chemin>|<droit>|<ordre>` est **inchangé** ; seul le nom de l'emplacement
+porte le type de contribution : `<page>.<type>`.
+
+| Type | Contribution attendue |
+| --- | --- |
+| `bandeau` | un indicateur dans le bandeau d'état de l'écran |
+| `onglets` | le contenu d'un onglet (chargé à la demande) |
+| `boutons` | un ou des boutons d'action |
+| `widgets` | une carte de tableau de bord |
+
+Emplacements branchés aujourd'hui : `client.fiche.bandeau`, `client.fiche.onglets` et `client.fiche.boutons` sur la
+fiche du plugin `clients`, et `accueil.widgets`. L'emplacement `produit` viendra plus tard. Dans le chemin, `{id}` est
+remplacé par l'identifiant de l'entité de l'écran (numérique, sinon l'élément est omis) ; un chemin sans `{id}` ne
+dépend pas de l'entité (cas du widget d'accueil).
+
+### Contrat de la route
+
+- La route renvoie un **fragment HTML**, jamais un document complet.
+- Elle compose avec les composants du cœur (`socle/fragments/composants.html`) : `bandeau-element(libelle, valeur,
+  etat, lien)`, `carte-widget(titre, corps)` et `etat-vide(texte)`. Aucun CSS, script ni couleur en dur : le thème
+  reste celui du cœur.
+- États d'un indicateur : `neutre`, `succes`, `attention`, `danger`.
+- Le lien d'un indicateur est une adresse du site : elle commence par `/` et ne contient ni `//`, ni antislash, ni
+  espace ; sinon il est ignoré.
+- Elle ne répond qu'aux requêtes HTMX ordinaires : `HX-Request: true`, sans `HX-Boosted` ni
+  `HX-History-Restore-Request`.
+
+### Échec fermé
+
+Une réponse en erreur retire le bandeau ou le widget de l'écran ; pour les boutons et les onglets, l'écran affiche
+« Indisponible ». Aucun toast n'est montré. htmx 1.9 ne remplace pas le contenu d'une réponse 4xx : un refus métier
+(limite atteinte, saisie invalide) doit donc répondre **200 avec le message dans le panneau**.
+
+### Sécurité
+
+Le filtre par droit appliqué à l'affichage n'est **pas** une protection : il ne fait que masquer l'élément. Chaque
+route re-contrôle le droit et le rattachement de l'entité à la société du partenaire courant (lue dans l'identité,
+jamais dans la requête), avec la même réponse 404 pour une entité inconnue ou appartenant à un autre partenaire.
+
+### Test de conformité
+
+Le test de gabarits du plugin appelle `ConformiteContribution.violations(gabarit, Emplacements.Type.X)` et attend une
+liste vide. Pour vérifier le rendu avec les **vrais** fragments du cœur, le `pom.xml` du plugin copie `slots.html` et
+`composants.html` dans ses `testResources` (voir `plugins-clients/pom.xml` et `plugins-notes/pom.xml`).
+
+Le plugin `notes` (`plugins-notes`) est le **modèle** à imiter ; il n'est pas publié.
+
+### Ajouter un nouvel emplacement ou contrat
+
+1. Ajouter la constante dans `Emplacements` (SDK) et, si besoin, dans `CONNUS` ; le nom doit finir par un type connu.
+2. Faire appeler le fragment d'emplacement (`slots.html`) par l'écran hôte, avec l'identifiant d'entité s'il y en a un.
+3. Documenter ici le contrat de la route si un nouveau type de fragment est attendu.
+
 ## Points d'attention
 
 - **Migrations** : seules les migrations `db/plugin/<nom>/V<n>__*.sql` au premier niveau sont acceptées ; tout

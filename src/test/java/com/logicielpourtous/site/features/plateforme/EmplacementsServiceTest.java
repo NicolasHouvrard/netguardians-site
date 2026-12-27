@@ -198,6 +198,46 @@ class EmplacementsServiceTest {
 		assertThat(service.elements(SLOT, null, null)).extracting(ElementAffiche::url).containsExactly("/p/alpha/ok");
 	}
 
+	/** Reprend les trois contributions du plugin modèle « notes ». */
+	private void pluginNotes() {
+		plugin("notes", new ExtensionUi("client.fiche.bandeau", "Notes", "/bandeau/{id}", "notes.lire", 10),
+				new ExtensionUi("client.fiche.onglets", "Notes", "/onglet/{id}", "notes.lire", 10),
+				new ExtensionUi("accueil.widgets", "Mes notes", "/widget", "notes.lire", 10));
+	}
+
+	@Test
+	void les_trois_emplacements_du_plugin_notes_sont_servis_avec_l_identifiant_numerique() {
+		pluginNotes();
+		accordes.add("notes.lire");
+
+		assertThat(service.elements("client.fiche.bandeau", null, "42")).extracting(ElementAffiche::url)
+			.containsExactly("/p/notes/bandeau/42");
+		assertThat(service.elements("client.fiche.onglets", null, "42")).extracting(ElementAffiche::url)
+			.containsExactly("/p/notes/onglet/42");
+		assertThat(service.elements("accueil.widgets", null, null)).extracting(ElementAffiche::url)
+			.containsExactly("/p/notes/widget");
+	}
+
+	@Test
+	void les_emplacements_du_plugin_notes_sont_omis_sans_le_droit() {
+		pluginNotes();
+
+		assertThat(service.elements("client.fiche.bandeau", null, "42")).isEmpty();
+		assertThat(service.elements("client.fiche.onglets", null, "42")).isEmpty();
+		assertThat(service.elements("accueil.widgets", null, null)).isEmpty();
+	}
+
+	@Test
+	void un_identifiant_non_numerique_omet_bandeau_et_onglet_mais_pas_le_widget() {
+		pluginNotes();
+		accordes.add("notes.lire");
+
+		assertThat(service.elements("client.fiche.bandeau", null, "abc")).isEmpty();
+		assertThat(service.elements("client.fiche.onglets", null, "abc")).isEmpty();
+		assertThat(service.elements("accueil.widgets", null, "abc")).extracting(ElementAffiche::url)
+			.containsExactly("/p/notes/widget");
+	}
+
 	@Test
 	void le_libelle_vide_ou_absent_est_omis() {
 		plugin("alpha", ext(null, "/a", "d", 1), ext("", "/b", "d", 2), ext("ok", "/c", "d", 3));
