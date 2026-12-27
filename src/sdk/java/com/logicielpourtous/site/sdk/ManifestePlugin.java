@@ -2,8 +2,10 @@ package com.logicielpourtous.site.sdk;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Properties;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 
@@ -34,7 +36,7 @@ public record ManifestePlugin(
 
 	private static final Pattern ID_WIDGET_VALIDE = Pattern.compile("^[a-z][a-z0-9-]{0,39}$");
 
-	private static final Pattern CHEMIN_PUB_VALIDE = Pattern.compile("^/[A-Za-z0-9/_\\-.]*$");
+	private static final Pattern CHEMIN_PUB_VALIDE = Pattern.compile("^(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)+$");
 
 	/** Manifeste sans extensions d'écran (liste vide). */
 	public ManifestePlugin(String nom, String version, String coeurMin, String coeurMax, ModeMiseAJour miseAJour,
@@ -175,7 +177,8 @@ public record ManifestePlugin(
 	/** Lit {@code pub.1}, {@code pub.2}, … : {@code id|libellé|cheminAffichage[|cheminEnvoi]}. */
 	private static List<WidgetPublicDeclare> widgetsPublics(Properties p) {
 		List<WidgetPublicDeclare> widgets = new ArrayList<>();
-		java.util.Set<String> ids = new java.util.HashSet<>();
+		Set<String> ids = new HashSet<>();
+		Set<String> chemins = new HashSet<>();
 		for (int n = 1; p.getProperty("pub." + n) != null; n++) {
 			String cle = "pub." + n;
 			String[] champs = champs(p.getProperty(cle), 3, 4, cle, "id|libellé|cheminAffichage[|cheminEnvoi]");
@@ -187,11 +190,12 @@ public record ManifestePlugin(
 				throw new IllegalArgumentException("id de widget en double dans " + cle + " : '" + champs[0] + "'");
 			}
 			verifierLibelle(champs[1], cle);
-			if (champs[1].indexOf('<') >= 0 || champs[1].indexOf('>') >= 0) {
+			if (champs[1].chars().anyMatch(c -> c == '<' || c == '>' || c == 0x2028 || c == 0x2029)) {
 				throw new IllegalArgumentException("libellé invalide dans " + cle + " : '" + court(champs[1])
-						+ "' (les caractères < et > sont interdits)");
+						+ "' (les caractères <, > et les séparateurs de ligne Unicode sont interdits)");
 			}
 			verifierCheminPublic(champs[2], cle);
+			verifierSansChevauchement(chemins, champs[2], cle);
 			String envoi = null;
 			if (champs.length == 4) {
 				envoi = champs[3];
@@ -200,6 +204,7 @@ public record ManifestePlugin(
 					throw new IllegalArgumentException("chemin d'envoi identique au chemin d'affichage dans " + cle
 							+ " : '" + court(envoi) + "'");
 				}
+				verifierSansChevauchement(chemins, envoi, cle);
 			}
 			widgets.add(new WidgetPublicDeclare(champs[0], champs[1], champs[2], envoi));
 		}
@@ -207,13 +212,20 @@ public record ManifestePlugin(
 		return List.copyOf(widgets);
 	}
 
-	/** Chemin de widget public : jeu de caractères fermé, ni variable ni paramètre, ni {@code ..} ni {@code //}. */
+	/** Un chemin ne peut servir qu'une fois dans un plugin, sans tenir compte de la casse. */
+	private static void verifierSansChevauchement(Set<String> chemins, String chemin, String cle) {
+		if (!chemins.add(chemin.toLowerCase(java.util.Locale.ROOT))) {
+			throw new IllegalArgumentException("chemin déjà utilisé par un autre widget public dans " + cle + " : '"
+					+ court(chemin) + "' (comparaison sans tenir compte de la casse)");
+		}
+	}
+
+	/** Chemin de widget public : jeu de caractères fermé, segments non vides sans {@code .} ni {@code ..}, sans barre finale. */
 	private static void verifierCheminPublic(String chemin, String cle) {
 		verifierChemin(chemin, cle);
-		if (chemin.length() > 200 || !CHEMIN_PUB_VALIDE.matcher(chemin).matches() || chemin.contains("..")
-				|| chemin.contains("//")) {
+		if (chemin.length() > 200 || !CHEMIN_PUB_VALIDE.matcher(chemin).matches()) {
 			throw new IllegalArgumentException("chemin invalide dans " + cle + " : '" + court(chemin)
-					+ "' (200 caractères au plus, caractères A-Z a-z 0-9 / _ - . ; ni variable ni paramètre)");
+					+ "' (200 caractères au plus, segments A-Z a-z 0-9 _ - . séparés par /, sans barre finale ni segment commençant par un point ; ni variable ni paramètre)");
 		}
 	}
 

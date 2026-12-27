@@ -85,10 +85,60 @@ class ManifestePluginWidgetsPublicsTest {
 	@Test
 	void refuse_les_chemins_non_surs() {
 		for (String chemin : List.of("x", "//x", "/a/../b", "/a b", "/a\\b", "/a%2f", "/a#b", "/a?x=1", "/{id}",
-				"/a{b", "/a}b", "/" + "a".repeat(200))) {
+				"/a{b", "/a}b", "/" + "a".repeat(200), "/.", "/a/.", "/a/./b", "/a/", "/", "//", "/.hidden", "/a/.b",
+				"/..", "/a/b/")) {
 			assertThatThrownBy(() -> ManifestePlugin.depuis(avec("a|Libellé|" + chemin))).as("affichage " + chemin)
 					.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("pub.1");
 			assertThatThrownBy(() -> ManifestePlugin.depuis(avec("a|Libellé|/ok|" + chemin))).as("envoi " + chemin)
+					.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("pub.1");
+		}
+	}
+
+	@Test
+	void accepte_des_chemins_a_segments_valides() {
+		for (String chemin : List.of("/form.v2", "/a/b-c_d", "/a", "/A1/b.c.d")) {
+			assertThat(ManifestePlugin.depuis(avec("a|Libellé|" + chemin + "|/envoi")).widgetsPublics()).as(chemin)
+					.hasSize(1);
+		}
+	}
+
+	@Test
+	void borne_de_longueur_des_chemins_a_deux_cents_caracteres() {
+		assertThat(ManifestePlugin.depuis(avec("a|Libellé|/" + "a".repeat(199))).widgetsPublics()).hasSize(1);
+		assertThat(ManifestePlugin.depuis(avec("a|Libellé|/ok|/" + "a".repeat(199))).widgetsPublics()).hasSize(1);
+		assertThatThrownBy(() -> ManifestePlugin.depuis(avec("a|Libellé|/" + "a".repeat(200))))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void refuse_les_chevauchements_de_chemins_dans_un_plugin() {
+		List<String[]> cas = List.of(
+				new String[] { "a|Un|/x", "b|Deux|/x" },
+				new String[] { "a|Un|/x|/e", "b|Deux|/e" },
+				new String[] { "a|Un|/x|/e", "b|Deux|/y|/e" },
+				new String[] { "a|Un|/x|/e", "b|Deux|/E" },
+				new String[] { "a|Un|/Form", "b|Deux|/form" });
+		for (String[] widgets : cas) {
+			Properties p = base();
+			p.setProperty("pub.1", widgets[0]);
+			p.setProperty("pub.2", widgets[1]);
+			assertThatThrownBy(() -> ManifestePlugin.depuis(p)).as(String.join(" ; ", widgets))
+					.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("pub.2");
+		}
+	}
+
+	@Test
+	void accepte_deux_widgets_aux_chemins_distincts() {
+		Properties p = avec("a|Un|/x|/e");
+		p.setProperty("pub.2", "b|Deux|/y|/f");
+
+		assertThat(ManifestePlugin.depuis(p).widgetsPublics()).hasSize(2);
+	}
+
+	@Test
+	void refuse_les_separateurs_de_ligne_unicode_dans_le_libelle() {
+		for (String libelle : List.of("a b", "a b", "a\u0085b")) {
+			assertThatThrownBy(() -> ManifestePlugin.depuis(avec("a|" + libelle + "|/c"))).as(libelle)
 					.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("pub.1");
 		}
 	}
