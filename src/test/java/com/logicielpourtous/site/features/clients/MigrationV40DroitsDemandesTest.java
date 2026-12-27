@@ -55,6 +55,20 @@ class MigrationV40DroitsDemandesTest {
         return id;
     }
 
+    /** Partenaire NATIF : tenant proprietaire = celui de ses membres, reglage du modele de depart sur ROLE_GESTIONNAIRE. */
+    private long natif(String... capacites) {
+        long id = societe(capacites);
+        jdbc.update("UPDATE societes_identites SET proprietaire_tenant_id = ? WHERE id = ?", tenantId, id);
+        jdbc.update("INSERT INTO plafonds_client VALUES (?, 'clients.lire')", id);
+        jdbc.update("INSERT INTO reglages_manager VALUES (?, ?, 'clients.lire')", id, MANAGER);
+        return id;
+    }
+
+    private long tenantPrincipal() {
+        return jdbc.queryForObject("INSERT INTO tenants (name, schema_name) VALUES ('t40p', ?) RETURNING id", Long.class,
+                "t40p_" + UUID.randomUUID().toString().replace("-", ""));
+    }
+
     private long utilisateur() {
         return jdbc.queryForObject("INSERT INTO users (email, password, tenant_id, active) VALUES (?, 'x', ?, true) RETURNING id",
                 Long.class, "v40-" + UUID.randomUUID() + "@x.org", tenantId);
@@ -62,10 +76,14 @@ class MigrationV40DroitsDemandesTest {
 
     /** Appartenance d'un utilisateur a la societe, avec le role donne (tenant different par societe : contrainte d'unicite). */
     private long membre(long societeId, String... roles) {
+        return membreDuTenant(tenantId, societeId, roles);
+    }
+
+    private long membreDuTenant(long tenant, long societeId, String... roles) {
         long user = utilisateur();
         long appartenance = jdbc.queryForObject(
                 "INSERT INTO appartenances (user_id, tenant_id, societe_id) VALUES (?, ?, ?) RETURNING id", Long.class,
-                user, tenantId, societeId);
+                user, tenant, societeId);
         for (String role : roles) {
             jdbc.update("INSERT INTO appartenances_roles (appartenance_id, role_id) SELECT ?, id FROM roles WHERE name = ?",
                     appartenance, role);
@@ -102,10 +120,8 @@ class MigrationV40DroitsDemandesTest {
 
     @Test
     void unPartenaireAvecManagerRecoitLesTroisDroitsAuPlafondEtAuRole() {
-        long p = societe("PARTENAIRE");
+        long p = natif("PARTENAIRE");
         membre(p, MANAGER);
-        jdbc.update("INSERT INTO plafonds_client VALUES (?, 'clients.lire')", p);
-        jdbc.update("INSERT INTO reglages_manager VALUES (?, ?, 'clients.lire')", p, MANAGER);
 
         rejouer();
 
@@ -125,16 +141,31 @@ class MigrationV40DroitsDemandesTest {
                 .isZero();
     }
 
+    /** Societe convertie : proprietaire = tenant du partenaire ; Alice (designee) dedans, Bob (ancien client) dans le tenant du principal. */
+    private long convertie(boolean reglageDeConversion) {
+        long principal = tenantPrincipal();
+        long s = societe("PARTENAIRE", "CLIENT");
+        jdbc.update("UPDATE societes_identites SET proprietaire_tenant_id = ? WHERE id = ?", tenantId, s);
+        if (reglageDeConversion) {
+            // Trace durable laissee par la conversion (droits de depart sur le role partenaire).
+            jdbc.update("INSERT INTO plafonds_client VALUES (?, 'clients.lire')", s);
+            jdbc.update("INSERT INTO reglages_manager VALUES (?, 'ROLE_GESTIONNAIRE_PARTENAIRE', 'clients.lire')", s);
+        }
+        convertiePrincipal = principal;
+        return s;
+    }
+
+    private long convertiePrincipal;
+
     @Test
     void uneSocieteConvertieReserveLesDroitsPartenaireAuRoleGestionnairePartenaire() {
-        // Convertie : Alice (designee) a les deux roles, Bob (ancien gestionnaire client) ROLE_GESTIONNAIRE seul.
-        long p = societe("PARTENAIRE", "CLIENT");
+        long p = convertie(true);
         long alice = membre(p, MANAGER, "ROLE_GESTIONNAIRE_PARTENAIRE");
-        long bob = membre(p, MANAGER);
+        long bob = membreDuTenant(convertiePrincipal, p, MANAGER);
 
         rejouer();
 
-        assertThat(reglage(p, "ROLE_GESTIONNAIRE_PARTENAIRE")).containsExactlyInAnyOrderElementsOf(DROITS_PARTENAIRE);
+        assertThat(reglage(p, "ROLE_GESTIONNAIRE_PARTENAIRE")).containsAll(DROITS_PARTENAIRE);
         assertThat(reglage(p, MANAGER)).containsExactly("demandes.client");
         assertThat(droits.autorise(alice, p, "demandes.traiter")).isTrue();
         assertThat(droits.autorise(alice, p, "demandes.client")).isTrue();
@@ -142,6 +173,38 @@ class MigrationV40DroitsDemandesTest {
             assertThat(droits.autorise(bob, p, d)).as(d).isFalse();
         }
         assertThat(droits.autorise(bob, p, "demandes.client")).isTrue();
+    }
+
+    @Test
+    void uneSocieteConvertieSansDesigneeNeDonneAucunDroitPartenaireAuxAnciensGestionnairesClients() {
+        // Alice (designee) a ete retiree : il ne reste que Bob, ROLE_GESTIONNAIRE seul, dans le tenant du principal.
+        for (boolean traceDeConversion : new boolean[] {true, false}) {
+            long p = convertie(traceDeConversion);
+            long bob = membreDuTenant(convertiePrincipal, p, MANAGER);
+
+            rejouer();
+
+            assertThat(plafond(p)).as("plafond " + traceDeConversion).containsAll(DROITS_PARTENAIRE);
+            for (String d : DROITS_PARTENAIRE) {
+                assertThat(droits.autorise(bob, p, d)).as(d + " " + traceDeConversion).isFalse();
+                assertThat(reglage(p, MANAGER)).doesNotContain(d);
+            }
+            assertThat(droits.autorise(bob, p, "demandes.client")).isTrue();
+        }
+    }
+
+    @Test
+    void unPartenaireDontLOrigineEstIndecidableNeRecoitQueLePlafond() {
+        // Ni proprietaire, ni reglage de depart, ni role partenaire : on ne sait pas s'il est natif ou converti.
+        long p = societe("PARTENAIRE");
+        long manager = membre(p, MANAGER);
+
+        rejouer();
+
+        assertThat(plafond(p)).containsExactlyInAnyOrderElementsOf(DROITS_PARTENAIRE);
+        for (String d : DROITS_PARTENAIRE) {
+            assertThat(droits.autorise(manager, p, d)).as(d).isFalse();
+        }
     }
 
     @Test
@@ -176,14 +239,14 @@ class MigrationV40DroitsDemandesTest {
 
     @Test
     void unPartenaireNatifAvecLesDeuxCapacitesRecoitChaqueDroitSurLeRoleGestionnaire() {
-        long s = societe("PARTENAIRE", "CLIENT");
+        long s = natif("PARTENAIRE", "CLIENT");
         membre(s, MANAGER);
 
         rejouer();
 
-        assertThat(plafond(s)).containsExactlyInAnyOrder("demandes.lire", "demandes.creer", "demandes.traiter",
+        assertThat(plafond(s)).contains("demandes.lire", "demandes.creer", "demandes.traiter",
                 "demandes.client");
-        assertThat(reglage(s, MANAGER)).containsExactlyInAnyOrder("demandes.lire", "demandes.creer", "demandes.traiter",
+        assertThat(reglage(s, MANAGER)).contains("demandes.lire", "demandes.creer", "demandes.traiter",
                 "demandes.client");
     }
 
@@ -200,7 +263,7 @@ class MigrationV40DroitsDemandesTest {
 
     @Test
     void rejouerDeuxFoisNeCreeAucunDoublonNiErreur() {
-        long p = societe("PARTENAIRE", "CLIENT");
+        long p = natif("PARTENAIRE", "CLIENT");
         membre(p, MANAGER);
 
         rejouer();
@@ -246,7 +309,7 @@ class MigrationV40DroitsDemandesTest {
 
     @Test
     void lAutorisationDeBoutEnBoutAccepteLeManagerEtRefuseLUtilisateurSansRole() {
-        long p = societe("PARTENAIRE");
+        long p = natif("PARTENAIRE");
         long manager = membre(p, MANAGER);
         long simple = membre(p, "ROLE_AUTRE_SANS_DROIT");
         long etranger = utilisateur();

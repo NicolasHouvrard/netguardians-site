@@ -56,7 +56,10 @@ class SuppressionClientAvecDroitsParDefautTest {
 
     @Autowired private AppartenanceRepository appartenances;
 
-    /** Les appartenances sont emportees avec les comptes dans le vrai parcours ; ici on les retire par JPA. */
+    /**
+     * creerClient cree un compte de manager mais aucun contact : supprimerFiche n'emporte donc pas ses appartenances. On
+     * les retire a part (les appartenances restent une reference bloquante, comme avant) pour isoler les droits.
+     */
     private void retirerLesMembres(Long societeId) {
         appartenances.deleteAll(appartenances.findBySocieteIdOrderById(societeId));
         appartenances.flush();
@@ -71,7 +74,6 @@ class SuppressionClientAvecDroitsParDefautTest {
         ResultatCreation r = creer();
         Long fiche = jdbc.queryForObject("SELECT fiche_id FROM societes_identites WHERE id = ?", Long.class, r.societeId());
         assertThat(lignesDeDroits(r.societeId())).isPositive();
-        // Les comptes du contact sont emportes avec la fiche ; les appartenances de la societe aussi (comme avant).
         retirerLesMembres(r.societeId());
 
         assertThat(suppressions.supprimerFiche(fiche, false)).isTrue();
