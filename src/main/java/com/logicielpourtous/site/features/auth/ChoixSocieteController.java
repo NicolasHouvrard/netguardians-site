@@ -128,7 +128,7 @@ public class ChoixSocieteController {
                 doitChangerMotDePasse, compteUnique);
         if ("/accueil".equals(destination)) {
             // Posé après le vidage de la session : le choix de société est la fin de la connexion.
-            successHandler.marquerAccueilApresConnexion(request);
+            CustomTenantSuccessHandler.marquerAccueilApresConnexion(request);
         }
         return "redirect:" + destination;
     }

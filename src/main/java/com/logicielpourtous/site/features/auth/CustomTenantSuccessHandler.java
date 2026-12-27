@@ -3,6 +3,7 @@ package com.logicielpourtous.site.features.auth;
 import com.logicielpourtous.site.config.CompteUniqueLogoutHandler;
 import com.logicielpourtous.site.config.JwtTokenProvider;
 import com.logicielpourtous.site.features.audit.AuditLogService;
+import com.logicielpourtous.site.features.commun.PageAccueilCompte;
 import com.logicielpourtous.site.features.commun.TenantContext;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
@@ -28,10 +29,11 @@ public class CustomTenantSuccessHandler implements AuthenticationSuccessHandler 
 
     /**
      * Drapeau de session « la personne vient de se connecter » : lu et retiré par l'accueil, qui peut alors
-     * rediriger vers la page d'accueil choisie par le compte. Posé par la connexion et par le choix de société,
-     * jamais pour une destination autre que {@code /accueil}.
+     * rediriger vers la page d'accueil choisie par le compte. Posé par la connexion, par le choix de société et par
+     * le changement de mot de passe imposé ({@code PasswordChangeController}, via {@link #marquerAccueilApresConnexion}),
+     * jamais pour une destination autre que {@code /accueil}. Alias de {@link PageAccueilCompte#DRAPEAU_APRES_CONNEXION}.
      */
-    public static final String ACCUEIL_APRES_CONNEXION = "ACCUEIL_APRES_CONNEXION";
+    public static final String ACCUEIL_APRES_CONNEXION = PageAccueilCompte.DRAPEAU_APRES_CONNEXION;
 
     private final UserRepository          userRepository;
     private final CustomUserDetailsService userDetailsService;
@@ -129,8 +131,13 @@ public class CustomTenantSuccessHandler implements AuthenticationSuccessHandler 
     }
 
     /** Pose le drapeau « arrivée juste après la connexion » en session (voir {@link #ACCUEIL_APRES_CONNEXION}). */
-    public void marquerAccueilApresConnexion(HttpServletRequest requete) {
-        requete.getSession().setAttribute(ACCUEIL_APRES_CONNEXION, Boolean.TRUE);
+    public static void marquerAccueilApresConnexion(HttpServletRequest requete) {
+        marquerAccueilApresConnexion(requete.getSession());
+    }
+
+    /** Variante pour un appelant qui n'a que la session (changement de mot de passe imposé). */
+    public static void marquerAccueilApresConnexion(jakarta.servlet.http.HttpSession session) {
+        session.setAttribute(PageAccueilCompte.DRAPEAU_APRES_CONNEXION, Boolean.TRUE);
     }
 
     /** Comme la variante a quatre arguments, pour une session qui n'a pas ete ouverte par Authelia. */

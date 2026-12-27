@@ -123,4 +123,19 @@ class AccueilEtoileTest {
 		String html = grille(List.of(), null, false);
 		assertThat(html).contains("Aucune application disponible").doesNotContain("socle-tuile-etoile");
 	}
+
+	@Test
+	void chaqueEtoile_aUnIdStableUniqueEtValide() {
+		String html = grille(List.of(t("A", "/p/a"), t("B", "/p/b"), t("C", "/p/c")), null, false);
+		java.util.regex.Matcher m = java.util.regex.Pattern.compile("<button[^>]*class=\"socle-tuile-etoile\"[^>]*").matcher(html);
+		java.util.List<String> ids = new java.util.ArrayList<>();
+		java.util.regex.Pattern idp = java.util.regex.Pattern.compile("\\sid=\"([^\"]+)\"");
+		while (m.find()) {
+			java.util.regex.Matcher i = idp.matcher(m.group());
+			assertThat(i.find()).as(m.group()).isTrue();
+			ids.add(i.group(1));
+		}
+		assertThat(ids).containsExactly("etoile-0", "etoile-1", "etoile-2");
+		assertThat(ids).doesNotHaveDuplicates().allMatch(id -> id.matches("[A-Za-z][A-Za-z0-9_-]*"));
+	}
 }

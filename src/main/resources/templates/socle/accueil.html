@@ -17,13 +17,13 @@
 </div>
 <!-- tuilesGrille = liste de TuileApp (libelle(), icone(), couleur(), url()) ; aucun style en ligne issu des plugins -->
 <div th:fragment="grille" id="grille-apps" class="socle-tuiles">
-    <div th:each="t : ${tuilesGrille}" class="socle-tuile-cadre">
+    <div th:each="t, it : ${tuilesGrille}" class="socle-tuile-cadre">
         <a class="socle-tuile-grande" th:href="@{${t.url()}}">
             <span class="socle-app-icone" th:classappend="'app-couleur-' + ${t.couleur()}"><i class="bi" th:classappend="${t.icone()}"></i></span>
             <span th:text="${t.libelle()}">Application</span>
         </a>
         <!-- Etoile « ma page d'accueil » : bouton SOEUR du lien (jamais dedans) ; hx-vals = JSON dont les valeurs sont echappees (\ puis ") avant l'echappement HTML de l'attribut ; url vide = retirer -->
-        <button type="button" class="socle-tuile-etoile" hx-post="/mon-compte/page-accueil" hx-target="#grille-apps" hx-swap="outerHTML" hx-include="[name='q']"
+        <button type="button" class="socle-tuile-etoile" th:id="${'etoile-' + it.index}" hx-post="/mon-compte/page-accueil" hx-target="#grille-apps" hx-swap="outerHTML" hx-include="[name='q']"
                 th:with="choisie=${pageAccueil != null and pageAccueil == t.url()}"
                 th:attr="hx-vals=${'{&quot;url&quot;:&quot;' + (choisie ? '' : #strings.replace(#strings.replace(#strings.replace(#strings.replace(#strings.replace(t.url(), '\', '\\'), '&quot;', '\&quot;'), '&#10;', '\n'), '&#13;', '\r'), '&#9;', '\t')) + '&quot;,&quot;espace&quot;:&quot;' + (espaceClient == true ? 'client' : '') + '&quot;}'},
                         aria-pressed=${choisie ? 'true' : 'false'},

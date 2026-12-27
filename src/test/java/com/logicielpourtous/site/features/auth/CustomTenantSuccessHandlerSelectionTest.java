@@ -29,6 +29,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import com.logicielpourtous.site.config.CompteUniqueLogoutHandler;
 import com.logicielpourtous.site.config.JwtTokenProvider;
 import com.logicielpourtous.site.features.audit.AuditLogService;
+import com.logicielpourtous.site.features.commun.PageAccueilCompte;
 import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantContext;
 import com.logicielpourtous.site.features.role.Role;
@@ -95,7 +96,7 @@ class CustomTenantSuccessHandlerSelectionTest {
 
         assertThat(resp.getRedirectedUrl()).isEqualTo("/choisir-societe");
         // Le drapeau d'arrivee n'est pose qu'apres le choix de societe, pas avant.
-        assertThat(req.getSession().getAttribute(CustomTenantSuccessHandler.ACCUEIL_APRES_CONNEXION)).isNull();
+        assertThat(req.getSession().getAttribute(PageAccueilCompte.DRAPEAU_APRES_CONNEXION)).isNull();
         assertThat(req.getSession().getAttribute("CURRENT_TENANT_ID")).isNull();
         assertThat(TenantContext.getCurrentTenant()).isNull();
         assertThat(resp.getCookie("_intra_jwt")).isNull();
@@ -147,7 +148,7 @@ class CustomTenantSuccessHandlerSelectionTest {
         handler.onAuthenticationSuccess(req, resp, auth(seul));
 
         assertThat(resp.getRedirectedUrl()).isEqualTo("/accueil");
-        assertThat(req.getSession().getAttribute(CustomTenantSuccessHandler.ACCUEIL_APRES_CONNEXION))
+        assertThat(req.getSession().getAttribute(PageAccueilCompte.DRAPEAU_APRES_CONNEXION))
                 .isEqualTo(Boolean.TRUE);
         assertThat(req.getSession().getAttribute("CURRENT_TENANT_ID")).isEqualTo("schema_fiche");
         assertThat(resp.getCookie("_intra_jwt")).isNotNull();
@@ -166,7 +167,7 @@ class CustomTenantSuccessHandlerSelectionTest {
         handler.onAuthenticationSuccess(req, resp, auth(seul));
 
         assertThat(resp.getRedirectedUrl()).isEqualTo("/change-password");
-        assertThat(req.getSession().getAttribute(CustomTenantSuccessHandler.ACCUEIL_APRES_CONNEXION)).isNull();
+        assertThat(req.getSession().getAttribute(PageAccueilCompte.DRAPEAU_APRES_CONNEXION)).isNull();
     }
 
     @Test

@@ -28,6 +28,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.logicielpourtous.site.features.commun.PageAccueilCompte;
 import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.customers.Customer;
@@ -164,7 +165,7 @@ class ChoixSocieteControllerTest {
         assertThat(session).isNotNull();
         assertThat(session.getAttribute("CURRENT_TENANT_ID")).isEqualTo(alpha.getSchemaName());
         // Fin de connexion : drapeau d'arrivee pose pour que l'accueil rejoigne la page choisie.
-        assertThat(session.getAttribute(CustomTenantSuccessHandler.ACCUEIL_APRES_CONNEXION)).isEqualTo(Boolean.TRUE);
+        assertThat(session.getAttribute(PageAccueilCompte.DRAPEAU_APRES_CONNEXION)).isEqualTo(Boolean.TRUE);
         CustomUserDetails actif = principalDeSession(session);
         assertThat(actif.selectionRequise()).isFalse();
         assertThat(actif.appartenanceActiveId()).isEqualTo(idAlpha);

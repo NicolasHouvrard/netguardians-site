@@ -137,4 +137,22 @@ class AccueilSansPlateformeTest {
 		return new CustomUserDetails(userRepository.saveAndFlush(u));
 	}
 
+	@Test
+	void sansPlateforme_lEnregistrementDeLaPageEstDisponible_et_l_accueil_rend_les_etoiles() throws Exception {
+		CustomUserDetails admin = compte("ADMIN", "ESN");
+		MockHttpServletResponse inconnue = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+			.post("/mon-compte/page-accueil").param("url", "/inconnue-xyz").with(user(admin))
+			.with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
+			.andReturn().getResponse();
+		assertThat(inconnue.getStatus()).isEqualTo(400);
+		MockHttpServletResponse choisie = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+			.post("/mon-compte/page-accueil").param("url", "/intra/users").with(user(admin))
+			.with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
+			.andReturn().getResponse();
+		assertThat(choisie.getStatus()).isEqualTo(200);
+		assertThat(choisie.getContentAsString()).contains("id=\"grille-apps\"").contains("bi-star-fill");
+		MockHttpServletResponse accueil = mvc.perform(get("/accueil").with(user(admin))).andReturn().getResponse();
+		assertThat(accueil.getStatus()).isEqualTo(200);
+		assertThat(accueil.getContentAsString()).contains("socle-tuile-etoile").contains("id=\"etoile-0\"");
+	}
 }

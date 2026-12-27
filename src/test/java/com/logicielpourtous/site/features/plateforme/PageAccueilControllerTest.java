@@ -314,4 +314,17 @@ class PageAccueilControllerTest {
 		assertThat(PageAccueilController.adresseAutorisee(url256, trop)).isFalse();
 	}
 
+	@Test
+	void accoladesDansLAdresse_refusees_etRienEnregistre() throws Exception {
+		Tuile piege = new Tuile("x", "Piege", "box", "/{vue}", ZoneNavigation.PARTENAIRE, "1.0.0", "orange");
+		when(navigation.tuilesAutorisees(null)).thenReturn(List.of(piege, tuilePartenaire()));
+		long moi = nouveauCompte();
+		for (String url : new String[] { "/p/x/{vue}", "/p/x/{", "/p/x/}", "/p/x/{vue}/y" }) {
+			mvc.perform(post("/mon-compte/page-accueil").param("url", url).with(user(session(moi, "USER")))
+					.with(csrf())).andExpect(status().isBadRequest());
+		}
+		assertThat(enBase(moi)).isNull();
+		assertThat(PageAccueilController.formeSure("/p/x/{vue}")).isFalse();
+		assertThat(PageAccueilController.formeSure("/p/x/%7Bvue%7D")).isTrue();
+	}
 }

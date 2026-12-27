@@ -48,7 +48,7 @@ import com.logicielpourtous.site.sdk.ZoneNavigation;
 @Transactional
 class AccueilRedirectionConnexionTest {
 
-	private static final String DRAPEAU = CustomTenantSuccessHandler.ACCUEIL_APRES_CONNEXION;
+	private static final String DRAPEAU = PageAccueilCompte.DRAPEAU_APRES_CONNEXION;
 
 	@DynamicPropertySource
 	static void proprietes(DynamicPropertyRegistry registre) {
@@ -233,4 +233,14 @@ class AccueilRedirectionConnexionTest {
 		assertThat(session.getAttribute(DRAPEAU)).isNull();
 	}
 
+	@Test
+	void adresseAvecCaracteresSpeciauxAutorises_redirigeSansException() throws Exception {
+		Tuile speciale = new Tuile("clients", "Clients du partenaire", "people", "/a;b&c=d$e'f,g~h(i)*j+k",
+				ZoneNavigation.PARTENAIRE, "1.0.0", "orange");
+		when(navigation.tuilesAutorisees(null)).thenReturn(List.of(speciale));
+		String adresse = "/p/clients/a;b&c=d$e'f,g~h(i)*j+k";
+		long moi = compteAvecPage(adresse);
+		mvc.perform(visite("/accueil", moi, sessionAvecDrapeau())).andExpect(status().isFound())
+				.andExpect(header().string("Location", adresse));
+	}
 }

@@ -11,6 +11,13 @@ public interface PageAccueilCompte {
 	int LONGUEUR_MAX = 255;
 
 	/**
+	 * Nom du drapeau de session « la personne vient de se connecter » : posé par la connexion, le choix de société et
+	 * le changement de mot de passe imposé (module {@code auth}), lu et retiré par l'accueil (module {@code plateforme}).
+	 * Vit ici, dans {@code commun}, pour qu'aucun des deux modules ne dépende de l'autre.
+	 */
+	String DRAPEAU_APRES_CONNEXION = "ACCUEIL_APRES_CONNEXION";
+
+	/**
 	 * @return l'adresse choisie par le compte de la requete courante, ou {@code null} si personne n'est connecte ou si
 	 *         le compte n'a rien choisi
 	 */

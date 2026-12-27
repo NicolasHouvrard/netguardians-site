@@ -58,7 +58,7 @@ public class PasswordChangeController {
         boolean imposeALaConnexion = Boolean.TRUE.equals(session.getAttribute("MUST_CHANGE_PASSWORD"));
         session.removeAttribute("MUST_CHANGE_PASSWORD");
         if (imposeALaConnexion) {
-            session.setAttribute(CustomTenantSuccessHandler.ACCUEIL_APRES_CONNEXION, Boolean.TRUE);
+            CustomTenantSuccessHandler.marquerAccueilApresConnexion(session);
         }
 
         ra.addFlashAttribute("successMessage", "Mot de passe modifié avec succès.");

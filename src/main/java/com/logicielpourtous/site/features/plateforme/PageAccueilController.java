@@ -96,11 +96,11 @@ public class PageAccueilController {
 				|| url.startsWith("//") || estAccueil(url)) {
 			return false;
 		}
-		// ASCII imprimable uniquement (0x21-0x7E) : exclut blancs (dont U+00A0), contrôles, invisibles (U+200B,
+		// ASCII imprimable uniquement (0x21-0x7E, sans accolades : variables d'URI) : exclut blancs (dont U+00A0), contrôles, invisibles (U+200B,
 		// U+202E, U+FEFF) et tout caractère non ASCII ; l'antislash est donc à part.
 		for (int i = 0; i < url.length(); i++) {
 			char c = url.charAt(i);
-			if (c < 0x21 || c > 0x7E || c == '\\') {
+			if (c < 0x21 || c > 0x7E || c == '\\' || c == '{' || c == '}') {
 				return false;
 			}
 		}

@@ -4,9 +4,9 @@ import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
 
-import com.logicielpourtous.site.features.auth.CustomTenantSuccessHandler;
 import com.logicielpourtous.site.features.commun.HtmxRequetes;
 import com.logicielpourtous.site.features.commun.PageAccueilCompte;
+import org.springframework.web.servlet.view.RedirectView;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -40,7 +40,7 @@ public class AccueilController {
 	}
 
 	@GetMapping("/accueil")
-	public String accueil(@RequestParam(name = "q", defaultValue = "") String q,
+	public Object accueil(@RequestParam(name = "q", defaultValue = "") String q,
 			@RequestParam(name = "espace", required = false) String espace, HttpServletRequest requete,
 			@ModelAttribute(name = "apps", binding = false) Apps apps, Model model) {
 		// Seule la valeur exacte « client » filtre ; toute autre valeur est ignorée et n'est jamais renvoyée.
@@ -50,7 +50,11 @@ public class AccueilController {
 		String adresse = adresseChoisie();
 		if (apresConnexion && q.isEmpty() && espace == null && !HtmxRequetes.fragmentSeulement(requete)
 				&& adresseAutorisee(adresse, apps)) {
-			return "redirect:" + adresse;
+			// RedirectView sans expansion : « redirect: » traiterait {…} comme une variable d'URI (500).
+			RedirectView vue = new RedirectView(adresse, true, false, false);
+			vue.setExpandUriTemplateVariables(false);
+			vue.setStatusCode(org.springframework.http.HttpStatus.FOUND);
+			return vue;
 		}
 		remplirGrille(model, apps, q, espaceClient, adresse);
 		if (HtmxRequetes.fragmentSeulement(requete)) {
@@ -69,8 +73,8 @@ public class AccueilController {
 			return false;
 		}
 		try {
-			boolean pose = Boolean.TRUE.equals(session.getAttribute(CustomTenantSuccessHandler.ACCUEIL_APRES_CONNEXION));
-			session.removeAttribute(CustomTenantSuccessHandler.ACCUEIL_APRES_CONNEXION);
+			boolean pose = Boolean.TRUE.equals(session.getAttribute(PageAccueilCompte.DRAPEAU_APRES_CONNEXION));
+			session.removeAttribute(PageAccueilCompte.DRAPEAU_APRES_CONNEXION);
 			return pose;
 		}
 		catch (IllegalStateException e) {
