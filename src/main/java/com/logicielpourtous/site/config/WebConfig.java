@@ -75,8 +75,10 @@ public class WebConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(tenantInterceptor).order(1)
                 .addPathPatterns("/**")
+                // /pub/** : passerelle publique anonyme des plugins, aucun contexte de tenant ni session (le
+                // TenantInterceptor appelle getSession(), qui creerait une session pour chaque refus 404).
                 .excludePathPatterns("/css/**", "/js/**", "/img/**", "/uploads/**",
-                                     "/favicon.ico");
+                                     "/favicon.ico", "/pub/**");
         registry.addInterceptor(pageVisitInterceptor).order(4)
                 .addPathPatterns("/intra/**", "/espace/**", "/admin/**")
                 .excludePathPatterns("/api/**");

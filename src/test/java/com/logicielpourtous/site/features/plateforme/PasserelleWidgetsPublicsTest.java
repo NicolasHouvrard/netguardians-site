@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 
 import com.logicielpourtous.site.sdk.ManifestePlugin;
 import com.logicielpourtous.site.sdk.ModeMiseAJour;
@@ -83,6 +84,18 @@ class PasserelleWidgetsPublicsTest {
 			    @org.springframework.web.bind.annotation.ResponseBody
 			    public String casse() { throw new IllegalStateException("secret-interne-du-plugin"); }
 
+			    // Declare, mais exige un Content-Type JSON et un parametre : sinon le mapping leve 415/400.
+			    @org.springframework.web.bind.annotation.PostMapping(value = "/strict", consumes = "application/json",
+			            params = "a=1")
+			    @org.springframework.web.bind.annotation.ResponseBody
+			    public String strict() { return "strict-servi"; }
+
+			    @org.springframework.web.bind.annotation.GetMapping("/tenant")
+			    @org.springframework.web.bind.annotation.ResponseBody
+			    public String tenant() {
+			        return "tenant=" + com.logicielpourtous.site.features.commun.TenantContext.getCurrentTenant();
+			    }
+
 			    @org.springframework.web.bind.annotation.GetMapping("/non-declare")
 			    @org.springframework.web.bind.annotation.ResponseBody
 			    public String nonDeclare() { return "non-declare-servi"; }
@@ -136,6 +149,8 @@ class PasserelleWidgetsPublicsTest {
 		x = monter("x", Map.of("x.Formulaire", CONTROLEUR_PUBLIC, "x.Liste", CONTROLEUR_PAGE),
 				List.of(new WidgetPublicDeclare("formulaire", "Formulaire", "/formulaire", "/envoi"),
 						new WidgetPublicDeclare("casse", "Casse", "/casse", null),
+						new WidgetPublicDeclare("strict", "Strict", "/strict-vue", "/strict"),
+						new WidgetPublicDeclare("tenant", "Tenant", "/tenant", null),
 						// Chemin déclaré mais porté par un contrôleur NON annoté : doit rester introuvable sous /pub.
 						new WidgetPublicDeclare("liste", "Liste", "/liste", null)));
 		y = monter("y", Map.of("y.Widget", CONTROLEUR_MAINTENANCE),
@@ -180,6 +195,11 @@ class PasserelleWidgetsPublicsTest {
 		return gen;
 	}
 
+	private static void aucuneSession(MvcResult r) {
+		assertThat(r.getRequest().getSession(false)).as("aucune session ne doit etre creee").isNull();
+		assertThat(r.getResponse().getHeaders("Set-Cookie")).isEmpty();
+	}
+
 	private MvcResult jouer(MockHttpServletRequestBuilder requete) throws Exception {
 		return mvc.perform(requete).andReturn();
 	}
@@ -195,7 +215,9 @@ class PasserelleWidgetsPublicsTest {
 
 	@Test
 	void get_declare_anonyme_renvoie_le_fragment() throws Exception {
-		MockHttpServletResponse r = jouer(get("/pub/x/formulaire")).getResponse();
+		MvcResult res = jouer(get("/pub/x/formulaire"));
+		aucuneSession(res);
+		MockHttpServletResponse r = res.getResponse();
 		assertThat(r.getStatus()).isEqualTo(200);
 		assertThat(r.getContentAsString()).contains("fragment-public");
 		assertThat(r.getHeader("X-Plugin")).isEqualTo(x.etiquette());
@@ -212,7 +234,9 @@ class PasserelleWidgetsPublicsTest {
 	@Test
 	void la_reponse_ne_cree_aucun_cookie_et_n_est_jamais_mise_en_cache() throws Exception {
 		for (MockHttpServletRequestBuilder b : List.of(get("/pub/x/formulaire"), post("/pub/x/envoi"))) {
-			MockHttpServletResponse r = jouer(b).getResponse();
+			MvcResult res = jouer(b);
+			aucuneSession(res);
+			MockHttpServletResponse r = res.getResponse();
 			assertThat(r.getStatus()).isEqualTo(200);
 			assertThat(r.getHeaders("Set-Cookie")).isEmpty();
 			assertThat(r.getCookies()).isEmpty();
@@ -224,10 +248,11 @@ class PasserelleWidgetsPublicsTest {
 
 	@Test
 	void un_chemin_non_declare_est_404_meme_s_il_existe_dans_le_plugin() throws Exception {
-		assertThat(jouer(get("/pub/x/non-declare")).getResponse().getStatus()).isEqualTo(404);
-		assertThat(jouer(get("/pub/x/autre")).getResponse().getStatus()).isEqualTo(404);
-		assertThat(jouer(get("/pub/x")).getResponse().getStatus()).isEqualTo(404);
-		assertThat(jouer(get("/pub/x/")).getResponse().getStatus()).isEqualTo(404);
+		for (String uri : List.of("/pub/x/non-declare", "/pub/x/autre", "/pub/x", "/pub/x/", "/pub/inconnu/formulaire")) {
+			MvcResult res = jouer(get(uri));
+			assertThat(res.getResponse().getStatus()).as(uri).isEqualTo(404);
+			aucuneSession(res); // le TenantInterceptor du coeur ne doit pas s'appliquer a /pub
+		}
 	}
 
 	@Test
@@ -237,7 +262,9 @@ class PasserelleWidgetsPublicsTest {
 				options("/pub/x/formulaire"), put("/pub/x/envoi"), head("/pub/x/envoi"), options("/pub/x/envoi"),
 				post("/pub/x/casse"), post("/pub/x/liste"));
 		for (MockHttpServletRequestBuilder b : refus) {
-			MockHttpServletResponse r = jouer(b).getResponse();
+			MvcResult res = jouer(b);
+			aucuneSession(res);
+			MockHttpServletResponse r = res.getResponse();
 			assertThat(r.getStatus()).as(r.getContentAsString()).isEqualTo(404);
 			assertThat(r.getContentAsString()).doesNotContain("modification-recue").doesNotContain("fragment-public")
 					.doesNotContain("envoi-recu");
@@ -283,6 +310,41 @@ class PasserelleWidgetsPublicsTest {
 	}
 
 	@Test
+	void maintenance_reelle_la_route_est_retiree_apres_l_activation_donne_503_pour_le_declare_seulement()
+			throws Exception {
+		// Comme PluginManager.miseAJour : maintenance ACTIVEE puis route RETIREE (le filtre annonce AUCUNE_GENERATION).
+		routage.maintenance("y", true);
+		routage.retirerRoute("y", y);
+		MvcResult declare = jouer(get("/pub/y/w"));
+		assertThat(declare.getResponse().getStatus()).isEqualTo(503);
+		assertThat(declare.getResponse().getHeader("Retry-After")).isEqualTo("2");
+		assertThat(declare.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
+		aucuneSession(declare);
+		for (MockHttpServletRequestBuilder b : List.of(get("/pub/y/autre"), post("/pub/y/w"), put("/pub/y/w"),
+				get("/pub/y/w/"), get("/pub/inconnu/w"))) {
+			MvcResult res = jouer(b);
+			assertThat(res.getResponse().getStatus()).isEqualTo(404);
+			aucuneSession(res);
+		}
+		// Fin de maintenance avec la nouvelle generation routee.
+		PluginGeneration neuve = monter("y", Map.of("y.Widget", CONTROLEUR_MAINTENANCE),
+				List.of(new WidgetPublicDeclare("w", "W", "/w", null)));
+		routage.maintenance("y", false);
+		MockHttpServletResponse apres = jouer(get("/pub/y/w")).getResponse();
+		assertThat(apres.getStatus()).isEqualTo(200);
+		assertThat(apres.getHeader("X-Plugin")).isEqualTo(neuve.etiquette());
+		routage.retirerRoute("y", neuve);
+	}
+
+	@Test
+	void desinstallation_reelle_apres_maintenance_ne_laisse_plus_de_503() throws Exception {
+		routage.maintenance("y", true);
+		routage.retirerRoute("y", y);
+		routage.maintenance("y", false);
+		assertThat(jouer(get("/pub/y/w")).getResponse().getStatus()).isEqualTo(404);
+	}
+
+	@Test
 	void maintenance_ne_revele_pas_un_chemin_non_declare() throws Exception {
 		routage.maintenance("y", true);
 		assertThat(jouer(get("/pub/y/autre")).getResponse().getStatus()).isEqualTo(404);
@@ -319,7 +381,9 @@ class PasserelleWidgetsPublicsTest {
 			assertThat(r.getRedirectedUrl()).as(uri).endsWith("/login");
 			assertThat(r.getContentAsString()).doesNotContain("fragment-public").doesNotContain("page-privee");
 		}
-		assertThat(jouer(post("/p/x/envoi")).getResponse().getStatus()).isIn(302, 403);
+		// Connecte mais SANS jeton CSRF : /p/** exige toujours le jeton (403), il n'est pas suspendu par /pub.
+		assertThat(jouer(post("/p/x/envoi").with(user("u").roles("USER"))).getResponse().getStatus()).isEqualTo(403);
+		assertThat(jouer(post("/p/x/envoi")).getResponse().getStatus()).isEqualTo(403);
 	}
 
 	@Test
@@ -345,7 +409,7 @@ class PasserelleWidgetsPublicsTest {
 			try {
 				r = jouer(get(URI.create(uri.replace("\\", "%5C").replace(" ", "%20")))).getResponse();
 			}
-			catch (RuntimeException e) {
+			catch (org.springframework.security.web.firewall.RequestRejectedException e) {
 				continue; // refus du pare-feu avant tout gestionnaire : acceptable
 			}
 			assertThat(r.getStatus()).as(uri).isIn(400, 404);
@@ -383,11 +447,57 @@ class PasserelleWidgetsPublicsTest {
 		}
 	}
 
+	@Test
+	void une_exception_du_mapping_consumes_params_donne_le_meme_404_neutre() throws Exception {
+		MvcResult neutre = jouer(get("/pub/x/absent"));
+		for (MockHttpServletRequestBuilder b : List.of(post("/pub/x/strict"),
+				post("/pub/x/strict").contentType("text/plain").param("a", "1"),
+				post("/pub/x/strict").contentType("application/json"))) {
+			MvcResult r = jouer(b);
+			assertThat(r.getResponse().getStatus()).isEqualTo(404);
+			assertThat(r.getResponse().getContentAsString()).isEqualTo(neutre.getResponse().getContentAsString());
+			aucuneSession(r);
+		}
+		assertThat(jouer(post("/pub/x/strict").contentType("application/json").param("a", "1")).getResponse()
+				.getContentAsString()).isEqualTo("strict-servi");
+	}
+
+	@Test
+	void seule_la_generation_annoncee_par_le_filtre_sert_la_requete() throws Exception {
+		MockHttpServletRequest sans = new MockHttpServletRequest("GET", "/pub/x/formulaire");
+		assertThat(routage.getHandler(sans)).isNull();
+		MockHttpServletRequest aucune = new MockHttpServletRequest("GET", "/pub/x/formulaire");
+		aucune.setAttribute(RoutagePlugins.ATTRIBUT_GENERATION, RoutagePlugins.AUCUNE_GENERATION);
+		assertThat(routage.getHandler(aucune)).isNull();
+		MockHttpServletRequest autre = new MockHttpServletRequest("GET", "/pub/x/formulaire");
+		autre.setAttribute(RoutagePlugins.ATTRIBUT_GENERATION, y);
+		assertThat(routage.getHandler(autre)).isNull();
+		assertThat(handler("GET", "/pub/x/formulaire")).isNotNull();
+	}
+
+	@Test
+	void le_contexte_de_tenant_est_vide_dans_un_widget_public() throws Exception {
+		com.logicielpourtous.site.features.commun.TenantContext.clear();
+		MockHttpServletResponse r = jouer(get("/pub/x/tenant")).getResponse();
+		assertThat(r.getStatus()).isEqualTo(200);
+		assertThat(r.getContentAsString()).isEqualTo("tenant=null");
+	}
+
+	@Test
+	void le_tenant_interceptor_du_coeur_reste_actif_hors_pub() throws Exception {
+		// Non-regression : l'exclusion de /pub/** ne retire pas l'intercepteur des autres routes (404 d'un chemin public).
+		MvcResult r = jouer(get("/public/inexistant-abc"));
+		assertThat(r.getResponse().getStatus()).isEqualTo(404);
+		assertThat(r.getRequest().getSession(false)).isNotNull();
+	}
+
 	// ---- erreurs du plugin ----
 
 	@Test
 	void une_exception_du_plugin_donne_503_sans_detail_ni_trace() throws Exception {
-		MockHttpServletResponse r = jouer(get("/pub/x/casse")).getResponse();
+		MvcResult res = jouer(get("/pub/x/casse"));
+		aucuneSession(res);
+		MockHttpServletResponse r = res.getResponse();
 		assertThat(r.getStatus()).isEqualTo(503);
 		String corps = r.getContentAsString();
 		assertThat(corps).doesNotContain("secret-interne-du-plugin").doesNotContain("IllegalStateException")

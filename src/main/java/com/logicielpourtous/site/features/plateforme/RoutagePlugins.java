@@ -131,6 +131,13 @@ public class RoutagePlugins implements HandlerMapping, Ordered {
 	private final Set<String> maintenance = ConcurrentHashMap.newKeySet();
 
 	/**
+	 * Par plugin, instantané des couples « METHODE chemin » de la liste blanche publique de la génération routée.
+	 * Permet de répondre 503 (et non 404) pendant une mise à jour réelle, où la route est retirée alors que la
+	 * maintenance est active : seuls les chemins DÉCLARÉS reçoivent 503, les autres restent 404.
+	 */
+	private final Map<String, Set<String>> listeBlanchePublique = new ConcurrentHashMap<>();
+
+	/**
 	 * Construit le mapping MVC propre à la génération (contexte du plugin) : préfixe {@code /api/plugins/<nom>} pour
 	 * les {@code @RestController}, {@code /p/<nom>} pour les autres {@code @Controller} (prédicats disjoints).
 	 * Le mapping résout lui-même les beans dans le contexte du plugin (pas dans celui du cœur).
@@ -173,11 +180,19 @@ public class RoutagePlugins implements HandlerMapping, Ordered {
 
 	public void router(String nom, PluginGeneration gen) {
 		routes.put(nom, gen);
+		// Instantane de la liste blanche publique de CETTE generation (remplace celui de la precedente).
+		listeBlanchePublique.put(nom, instantane(gen.manifeste()));
 	}
 
-	/** Retire la route seulement si elle pointe encore sur cette génération (pas sur une plus récente). */
+	/**
+	 * Retire la route seulement si elle pointe encore sur cette génération (pas sur une plus récente). L'instantané de
+	 * la liste blanche publique est conservé tant que le plugin est en maintenance (voir {@link #maintenance}) : une
+	 * mise à jour réelle active la maintenance PUIS retire la route.
+	 */
 	public void retirerRoute(String nom, PluginGeneration gen) {
-		routes.remove(nom, gen);
+		if (routes.remove(nom, gen) && !maintenance.contains(nom)) {
+			listeBlanchePublique.remove(nom);
+		}
 	}
 
 	public void maintenance(String nom, boolean actif) {
@@ -186,6 +201,10 @@ public class RoutagePlugins implements HandlerMapping, Ordered {
 		}
 		else {
 			maintenance.remove(nom);
+			// Fin de maintenance sans route (desinstallation reelle) : l'instantane ne sert plus a rien.
+			if (!routes.containsKey(nom)) {
+				listeBlanchePublique.remove(nom);
+			}
 		}
 	}
 
@@ -270,18 +289,28 @@ public class RoutagePlugins implements HandlerMapping, Ordered {
 		if (!adresseSure(chemin)) {
 			return null;
 		}
+		String sousChemin = chemin.substring(PREFIXE_PUB.length() + nom.length());
+		// Maintenance : la route peut deja etre retiree (mise a jour reelle), donc pas de generation annoncee ; on se
+		// fie a l'instantane de la liste blanche. Un chemin non declare reste un 404 (rien n'est revele).
+		if (maintenance.contains(nom)) {
+			Set<String> blanche = listeBlanchePublique.get(nom);
+			return blanche != null && blanche.contains(requete.getMethod() + " " + sousChemin)
+					? new HandlerExecutionChain(MAINTENANCE_PUBLIQUE) : null;
+		}
 		// Seule la generation annoncee (et comptee) par FiltreEnVol peut servir la requete (voir plus bas).
 		PluginGeneration gen = requete.getAttribute(ATTRIBUT_GENERATION) instanceof PluginGeneration annoncee
 				&& annoncee.nom.equals(nom) ? annoncee : null;
-		if (gen == null || gen.mapping == null || !declare(gen.manifeste(), requete.getMethod(),
-				chemin.substring(PREFIXE_PUB.length() + nom.length()))) {
+		if (gen == null || gen.mapping == null || !declare(gen.manifeste(), requete.getMethod(), sousChemin)) {
 			return null;
 		}
-		// Apres la liste blanche : un chemin non declare reste un 404 meme en maintenance (rien n'est revele).
-		if (maintenance.contains(nom)) {
-			return new HandlerExecutionChain(MAINTENANCE_PUBLIQUE);
+		HandlerExecutionChain chaine;
+		try {
+			chaine = gen.mapping.getHandler(requete);
 		}
-		HandlerExecutionChain chaine = gen.mapping.getHandler(requete);
+		catch (Exception e) {
+			// 405/415/400 selon method/consumes/params du plugin : meme 404 neutre qu'un chemin non declare.
+			return null;
+		}
 		if (chaine == null) {
 			return null;
 		}
@@ -296,6 +325,21 @@ public class RoutagePlugins implements HandlerMapping, Ordered {
 			}
 		});
 		return chaine;
+	}
+
+	private static Set<String> instantane(ManifestePlugin manifeste) {
+		Set<String> blanche = ConcurrentHashMap.newKeySet();
+		if (manifeste != null && manifeste.widgetsPublics() != null) {
+			for (WidgetPublicDeclare w : manifeste.widgetsPublics()) {
+				if (w.cheminAffichage() != null) {
+					blanche.add("GET " + w.cheminAffichage());
+				}
+				if (w.cheminEnvoi() != null) {
+					blanche.add("POST " + w.cheminEnvoi());
+				}
+			}
+		}
+		return blanche;
 	}
 
 	/** Chemin brut sans rien d'ambigu : ni {@code ;}, {@code %}, {@code ..}, {@code //}, antislash ni contrôle. */
