@@ -10,6 +10,7 @@
 <th:block th:if="${cas == 'onglets'}"><div th:replace="~{socle/fragments/slots :: onglets(${emplacement}, ${idEntite})}"></div></th:block>
 <th:block th:if="${cas == 'bandeau'}"><div th:replace="~{socle/fragments/composants :: bandeau-element(${libelle}, ${valeur}, ${etat}, ${lien})}"></div></th:block>
 <th:block th:if="${cas == 'widget'}"><div th:replace="~{socle/fragments/composants :: carte-widget(${titre}, ~{::#corps-widget})}"></div></th:block>
+<th:block th:if="${cas == 'widgetnul'}"><div th:replace="~{socle/fragments/composants :: carte-widget(${titre}, null)}"></div></th:block>
 <th:block th:if="${cas == 'vide'}"><div th:replace="~{socle/fragments/composants :: etat-vide(${texte})}"></div></th:block>
 <template><p id="corps-widget">Corps du widget</p><p id="contenu-fiche">Contenu de la fiche</p></template>
 </body>

@@ -71,11 +71,26 @@ class ComposantsFragmentsTest {
 
 	@Test
 	void bandeau_refuse_les_liens_hors_du_site() {
-		for (String lien : new String[] { "javascript:alert(1)", "//autre.site/x", "https://autre.site/x", null, "" }) {
+		for (String lien : new String[] { "javascript:alert(1)", "//autre.site/x", "https://autre.site/x", null, "", "/\\autre.site/x", "/\t/autre.site",
+				"/\n/autre.site", "/\r/autre.site", "/a b", "/a\\b", "/a\u0000b", "/\u00a0/autre.site" }) {
 			String html = bandeau("Factures", "3", "succes", lien);
 			assertThat(html).as("lien " + lien).doesNotContain("<a ").doesNotContain("href=");
 			assertThat(html).contains("Factures");
 		}
+	}
+
+	@Test
+	void bandeau_garde_un_lien_legitime_du_site() {
+		String html = bandeau("Factures", "3", "succes", "/p/x/y?id=3");
+		assertThat(html).contains("<a ").contains("href=\"/p/x/y?id=3\"");
+	}
+
+	@Test
+	void carte_widget_avec_corps_null_ne_plante_pas() {
+		Map<String, Object> v = new HashMap<>();
+		v.put("titre", "T");
+		String html = rendre("widgetnul", v);
+		assertThat(html).contains("ext-widget").contains(">T<");
 	}
 
 	@Test
