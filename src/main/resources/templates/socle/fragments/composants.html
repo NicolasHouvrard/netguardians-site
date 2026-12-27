@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--
+  Composants communs des contributions de plugins : bandeau d'indicateurs, carte de widget, etat vide.
+  Toutes les donnees sont du texte (echappe) ; l'etat est limite a une liste blanche ; le lien d'un indicateur
+  n'est rendu que s'il designe une adresse du site (commence par "/" et pas par "//").
+-->
+<!-- Indicateur du bandeau : libelle + valeur en gras, colore selon l'etat (neutre, succes, attention, danger) -->
+<th:block th:fragment="bandeau-element(libelle, valeur, etat, lien)"
+          th:with="classeEtat=|ext-etat-${(etat == 'succes' or etat == 'attention' or etat == 'danger') ? etat : 'neutre'}|,
+                   lienSite=${lien != null and #strings.startsWith(lien, '/') and !#strings.startsWith(lien, '//')}">
+    <span class="ext-indicateur" th:classappend="${classeEtat}">
+        <a th:if="${lienSite}" th:href="@{${lien}}"><span th:text="${libelle}">Libellé</span> <strong th:text="${valeur}">0</strong></a>
+        <th:block th:unless="${lienSite}"><span th:text="${libelle}">Libellé</span> <strong th:text="${valeur}">0</strong></th:block>
+    </span>
+</th:block>
+<!-- Carte de widget : titre en texte, corps = fragment fourni par l'appelant -->
+<section class="ext-widget" th:fragment="carte-widget(titre, corps)">
+    <h2 class="h6" th:text="${titre}">Titre</h2>
+    <div th:replace="${corps}"></div>
+</section>
+<!-- Etat vide : message discret -->
+<p class="text-muted mb-0 ext-vide" th:fragment="etat-vide(texte)" th:text="${texte}">Rien à afficher</p>
+</body>
+</html>
