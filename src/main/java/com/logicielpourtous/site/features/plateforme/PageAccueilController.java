@@ -83,18 +83,36 @@ public class PageAccueilController {
 				|| apps.tuilesClient().stream().map(TuileApp::url).anyMatch(url::equals);
 	}
 
-	private static boolean formeSure(String url) {
+	static boolean formeSure(String url) {
 		if (url == null || url.isEmpty() || url.length() > PageAccueilCompte.LONGUEUR_MAX || !url.startsWith("/")
-				|| url.startsWith("//") || url.startsWith("/accueil") || url.indexOf('\\') >= 0) {
+				|| url.startsWith("//") || estAccueil(url)) {
 			return false;
 		}
+		// ASCII imprimable uniquement (0x21-0x7E) : exclut blancs (dont U+00A0), contrôles, invisibles (U+200B,
+		// U+202E, U+FEFF) et tout caractère non ASCII ; l'antislash est donc à part.
 		for (int i = 0; i < url.length(); i++) {
 			char c = url.charAt(i);
-			if (Character.isWhitespace(c) || Character.isSpaceChar(c) || Character.isISOControl(c)) {
+			if (c < 0x21 || c > 0x7E || c == '\\') {
 				return false;
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * Vrai pour l'accueil lui-même : {@code /accueil} suivi de la fin, de {@code /}, {@code ?}, {@code ;} ou {@code #}
+	 * (une page d'accueil qui y mènerait ferait une boucle de redirection). {@code /accueilx} reste une adresse
+	 * légitime.
+	 */
+	static boolean estAccueil(String url) {
+		if (!url.startsWith("/accueil")) {
+			return false;
+		}
+		if (url.length() == "/accueil".length()) {
+			return true;
+		}
+		char suite = url.charAt("/accueil".length());
+		return suite == '/' || suite == '?' || suite == ';' || suite == '#';
 	}
 
 }

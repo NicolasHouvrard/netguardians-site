@@ -156,7 +156,9 @@ class PageAccueilControllerTest {
 	void adresseDeLaGrilleClient_estAcceptee_memeDepuisLaGrillePartenaire() throws Exception {
 		when(navigation.tuilesAutorisees(null)).thenReturn(List.of(tuilePartenaire(), tuileClient()));
 		long moi = nouveauCompte();
-		// Un compte CLIENT : « Mon profil » n'existe que dans la grille client pour lui aussi, mais l'union suffit.
+		// Couvert aujourd'hui : une tuile de plugin (visible dans les deux grilles) et une tuile du socle de l'espace
+		// client sont acceptées avec ou sans « espace ». Une adresse présente dans UNE SEULE des deux grilles n'est pas
+		// fabricable avec les données actuelles : la preuve de l'union est l'accès aux deux listes dans adresseAutorisee.
 		mvc.perform(post("/mon-compte/page-accueil").param("url", "/p/devis/liste").param("espace", "client")
 				.with(user(session(moi, "CLIENT"))).with(csrf())).andExpect(status().isOk());
 		assertThat(enBase(moi)).isEqualTo("/p/devis/liste");
@@ -196,7 +198,9 @@ class PageAccueilControllerTest {
 	}
 
 	@Test
-	void lectureDesTuilesEnEchec_jamais500() throws Exception {
+	void tuilesEnEchec_aucuneAdresseAcceptee_et_jamais500() throws Exception {
+		// Apps absorbe déjà l'erreur (liste vide) : ce test prouve « 400 sans enregistrer », pas le catch du contrôleur
+		// (conservé comme défense en profondeur).
 		when(navigation.tuilesAutorisees(null)).thenThrow(new IllegalStateException("boum"));
 		long moi = nouveauCompte();
 		mvc.perform(post("/mon-compte/page-accueil").param("url", "/p/clients/clients")
@@ -230,12 +234,58 @@ class PageAccueilControllerTest {
 		assertThat(PageAccueilController.adresseAutorisee("/p/clients/clients ", ok)).isFalse();
 		assertThat(PageAccueilController.adresseAutorisee("/accueil", ok)).isFalse();
 		assertThat(PageAccueilController.adresseAutorisee("/accueil?x=1", ok)).isFalse();
-		assertThat(PageAccueilController.adresseAutorisee("/accueilx", ok)).isFalse();
 		assertThat(PageAccueilController.adresseAutorisee("//x.org", ok)).isFalse();
 		assertThat(PageAccueilController.adresseAutorisee("/\\x.org", ok)).isFalse();
-		// Trop longue : même présente dans la grille, elle est refusée.
-		String longue = "/" + "a".repeat(PageAccueilCompte.LONGUEUR_MAX);
-		assertThat(PageAccueilController.adresseAutorisee(longue, appsAvec("p", longue))).isFalse();
+	}
+
+	@Test
+	void formeSure_regleAccueil_refuseAccueilEtSesVariantes() {
+		for (String url : new String[] { "/accueil", "/accueil/", "/accueil?x=1", "/accueil;x", "/accueil#a",
+				"/accueil/sous" }) {
+			assertThat(PageAccueilController.formeSure(url)).as(url).isFalse();
+		}
+		// Autres adresses légitimes qui commencent par les mêmes lettres.
+		for (String url : new String[] { "/accueilx", "/accueil-pro", "/p/clients/accueil", "/intra/customers" }) {
+			assertThat(PageAccueilController.formeSure(url)).as(url).isTrue();
+		}
+	}
+
+	@Test
+	void formeSure_refuseToutCeQuiNEstPasAsciiImprimable() {
+		for (String url : new String[] { "/a\u200bb", "/a\u202eb", "/a\ufeffb", "/a\u00a0b", "/a\u00e9b", "/a b",
+				"/a\tb", "/a\nb", "/a\rb", "/a\u0000b", "/a\u007fb", "/a\\b", "//x", "x", "", "/a\u3000b" }) {
+			assertThat(PageAccueilController.formeSure(url)).as(url).isFalse();
+		}
+		assertThat(PageAccueilController.formeSure("/p/clients/liste-1_2.x")).isTrue();
+	}
+
+	@Test
+	void adresseAutorisee_refuseUneTuileAuxCaracteresInvisibles() {
+		for (String c : new String[] { "\u202e", "\u200b", "\ufeff" }) {
+			Apps apps = appsAvec("p", "/x" + c + "y");
+			String url = apps.tuiles().stream().map(t -> t.url()).filter(u -> u != null && u.startsWith("/p/"))
+					.findFirst().orElse(null);
+			assertThat(url).as("tuile présente").isNotNull();
+			assertThat(PageAccueilController.adresseAutorisee(url, apps)).isFalse();
+		}
+	}
+
+	@Test
+	void longueur_255Acceptee_256Refusee_viaLaGrille() {
+		// url = "/p/p" + chemin : on règle le chemin pour obtenir la longueur voulue.
+		int max = PageAccueilCompte.LONGUEUR_MAX;
+		String chemin255 = "/" + "a".repeat(max - 4 - 1);
+		String chemin256 = chemin255 + "a";
+		Apps pile = appsAvec("p", chemin255);
+		String url255 = "/p/p" + chemin255;
+		assertThat(url255).hasSize(max);
+		assertThat(pile.tuiles().stream().map(t -> t.url())).contains(url255);
+		assertThat(PageAccueilController.adresseAutorisee(url255, pile)).isTrue();
+		Apps trop = appsAvec("p", chemin256);
+		String url256 = "/p/p" + chemin256;
+		assertThat(url256).hasSize(max + 1);
+		assertThat(trop.tuiles().stream().map(t -> t.url())).contains(url256);
+		assertThat(PageAccueilController.adresseAutorisee(url256, trop)).isFalse();
 	}
 
 }
