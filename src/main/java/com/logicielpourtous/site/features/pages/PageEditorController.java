@@ -2,7 +2,10 @@ package com.logicielpourtous.site.features.pages;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.logicielpourtous.site.features.commun.WidgetPublicActif;
+import com.logicielpourtous.site.features.commun.WidgetsPublicsPlugins;
 import com.logicielpourtous.site.features.pages.widget.WidgetRegistry;
+import org.springframework.beans.factory.ObjectProvider;
 import jakarta.transaction.Transactional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,17 +30,20 @@ public class PageEditorController {
     private final PageRenderService pageRenderService;
     private final WidgetRegistry widgetRegistry;
     private final ObjectMapper objectMapper;
+    private final ObjectProvider<WidgetsPublicsPlugins> widgetsPlugins;
 
     public PageEditorController(PublicPageRepository pageRepository,
                                 PageBlockRepository blockRepository,
                                 PageRenderService pageRenderService,
                                 WidgetRegistry widgetRegistry,
-                                ObjectMapper objectMapper) {
+                                ObjectMapper objectMapper,
+                                ObjectProvider<WidgetsPublicsPlugins> widgetsPlugins) {
         this.pageRepository = pageRepository;
         this.blockRepository = blockRepository;
         this.pageRenderService = pageRenderService;
         this.widgetRegistry = widgetRegistry;
         this.objectMapper = objectMapper;
+        this.widgetsPlugins = widgetsPlugins;
     }
 
     // ─── List ────────────────────────────────────────────────────────────────
@@ -71,8 +77,20 @@ public class PageEditorController {
         page.getBlocks().size();
         model.addAttribute("page", page);
         model.addAttribute("widgets", widgetRegistry.getAll());
+        model.addAttribute("widgetsPlugins", widgetsPluginsActifs());
         model.addAttribute("blockTypes", BlockType.values());
         return "intra/pages/editor";
+    }
+
+    /** Widgets des plugins actifs ; liste vide sans plateforme ou en cas d'erreur (l'éditeur reste utilisable). */
+    private List<WidgetPublicActif> widgetsPluginsActifs() {
+        try {
+            WidgetsPublicsPlugins fournisseur = widgetsPlugins.getIfAvailable();
+            return fournisseur == null ? List.of() : fournisseur.actifs();
+        } catch (RuntimeException e) {
+            log.warn("Widgets de plugin indisponibles dans l'éditeur : {}", e.getClass().getSimpleName());
+            return List.of();
+        }
     }
 
     // ─── Preview (renders draft without requiring published=true) ────────────

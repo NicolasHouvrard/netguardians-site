@@ -92,6 +92,15 @@
                 <i class="fas fa-puzzle-piece"></i>
                 <span th:text="${w.label}">Widget</span>
             </button>
+            <!-- Widgets publics des plugins actifs : valeur plugin:id, libellé échappé par Thymeleaf -->
+            <button type="button" class="block-palette-btn" th:each="wp : ${widgetsPlugins}"
+                    th:data-widgetid="${wp.idGlobal}"
+                    th:data-widgetlabel="${wp.libelle}"
+                    th:title="${wp.plugin}"
+                    onclick="addWidgetBlock(this.dataset.widgetid, this.dataset.widgetlabel)">
+                <i class="fas fa-plug"></i>
+                <span th:text="${wp.libelle}">Widget de plugin</span>
+            </button>
         </div>
 
         <!-- Canvas -->
@@ -464,7 +473,7 @@ function buildEditForm(block) {
                 AVAILABLE_WIDGETS.forEach(function(w) {
                     const wid = w.id || (typeof w === 'string' ? w : '');
                     const wlbl = w.label || wid;
-                    sel += '<option value="' + wid + '"' + (c.widgetId === wid ? ' selected' : '') + '>' + wlbl + '</option>';
+                    sel += '<option value="' + escAttr(wid) + '"' + (c.widgetId === wid ? ' selected' : '') + '>' + escHtml(wlbl) + '</option>';
                 });
             }
             sel += '</select></div>';
@@ -715,6 +724,11 @@ document.getElementById('titleInput').addEventListener('input', function() {
     try { content = JSON.parse(/*[[${b.content}]]*/'{}'); } catch(e) {}
     blocks.push({ _id: ++blockIdCounter, blockType: /*[[${b.blockType.name()}]]*/'HTML', content: content });
 })();
+</script>
+
+<!-- Widgets publics des plugins : injectés par le mécanisme d'échappement JavaScript de Thymeleaf -->
+<script th:each="wp : ${widgetsPlugins}" th:inline="javascript">
+    AVAILABLE_WIDGETS.push({ id: /*[[${wp.idGlobal}]]*/'', label: /*[[${wp.libelle}]]*/'', description: /*[[${wp.plugin}]]*/'' });
 </script>
 
 <script th:inline="none">

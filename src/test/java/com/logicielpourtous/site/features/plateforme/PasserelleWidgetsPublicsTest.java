@@ -72,6 +72,28 @@ class PasserelleWidgetsPublicsTest {
 
 	}
 
+	/** Annuaire d'essai : le plugin d'essai « x » n'est pas installe par le PluginManager, on l'annonce aux pages. */
+	@org.springframework.boot.test.context.TestConfiguration
+	static class AnnuaireConfig {
+
+		@org.springframework.context.annotation.Bean
+		@org.springframework.context.annotation.Primary
+		com.logicielpourtous.site.features.commun.WidgetsPublicsPlugins annuaireDeTest() {
+			com.logicielpourtous.site.features.commun.WidgetPublicActif w = new com.logicielpourtous.site.features.commun.WidgetPublicActif(
+					"x:vue", "x", "vue", "Vue", "/pub/x/avec-vue", true);
+			return new com.logicielpourtous.site.features.commun.WidgetsPublicsPlugins() {
+				public List<com.logicielpourtous.site.features.commun.WidgetPublicActif> actifs() {
+					return List.of(w);
+				}
+
+				public java.util.Optional<com.logicielpourtous.site.features.commun.WidgetPublicActif> trouver(String id) {
+					return w.idGlobal().equals(id) ? java.util.Optional.of(w) : java.util.Optional.empty();
+				}
+			};
+		}
+
+	}
+
 	private static final String VUE = """
 			<form method="post" th:action="${urlEnvoiPublic}">
 			<th:block th:replace="~{socle/fragments/widget-public :: champs}"></th:block>
@@ -271,6 +293,42 @@ class PasserelleWidgetsPublicsTest {
 		MockHttpServletRequest requete = new MockHttpServletRequest(methode, uri);
 		requete.setAttribute(RoutagePlugins.ATTRIBUT_GENERATION, uri.startsWith("/pub/y/") ? y : x);
 		return routage.getHandler(requete);
+	}
+
+	// ---- de bout en bout : page publique -> conteneur htmx -> passerelle ----
+
+	@Autowired
+	private com.logicielpourtous.site.features.pages.PublicPageRepository pagesPubliques;
+
+	@Test
+	void page_publique_puis_passerelle_de_bout_en_bout() throws Exception {
+		com.logicielpourtous.site.features.pages.PublicPage page = new com.logicielpourtous.site.features.pages.PublicPage();
+		page.setSlug("e2e-" + UUID.randomUUID());
+		page.setTitle("Bout en bout");
+		page.setPublished(true);
+		page.setPageType(com.logicielpourtous.site.features.pages.PageType.PAGE);
+		page = pagesPubliques.saveAndFlush(page);
+		try {
+			com.logicielpourtous.site.features.pages.PageBlock bloc = new com.logicielpourtous.site.features.pages.PageBlock();
+			bloc.setPage(page);
+			bloc.setBlockType(com.logicielpourtous.site.features.pages.BlockType.WIDGET);
+			bloc.setContent("{\"widgetId\":\"x:vue\"}");
+			bloc.setSortOrder(0);
+			page.getBlocks().add(bloc);
+			page = pagesPubliques.saveAndFlush(page);
+
+			String corps = mvc.perform(get("/" + page.getSlug())).andReturn().getResponse().getContentAsString();
+			java.util.regex.Matcher m = java.util.regex.Pattern.compile("hx-get=\"([^\"]+)\"").matcher(corps);
+			assertThat(m.find()).as("conteneur htmx dans la page").isTrue();
+			assertThat(m.group(1)).isEqualTo("/pub/x/avec-vue");
+
+			MockHttpServletResponse r = jouer(get(m.group(1))).getResponse();
+			assertThat(r.getStatus()).isEqualTo(200);
+			assertThat(r.getContentAsString()).contains("name=\"_jeton\"");
+		}
+		finally {
+			pagesPubliques.deleteById(page.getId());
+		}
 	}
 
 	// ---- chemins déclarés ----
