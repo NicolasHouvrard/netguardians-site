@@ -24,9 +24,11 @@ aucun jar ni signature n'est versionné, et il n'est ajouté à aucune liste de 
 Les droits se donnent par société, sans migration pour ce plugin (la V17 ne pose que `clients.lire`, `clients.creer`,
 `clients.entrer` dans `modele_droits_partenaire`) : le plafond du droit pour la société (`plafonds_client`) et le réglage du
 manager pour le rôle de l'utilisateur (`reglages_manager`), comme le fait `CreationPartenaireService` avec le modèle de départ
-(`DroitsService.fixerPlafond` puis `accorderAuRole`). Pour un partenaire existant : accorder `notes.lire` à sa société puis
-à son rôle par ces mêmes services (ou, en essai local seulement, par insertion directe dans ces deux tables). Pour que les
-**nouveaux** partenaires l'aient d'office : `ModeleDroitsPartenaireService.remplacer(...)` (ajouter `notes.lire` au modèle).
+(`DroitsService.fixerPlafond` puis `accorderAuRole`). Pour un partenaire existant : `DroitsService.ajouterAuPlafond`
+(qui conserve les droits déjà là) pour sa société, puis `accorderAuRole` avec l'ensemble COMPLET des droits du rôle (cette méthode
+remplace tout : n'y passer que `notes.lire` effacerait les droits `clients.*`) ; en essai local seulement, par insertion directe
+dans ces deux tables. Pour que les **nouveaux** partenaires l'aient d'office : `ModeleDroitsPartenaireService.remplacer(...)`
+avec l'ensemble complet du modèle plus `notes.lire`.
 
 Le droit `notes.lire` suffit aussi pour **ajouter** une note : c'est un plugin de démonstration. Un vrai plugin séparerait la
 lecture et l'écriture (par exemple `notes.ecrire`).
