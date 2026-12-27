@@ -75,7 +75,7 @@ class NotesControllerTest {
 		}
 		mvc.perform(htmx(post("/onglet/9").param("texte", "x"))).andExpect(status().isForbidden());
 		verify(annuaire, never()).fiche(anyLong());
-		assertEquals(0, stockage.total(USER));
+		assertEquals(0, stockage.total(MOI, USER));
 
 		when(identite.courante()).thenReturn(new IdentiteCourante(USER, Set.of(), null, 1L, null));
 		mvc.perform(htmx(get("/widget"))).andExpect(status().isForbidden());
@@ -103,7 +103,7 @@ class NotesControllerTest {
 			assertEquals(autre.getModelAndView().getModel(), inconnu.getModelAndView().getModel());
 		}
 		mvc.perform(htmx(post("/onglet/8").param("texte", "x"))).andExpect(status().isNotFound());
-		assertEquals(0, stockage.total(USER));
+		assertEquals(0, stockage.total(MOI, USER));
 	}
 
 	@Test
@@ -122,7 +122,7 @@ class NotesControllerTest {
 		mvc.perform(post("/onglet/9").param("texte", "x")).andExpect(status().isNotFound());
 		mvc.perform(htmx(get("/bandeau/9")).header("HX-Boosted", "true")).andExpect(status().isNotFound());
 		mvc.perform(htmx(get("/widget")).header("HX-History-Restore-Request", "true")).andExpect(status().isNotFound());
-		assertEquals(0, stockage.total(USER));
+		assertEquals(0, stockage.total(MOI, USER));
 	}
 
 	@Test
@@ -132,25 +132,28 @@ class NotesControllerTest {
 			.andExpect(view().name(V + "onglet :: contenu"))
 			.andExpect(model().attribute("notes", List.of("Premiere note")))
 			.andExpect(model().attribute("id", 9L));
-		assertEquals(List.of("Premiere note"), stockage.lister(USER, 9L));
+		assertEquals(List.of("Premiere note"), stockage.lister(MOI, USER, 9L));
 		// le bandeau montre le nombre de notes de ce client pour cet utilisateur
 		mvc.perform(htmx(get("/bandeau/9")))
 			.andExpect(status().isOk())
 			.andExpect(view().name(V + "bandeau :: contenu"))
 			.andExpect(model().attribute("nombre", 1))
-			.andExpect(model().attribute("lien", "/p/notes/onglet/9"));
+			.andExpect(model().attributeDoesNotExist("lien"));
 	}
 
 	@Test
 	void texteDe501CaracteresOuVideRefuse() throws Exception {
 		mvc.perform(htmx(post("/onglet/9").param("texte", "a".repeat(501))))
-			.andExpect(status().isBadRequest())
+			.andExpect(status().isOk())
+			.andExpect(view().name(V + "onglet :: contenu"))
 			.andExpect(model().attributeExists("erreur"));
-		mvc.perform(htmx(post("/onglet/9").param("texte", "   "))).andExpect(status().isBadRequest());
-		mvc.perform(htmx(post("/onglet/9"))).andExpect(status().isBadRequest());
-		assertEquals(0, stockage.total(USER));
+		mvc.perform(htmx(post("/onglet/9").param("texte", "   ")))
+			.andExpect(status().isOk())
+			.andExpect(model().attributeExists("erreur"));
+		mvc.perform(htmx(post("/onglet/9"))).andExpect(status().isOk()).andExpect(model().attributeExists("erreur"));
+		assertEquals(0, stockage.total(MOI, USER));
 		mvc.perform(htmx(post("/onglet/9").param("texte", "a".repeat(500)))).andExpect(status().isOk());
-		assertEquals(1, stockage.total(USER));
+		assertEquals(1, stockage.total(MOI, USER));
 	}
 
 	@Test
@@ -159,9 +162,9 @@ class NotesControllerTest {
 			mvc.perform(htmx(post("/onglet/9").param("texte", "n" + i))).andExpect(status().isOk());
 		}
 		mvc.perform(htmx(post("/onglet/9").param("texte", "de trop")))
-			.andExpect(status().isBadRequest())
+			.andExpect(status().isOk())
 			.andExpect(model().attributeExists("erreur"));
-		assertEquals(50, stockage.lister(USER, 9L).size());
+		assertEquals(50, stockage.lister(MOI, USER, 9L).size());
 	}
 
 	@Test
@@ -173,13 +176,14 @@ class NotesControllerTest {
 
 	@Test
 	void widgetListeLes5DernieresNotesDeLUtilisateurToutesSocietesConfondues() throws Exception {
-		stockage.ajouter(USER, 9L, "a");
-		stockage.ajouter(USER, 3L, "b");
-		stockage.ajouter(USER, 9L, "c");
-		stockage.ajouter(USER, 4L, "d");
-		stockage.ajouter(USER, 3L, "e");
-		stockage.ajouter(USER, 9L, "f");
-		stockage.ajouter(USER + 1, 9L, "autre utilisateur");
+		stockage.ajouter(MOI, USER, 9L, "a");
+		stockage.ajouter(MOI, USER, 3L, "b");
+		stockage.ajouter(MOI, USER, 9L, "c");
+		stockage.ajouter(MOI, USER, 4L, "d");
+		stockage.ajouter(MOI, USER, 3L, "e");
+		stockage.ajouter(MOI, USER, 9L, "f");
+		stockage.ajouter(MOI, USER + 1, 9L, "autre utilisateur");
+		stockage.ajouter(999L, USER, 9L, "autre partenaire");
 		MvcResult r = mvc.perform(htmx(get("/widget")))
 			.andExpect(status().isOk())
 			.andExpect(view().name(V + "widget :: contenu"))
@@ -187,5 +191,20 @@ class NotesControllerTest {
 		assertEquals(List.of("f", "e", "d", "c", "b"), r.getModelAndView().getModel().get("notes"));
 		assertTrue(r.getModelAndView().getModel().containsKey("total"));
 		verify(annuaire, never()).fiche(anyLong());
+	}
+
+	@Test
+	void unUtilisateurNePeutCreerQue20ClesEtLesAutresRestentServis() throws Exception {
+		for (long client = 1; client <= 20; client++) {
+			stockage.ajouter(MOI, USER, client, "n");
+		}
+		when(annuaire.fiche(21L)).thenReturn(Optional.of(fiche(21L, MOI)));
+		mvc.perform(htmx(post("/onglet/21").param("texte", "21e cle")))
+			.andExpect(status().isOk())
+			.andExpect(model().attributeExists("erreur"));
+		assertEquals(List.of(), stockage.lister(MOI, USER, 21L));
+		mvc.perform(htmx(post("/onglet/9").param("texte", "ok"))).andExpect(status().isOk());
+		// un autre utilisateur peut encore ajouter
+		assertTrue(stockage.ajouter(MOI, USER + 1, 21L, "autre"));
 	}
 }

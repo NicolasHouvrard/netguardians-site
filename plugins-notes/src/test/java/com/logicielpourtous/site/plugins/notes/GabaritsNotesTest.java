@@ -102,11 +102,12 @@ class GabaritsNotesTest {
 	}
 
 	@Test
-	void bandeauRendNotesEtNombreAvecLien() {
-		String html = fragment("bandeau", Map.of("id", 9L, "nombre", 3, "lien", "/p/notes/onglet/9"));
+	void bandeauRendNotesEtNombreSansLien() {
+		String html = fragment("bandeau", Map.of("id", 9L, "nombre", 3));
 		assertTrue(html.contains("Notes"));
 		assertTrue(html.contains("<strong>3</strong>"));
-		assertTrue(html.contains("href=\"/p/notes/onglet/9\""));
+		assertFalse(html.contains("<a "), "pas de lien : la route ne repond qu'a HTMX");
+		assertFalse(html.contains("href"));
 	}
 
 	@Test

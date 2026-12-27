@@ -36,10 +36,9 @@ public class NotesController {
 	static final String DROIT_LIRE = "notes.lire";
 
 	private static final String V = "plugins/notes/";
-	private static final String BASE = "/p/notes";
 	private static final Pattern IDENTIFIANT = Pattern.compile("^[0-9]{1,15}$");
 	private static final int DERNIERES = 5;
-	private static final String MSG_REFUS = "Note refusée : texte vide, trop long (500 caractères au plus) ou nombre maximal de notes atteint.";
+	private static final String MSG_REFUS = "Note refusée : texte vide, trop long (500 caractères au plus) ou limite de notes atteinte.";
 
 	private final IdentiteContrat identite;
 	private final AnnuaireClientsContrat annuaire;
@@ -68,8 +67,7 @@ public class NotesController {
 		}
 		ModelAndView mav = new ModelAndView(V + "bandeau :: contenu");
 		mav.addObject("id", client);
-		mav.addObject("nombre", stockage.lister(moi.userId(), client).size());
-		mav.addObject("lien", BASE + "/onglet/" + client);
+		mav.addObject("nombre", stockage.lister(moi.societeId(), moi.userId(), client).size());
 		return mav;
 	}
 
@@ -99,8 +97,8 @@ public class NotesController {
 		if (client == null) {
 			return introuvable();
 		}
-		if (!stockage.ajouter(moi.userId(), client, texte)) {
-			return panneau(moi, client, MSG_REFUS, HttpStatus.BAD_REQUEST);
+		if (!stockage.ajouter(moi.societeId(), moi.userId(), client, texte)) {
+			return panneau(moi, client, MSG_REFUS, HttpStatus.OK);
 		}
 		return panneau(moi, client, null, HttpStatus.OK);
 	}
@@ -114,8 +112,8 @@ public class NotesController {
 			return introuvable();
 		}
 		ModelAndView mav = new ModelAndView(V + "widget :: contenu");
-		mav.addObject("notes", stockage.dernieres(moi.userId(), DERNIERES));
-		mav.addObject("total", stockage.total(moi.userId()));
+		mav.addObject("notes", stockage.dernieres(moi.societeId(), moi.userId(), DERNIERES));
+		mav.addObject("total", stockage.total(moi.societeId(), moi.userId()));
 		return mav;
 	}
 
@@ -142,7 +140,7 @@ public class NotesController {
 		ModelAndView mav = new ModelAndView(V + "onglet :: contenu");
 		mav.setStatus(statut);
 		mav.addObject("id", client);
-		mav.addObject("notes", stockage.lister(moi.userId(), client));
+		mav.addObject("notes", stockage.lister(moi.societeId(), moi.userId(), client));
 		if (erreur != null) {
 			mav.addObject("erreur", erreur);
 		}
@@ -165,9 +163,9 @@ public class NotesController {
 		return new Moi(moi.userId(), moi.societeId());
 	}
 
-	/** Requete HTMX ordinaire : HX-Request present, ni HX-Boosted ni HX-History-Restore-Request. */
+	/** Requete HTMX ordinaire : HX-Request a true, ni HX-Boosted ni HX-History-Restore-Request. */
 	private static boolean htmxOrdinaire(HttpServletRequest requete) {
-		return requete.getHeader("HX-Request") != null && requete.getHeader("HX-Boosted") == null
+		return "true".equals(requete.getHeader("HX-Request")) && requete.getHeader("HX-Boosted") == null
 				&& requete.getHeader("HX-History-Restore-Request") == null;
 	}
 

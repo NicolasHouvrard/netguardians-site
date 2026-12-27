@@ -2,9 +2,9 @@
 
 Plugin minimal qui prouve de bout en bout le mécanisme des emplacements d'extension du socle :
 
-- `client.fiche.bandeau` : « Notes » + nombre de notes de l'utilisateur pour ce client, avec lien vers l'onglet ;
+- `client.fiche.bandeau` : « Notes » + nombre de notes de l'utilisateur pour ce client (sans lien : les routes ne répondent qu'à HTMX) ;
 - `client.fiche.onglets` : liste des notes et formulaire d'ajout (HTMX, jeton CSRF ajouté par le socle) ;
-- `accueil.widgets` : carte « Mes notes » (5 dernières notes de l'utilisateur, toutes sociétés clientes confondues).
+- `accueil.widgets` : carte « Mes notes » (5 dernières notes de l'utilisateur chez le partenaire courant, tous clients confondus).
 
 Il sert de **modèle** à imiter pour un vrai plugin (voir `plugins-clients` pour l'architecture). Il n'est **PAS publié** :
 aucun jar ni signature n'est versionné, et il n'est ajouté à aucune liste de plugins installés.
@@ -21,9 +21,11 @@ aucun jar ni signature n'est versionné, et il n'est ajouté à aucune liste de 
 
 ## Limites du stockage
 
-`NotesStockage` est une mémoire de processus bornée, pour démonstration : 50 notes par (utilisateur, société cliente),
-500 caractères par note, 1000 clés au plus ; refus propre (400 + message neutre) au-delà. **Les notes sont perdues à
-l'arrêt et à la mise à jour à chaud du plugin.** Aucune base ni migration.
+`NotesStockage` est une mémoire de processus bornée, pour démonstration, clé = (société du partenaire, utilisateur, société
+cliente) : 50 notes par clé, 500 caractères par note, **20 clés par utilisateur** (vérifié avant la limite globale, pour
+qu'un seul utilisateur ne l'épuise pas), 1000 clés au plus. Un refus répond **200 avec un message neutre dans le panneau**
+(htmx 1.9 ne remplace pas une réponse 4xx). **Les notes sont perdues à l'arrêt et à la mise à jour à chaud du plugin.**
+Aucune base ni migration.
 
 ## Construire et tester
 
