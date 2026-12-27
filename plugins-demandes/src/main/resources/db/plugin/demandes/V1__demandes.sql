@@ -17,7 +17,7 @@ CREATE TABLE plugin_demandes.demande (
     demandeur_telephone VARCHAR(40),
     titre VARCHAR(200) NOT NULL,
     description VARCHAR(10000) NOT NULL,
-    type VARCHAR(20) NOT NULL,
+    type VARCHAR(50) NOT NULL,
     canal VARCHAR(20) NOT NULL,
     priorite VARCHAR(20) NOT NULL,
     statut VARCHAR(20) NOT NULL,
@@ -25,7 +25,8 @@ CREATE TABLE plugin_demandes.demande (
     assigne_user_id BIGINT,
     cree_le TIMESTAMPTZ NOT NULL,
     maj_le TIMESTAMPTZ NOT NULL,
-    CONSTRAINT demande_type_ck CHECK (type IN ('ASSISTANCE', 'DEVIS', 'INTERVENTION', 'COMMANDE', 'AUTRE')),
+    -- type : texte extensible validé par le service ; la base ne contrôle que la forme.
+    CONSTRAINT demande_type_ck CHECK (type ~ '^[A-Z][A-Z0-9_]{0,49}$'),
     CONSTRAINT demande_canal_ck CHECK (canal IN ('TELEPHONE', 'SITE_WEB', 'ESPACE_CLIENT', 'COURRIEL')),
     CONSTRAINT demande_priorite_ck CHECK (priorite IN ('BASSE', 'NORMALE', 'HAUTE', 'URGENTE')),
     CONSTRAINT demande_statut_ck CHECK (statut IN ('NOUVELLE', 'EN_COURS', 'TERMINEE', 'ANNULEE'))

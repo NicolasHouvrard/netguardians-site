@@ -15,6 +15,10 @@ public interface DemandeRepository extends DepotSansSuppression<Demande, Long> {
 	/** Une demande du partenaire ; vide si elle est inconnue ou appartient à un autre partenaire. */
 	Optional<Demande> findByIdAndPartenaireSocieteId(Long id, Long partenaireSocieteId);
 
+	/** Une demande d'un client précis chez ce partenaire (espace client : le client ne voit que les siennes). */
+	Optional<Demande> findByIdAndPartenaireSocieteIdAndClientSocieteId(Long id, Long partenaireSocieteId,
+			Long clientSocieteId);
+
 	Optional<Demande> findByReferenceAndPartenaireSocieteId(String reference, Long partenaireSocieteId);
 
 	Page<Demande> findByPartenaireSocieteIdOrderByCreeLeDescIdDesc(Long partenaireSocieteId, Pageable page);

@@ -13,13 +13,18 @@ dans les tâches suivantes ; les chemins déclarés dans `plugin.properties` ne 
   coordonnées du demandeur inconnu, titre (200), description (10 000), `type`, `canal`, `priorite`, `statut`,
   `cree_par_user_id`, `assigne_user_id`, dates.
 - `message` : `demande_id`, `visibilite` (`PUBLIC` ou `PRIVE`), auteur, contenu en texte brut (5 000), date.
-- Valeurs fermées par des contraintes `CHECK` (toute valeur nouvelle demande une migration) ; séquence
-  `demande_reference_seq` pour des références uniques sous concurrence (le service formatera).
+- `type` : texte extensible (50 max), la base ne contrôle que la forme `^[A-Z][A-Z0-9_]{0,49}$` ; `TypeDemande` liste les
+  valeurs de base que propose le service. `canal`, `statut`, `priorite`, `visibilite` : valeurs fermées par `CHECK`.
+- Séquence `demande_reference_seq` pour des références uniques sous concurrence (le service formatera). **La référence est
+  globale** (un client peut en déduire le volume de la plateforme) ; une numérotation par partenaire pourra venir.
 - **Aucune clé étrangère vers le cœur** (sociétés et utilisateurs sont de simples identifiants). La clé message -> demande
   n'a pas de `ON DELETE CASCADE`.
 - **Une demande ne se supprime jamais** : on l'annule (`ANNULEE`). Les dépôts n'étendent que `Repository` (via
-  `DepotSansSuppression`, qui n'expose que `save`, `findById`, `count`) : aucune méthode `delete*` n'existe ; un test par
-  réflexion le garantit.
+  `DepotSansSuppression`, qui n'expose que `save`) : aucune méthode `delete*` n'existe, et aucune lecture nue
+  (`findById`, `count`...) : toute lecture de demande porte `partenaireSocieteId`. Les messages n'ont que deux lectures,
+  `messagesPublicsDeLaDemande` (visibilité PUBLIC figée, seule utilisable côté client) et
+  `messagesDeLaDemandePourLePartenaire` (notes internes comprises, jamais pour une route client). Des tests par
+  réflexion le garantissent.
 
 ## Droits
 

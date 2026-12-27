@@ -57,7 +57,8 @@ class MigrationDemandesTest {
 		assertThat(d).contains("demandeur_telephone varchar(40)");
 		assertThat(d).contains("titre varchar(200) not null");
 		assertThat(d).contains("description varchar(10000) not null");
-		for (String c : new String[] { "type", "canal", "priorite", "statut" }) {
+		assertThat(d).contains("type varchar(50) not null");
+		for (String c : new String[] { "canal", "priorite", "statut" }) {
 			assertThat(d).as(c).containsPattern(c + " varchar\\(\\d+\\) not null");
 		}
 		assertThat(d).contains("cree_par_user_id bigint,");
@@ -79,7 +80,9 @@ class MigrationDemandesTest {
 
 	@Test
 	void contraintesCheckSurLesValeurs() {
-		assertThat(SQL).contains("type IN ('ASSISTANCE', 'DEVIS', 'INTERVENTION', 'COMMANDE', 'AUTRE')");
+		// type : forme souple (extensible, validé par le service), pas de liste fermée.
+		assertThat(SQL).contains("type ~ '^[A-Z][A-Z0-9_]{0,49}$'");
+		assertThat(SQL).doesNotContain("type IN (");
 		assertThat(SQL).contains("canal IN ('TELEPHONE', 'SITE_WEB', 'ESPACE_CLIENT', 'COURRIEL')");
 		assertThat(SQL).contains("statut IN ('NOUVELLE', 'EN_COURS', 'TERMINEE', 'ANNULEE')");
 		assertThat(SQL).contains("priorite IN ('BASSE', 'NORMALE', 'HAUTE', 'URGENTE')");

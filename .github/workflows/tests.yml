@@ -51,7 +51,7 @@ jobs:
 
       # PluginClientsCompatibiliteTest lit le vrai jar du plugin « clients » (plugins-clients/target), qui depend du SDK.
       # Les plugins « notes » et « demandes » sont construits (et testes) au meme endroit, apres l'installation du SDK.
-      - name: Jar du plugin clients
+      - name: Jars des plugins
         run: |
           mvn -B -f plugins-sdk/pom.xml install
           mvn -B -f plugins-clients/pom.xml package

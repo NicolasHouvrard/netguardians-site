@@ -51,9 +51,9 @@ public class Demande {
 	@Column(nullable = false, length = 10000)
 	private String description;
 
-	@Enumerated(EnumType.STRING)
-	@Column(nullable = false, length = 20)
-	private TypeDemande type = TypeDemande.AUTRE;
+	/** Texte extensible (forme {@code [A-Z][A-Z0-9_]{0,49}}, vérifiée par la base) ; valeurs de base : {@link TypeDemande}. */
+	@Column(nullable = false, length = 50)
+	private String type = TypeDemande.AUTRE.name();
 
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, length = 20)
@@ -165,11 +165,11 @@ public class Demande {
 		this.description = description;
 	}
 
-	public TypeDemande getType() {
+	public String getType() {
 		return type;
 	}
 
-	public void setType(TypeDemande type) {
+	public void setType(String type) {
 		this.type = type;
 	}
 
