@@ -59,7 +59,7 @@ import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
 
 /**
- * Le plugin « clients » 1.1.0 de bout en bout : le VRAI jar (construit par {@code mvn -B -o -f plugins-clients/pom.xml
+ * Le plugin « clients » 1.2.0 de bout en bout : le VRAI jar (construit par {@code mvn -B -o -f plugins-clients/pom.xml
  * package}) installé dans l'application complète, derrière la VRAIE chaîne de sécurité (session, CSRF), avec le VRAI
  * rendu Thymeleaf dans la vraie mise en page {@code socle/layout} et la vraie base.
  *
@@ -405,17 +405,17 @@ class PluginClientsIT {
 	// ---- mise à jour à chaud puis désinstallation --------------------------------------------------------------------
 
 	@Test
-	void mise_a_jour_a_chaud_vers_1_1_1_garde_les_pages_et_la_desinstallation_retire_les_routes() throws Exception {
+	void mise_a_jour_a_chaud_vers_1_2_1_garde_les_pages_et_la_desinstallation_retire_les_routes() throws Exception {
 		assertThat(page("/p/clients/liste", gestionnaireA)).contains("Client Alpha A");
 
-		Path v2 = JarClientsReel.deriver(RACINE.resolve("jar-" + UUID.randomUUID()), "1.1.1", "Clients V2");
+		Path v2 = JarClientsReel.deriver(RACINE.resolve("jar-" + UUID.randomUUID()), "1.2.1", "Clients V2");
 		installer(v2);
 
 		MockHttpServletResponse liste = mvc.perform(get("/p/clients/liste").with(user(gestionnaireA))).andReturn()
 				.getResponse();
 		assertThat(liste.getStatus()).as("X-Plugin=" + liste.getHeader("X-Plugin") + " corps=" + liste.getContentAsString())
 				.isEqualTo(200);
-		assertThat(liste.getHeader("X-Plugin")).startsWith("clients@1.1.1#");
+		assertThat(liste.getHeader("X-Plugin")).startsWith("clients@1.2.1#");
 		assertThat(liste.getContentAsString()).contains("Client Alpha A").contains("<body class=\"socle\">");
 		assertThat(page("/accueil", gestionnaireA)).contains("Clients V2").contains("href=\"/p/clients/liste\"");
 		assertThat(page("/p/clients/nouveau", gestionnaireA)).contains("<form");
