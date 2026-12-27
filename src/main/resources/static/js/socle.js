@@ -61,6 +61,29 @@
     return toast;
   }
 
+  // Echec ferme d'une contribution d'extension : la marque data-ext-echec de l'element emetteur dit quoi faire.
+  // "retirer" : l'element disparait. "indisponible" : le texte "Indisponible" remplace son contenu (pour un onglet,
+  // celui du panneau designe par hx-target, seulement s'il est de la forme #identifiant-simple). Texte seul.
+  function traiterEchec(doc, elt) {
+    if (!elt || typeof elt.getAttribute !== 'function') {
+      return;
+    }
+    var action = elt.getAttribute('data-ext-echec');
+    if (action === 'retirer') {
+      elt.remove();
+    } else if (action === 'indisponible') {
+      var cible = elt;
+      var sel = elt.getAttribute('hx-target');
+      if (sel) {
+        var m = /^#([A-Za-z][A-Za-z0-9_-]*)$/.exec(sel);
+        cible = m ? doc.getElementById(m[1]) : null;
+      }
+      if (cible) {
+        cible.textContent = 'Indisponible';
+      }
+    }
+  }
+
   if (typeof document !== 'undefined' && typeof window !== 'undefined') {
     // Pour les fetch() modifiants des gabarits : fetch(url, { method: 'POST', headers: socleEntetesJeton() }).
     window.socleEntetesJeton = function () {
@@ -92,10 +115,12 @@
       }, 8000);
     };
 
-    document.addEventListener('htmx:responseError', function () {
+    document.addEventListener('htmx:responseError', function (evt) {
+      traiterEchec(document, evt.detail && evt.detail.elt);
       afficherErreur("L'opération a échoué. Veuillez réessayer.");
     });
-    document.addEventListener('htmx:sendError', function () {
+    document.addEventListener('htmx:sendError', function (evt) {
+      traiterEchec(document, evt.detail && evt.detail.elt);
       afficherErreur('Connexion impossible. Vérifiez votre réseau puis réessayez.');
     });
     // Affichage en direct de la valeur d'un curseur ou d'un selecteur de couleur : le texte est pose par
@@ -115,6 +140,6 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { memeSite: memeSite, doitAjouterJeton: doitAjouterJeton, lireJeton: lireJeton, entetesJeton: entetesJeton, creerMessage: creerMessage };
+    module.exports = { memeSite: memeSite, doitAjouterJeton: doitAjouterJeton, lireJeton: lireJeton, entetesJeton: entetesJeton, creerMessage: creerMessage, traiterEchec: traiterEchec };
   }
 })();

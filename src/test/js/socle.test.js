@@ -116,3 +116,64 @@ test('creerMessage : le texte reste du texte', () => {
   assert.match(el.className, /toast/);
   assert.equal(el.getAttribute('role'), 'alert');
 });
+
+function fauxElement(attrs, parent) {
+  return {
+    removed: false,
+    textContent: 'Chargement',
+    getAttribute(n) { return n in attrs ? attrs[n] : null; },
+    remove() { this.removed = true; },
+  };
+}
+
+function fauxDocumentParId(map) {
+  return { getElementById(id) { return id in map ? map[id] : null; } };
+}
+
+test('traiterEchec : retirer supprime l element', () => {
+  const elt = fauxElement({ 'data-ext-echec': 'retirer' });
+  socle.traiterEchec(fauxDocumentParId({}), elt);
+  assert.equal(elt.removed, true);
+});
+
+test('traiterEchec : indisponible pose le texte par textContent', () => {
+  const elt = fauxElement({ 'data-ext-echec': 'indisponible' });
+  socle.traiterEchec(fauxDocumentParId({}), elt);
+  assert.equal(elt.textContent, 'Indisponible');
+  assert.equal(elt.removed, false);
+  assert.equal(elt.innerHTML, undefined);
+});
+
+test('traiterEchec : un onglet neutralise le panneau hx-target', () => {
+  const panneau = fauxElement({});
+  const elt = fauxElement({ 'data-ext-echec': 'indisponible', 'hx-target': '#panneau-demo-fiche-onglets-1' });
+  elt.textContent = 'Onglet';
+  socle.traiterEchec(fauxDocumentParId({ 'panneau-demo-fiche-onglets-1': panneau }), elt);
+  assert.equal(panneau.textContent, 'Indisponible');
+  assert.equal(elt.textContent, 'Onglet');
+});
+
+test('traiterEchec : selecteur douteux ou panneau absent, rien ne casse', () => {
+  for (const sel of ['body > div', '#a b', '.x', '#', '#a,#b', 'javascript:1']) {
+    const panneau = fauxElement({});
+    const elt = fauxElement({ 'data-ext-echec': 'indisponible', 'hx-target': sel });
+    elt.textContent = 'Onglet';
+    socle.traiterEchec(fauxDocumentParId({ a: panneau, '': panneau }), elt);
+    assert.equal(panneau.textContent, 'Chargement', sel);
+  }
+  const elt = fauxElement({ 'data-ext-echec': 'indisponible', 'hx-target': '#absent' });
+  assert.doesNotThrow(() => socle.traiterEchec(fauxDocumentParId({}), elt));
+});
+
+test('traiterEchec : sans marque, valeur inconnue ou element nul, aucun effet', () => {
+  const sans = fauxElement({});
+  socle.traiterEchec(fauxDocumentParId({}), sans);
+  assert.equal(sans.removed, false);
+  assert.equal(sans.textContent, 'Chargement');
+  const autre = fauxElement({ 'data-ext-echec': 'autre' });
+  socle.traiterEchec(fauxDocumentParId({}), autre);
+  assert.equal(autre.removed, false);
+  assert.equal(autre.textContent, 'Chargement');
+  assert.doesNotThrow(() => socle.traiterEchec(fauxDocumentParId({}), null));
+  assert.doesNotThrow(() => socle.traiterEchec(fauxDocumentParId({}), {}));
+});

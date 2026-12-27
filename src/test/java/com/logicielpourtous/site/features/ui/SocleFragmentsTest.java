@@ -219,6 +219,48 @@ class SocleFragmentsTest {
 	}
 
 	@Test
+	void bandeau_rend_un_conteneur_par_element_en_echec_ferme() {
+		FauxSlots slots = new FauxSlots(el("<b>x</b>", "/p/alpha/k?c=42"), el("Deux", "/p/beta/k"));
+		String html = rendre("slotbandeau", m("uiSlots", slots, "emplacement", "demo.fiche.bandeau", "idEntite", "42"));
+		assertThat(html).contains("ext-bandeau").contains("hx-get=\"/p/alpha/k?c=42\"").contains("hx-get=\"/p/beta/k\"")
+				.contains("hx-trigger=\"load\"").contains("hx-swap=\"outerHTML\"").contains("aria-busy=\"true\"")
+				.contains("&lt;b&gt;x&lt;/b&gt;").doesNotContain("<b>x").contains("Deux");
+		assertThat(html.split("data-ext-echec=\"retirer\"", -1)).hasSize(3);
+		assertThat(html.split("ext-contribution", -1)).hasSize(3);
+		assertThat(html.split("class=\"ext-bandeau\"", -1)).hasSize(2);
+	}
+
+	@Test
+	void widgets_rend_un_conteneur_par_element_en_echec_ferme() {
+		FauxSlots slots = new FauxSlots(el("<i>w</i>", "/p/alpha/w"), el("Deux", "/p/beta/w"));
+		String html = rendre("slotwidgets", m("uiSlots", slots, "emplacement", "demo.accueil.widgets"));
+		assertThat(html).contains("ext-widgets").contains("hx-get=\"/p/alpha/w\"").contains("hx-get=\"/p/beta/w\"")
+				.contains("hx-trigger=\"load\"").contains("hx-swap=\"outerHTML\"").contains("aria-busy=\"true\"")
+				.contains("&lt;i&gt;w&lt;/i&gt;").doesNotContain("<i>w");
+		assertThat(html.split("data-ext-echec=\"retirer\"", -1)).hasSize(3);
+		assertThat(html.split("class=\"ext-widgets\"", -1)).hasSize(2);
+	}
+
+	@Test
+	void bandeau_et_widgets_sans_element_ou_sans_assistant_ne_rendent_rien() {
+		for (String cas : List.of("slotbandeau", "slotwidgets")) {
+			String html = rendre(cas, m("uiSlots", new FauxSlots(), "emplacement", "demo.x.y", "idEntite", "1"));
+			assertThat(html).as(cas).doesNotContain("ext-bandeau").doesNotContain("ext-widgets").doesNotContain("hx-get");
+			String sans = rendre(cas, m("emplacement", "demo.x.y", "idEntite", "1"));
+			assertThat(sans).as(cas).doesNotContain("ext-bandeau").doesNotContain("ext-widgets").doesNotContain("hx-get");
+		}
+	}
+
+	@Test
+	void boutons_et_onglets_declarent_leur_echec_ferme_indisponible() {
+		FauxSlots slots = new FauxSlots(el("Un", "/p/alpha/h"), el("Deux", "/p/beta/b"));
+		String b = rendre("boutons", m("uiSlots", slots, "emplacement", "demo.fiche.boutons", "idEntite", "1"));
+		String o = rendre("onglets", m("uiSlots", slots, "emplacement", "demo.fiche.onglets", "idEntite", "1"));
+		assertThat(b.split("data-ext-echec=\"indisponible\"", -1)).hasSize(3);
+		assertThat(o.split("data-ext-echec=\"indisponible\"", -1)).hasSize(3);
+	}
+
+	@Test
 	void page_de_demonstration_inclut_les_deux_emplacements_de_la_fiche() throws Exception {
 		FauxSlots slots = new FauxSlots(el("Hist", "/p/alpha/h?client=42"));
 		String html = mvc().perform(get("/admin/socle").requestAttr("uiSlots", slots)).andExpect(status().isOk())

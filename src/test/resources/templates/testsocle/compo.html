@@ -8,6 +8,8 @@
 <th:block th:if="${cas == 'fiche'}"><div th:replace="~{socle/fragments/form-view :: form-view(${titre}, ${statut}, ${actions}, ~{::#contenu-fiche})}"></div></th:block>
 <th:block th:if="${cas == 'boutons'}"><div th:replace="~{socle/fragments/slots :: boutons(${emplacement}, ${idEntite})}"></div></th:block>
 <th:block th:if="${cas == 'onglets'}"><div th:replace="~{socle/fragments/slots :: onglets(${emplacement}, ${idEntite})}"></div></th:block>
+<th:block th:if="${cas == 'slotbandeau'}"><div th:replace="~{socle/fragments/slots :: bandeau(${emplacement}, ${idEntite})}"></div></th:block>
+<th:block th:if="${cas == 'slotwidgets'}"><div th:replace="~{socle/fragments/slots :: widgets(${emplacement})}"></div></th:block>
 <th:block th:if="${cas == 'bandeau'}"><div th:replace="~{socle/fragments/composants :: bandeau-element(${libelle}, ${valeur}, ${etat}, ${lien})}"></div></th:block>
 <th:block th:if="${cas == 'widget'}"><div th:replace="~{socle/fragments/composants :: carte-widget(${titre}, ~{::#corps-widget})}"></div></th:block>
 <th:block th:if="${cas == 'widgetnul'}"><div th:replace="~{socle/fragments/composants :: carte-widget(${titre}, null)}"></div></th:block>
