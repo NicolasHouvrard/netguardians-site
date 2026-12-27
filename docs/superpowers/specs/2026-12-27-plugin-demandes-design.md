@@ -152,6 +152,38 @@ sur MockMvc, gabarits conformes via `ConformiteContribution`, règles d'isolatio
 (README : droits, canaux, contrats) et mise à jour de `docs/plateforme-plugins-local.md` (emplacements `demande.*`,
 contrats). Non publié dans le dépôt de plugins du Maître sans ordre de l'utilisateur.
 
+## Décisions du concepteur (suite à la relecture)
+
+Marquées « mon choix » : l'utilisateur peut les corriger. Les droits (point 1) attendent sa réponse.
+
+1. **Zone client (mon choix)** : `entree.CLIENT` est déjà une zone de navigation du cœur (tuiles filtrées par capacité de
+   la société et par droit). Un utilisateur client a, dans son identité, `societeId` = SA société cliente ; le plugin vérifie
+   `annuaire.autorise(userId, sa société, "demandes.client")`. Un client a **un seul** partenaire :
+   `annuaire.fiche(sa société).partenaireSocieteId()` ; c'est ce partenaire qui reçoit la demande. Si ce lien manque,
+   création refusée avec message neutre.
+2. **Créer un client depuis une demande (mon choix)** : pas dans ce chantier. Le détail propose de choisir un client
+   existant (annuaire) et un lien vers la création de client du plugin `clients` (`/p/clients/nouveau`, droit
+   `clients.creer` propre à cet écran).
+3. **Vérifier le rattachement (mon choix)** : pour une demande, un partenaire et un client donnés, le plugin appelle
+   `annuaire.fiche(clientSocieteId)` et exige `partenaireSocieteId` égal à la société du partenaire de l'identité
+   courante. `DemandesContrat` ne reçoit **aucun** identifiant d'utilisateur : le fournisseur lit l'identité de la
+   requête (`IdentiteContrat.courante()`), vérifie ses droits sur le partenaire (`annuaire.autorise`) et le rattachement,
+   puis crée avec `cree_par_user_id` = cette identité. Sans identité (appel hors requête) : refus.
+4. **Statuts et messages (mon choix)** : transitions libres pour un utilisateur `demandes.traiter` (réouverture possible).
+   Un client peut répondre en public sur toute demande non `ANNULEE` ; une réponse sur une demande `TERMINEE` la remet en
+   `EN_COURS`. « En cours » (bandeau, `compterEnCours`) = `NOUVELLE` + `EN_COURS`. Chaque changement de statut ajoute un
+   message système privé.
+5. **Demande web sans client (mon choix)** : tant qu'elle n'est pas rattachée à un client, il n'existe pas de personne à qui
+   répondre : seuls les messages privés sont proposés, et le visiteur garde la **référence** affichée à l'envoi (aucun
+   suivi en ligne en 1.0.0, rien envoyé par courriel).
+6. **Partenaire principal (mon choix)** : l'implémentation de `PartenairePrincipalContrat` convertit toute exception de
+   `PartenaireReferentService.partenaireDefaut()` en `Optional.empty()` ; un partenaire dont l'état est `BLOQUE` est traité
+   comme indisponible (la demande n'est pas créée, message « service indisponible »).
+7. **Limiteur côté connecté (mon choix)** : en mémoire, une seule instance par serveur (comme le limiteur des widgets
+   publics) ; documenté.
+8. **Direction du lien partenaire/client** : un client appartient à un seul partenaire ; si un jour un client en a
+   plusieurs, `partenaire_societe_id` de la demande restera le choix explicite fait à la création.
+
 ## Laissé au réalisateur
 
 Libellés exacts, numérotation des références, mise en page, pagination, choix des index, détail du limiteur côté
