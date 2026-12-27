@@ -139,17 +139,43 @@ class PageAccueilControllerTest {
 	}
 
 	@Test
-	void urlVideOuAbsente_retireLeChoix() throws Exception {
+	void urlVide_retireLeChoix() throws Exception {
 		when(navigation.tuilesAutorisees(null)).thenReturn(List.of(tuilePartenaire()));
 		long moi = nouveauCompte();
 		page.enregistrer(moi, "/intra/customers");
 		mvc.perform(post("/mon-compte/page-accueil").param("url", "").with(user(session(moi, "USER"))).with(csrf()))
 				.andExpect(status().isOk());
 		assertThat(enBase(moi)).isNull();
+	}
+
+	@Test
+	void urlAbsente_400_etLeChoixExistantEstConserve() throws Exception {
+		// Un JSON de hx-vals invalide fait que htmx n'envoie pas « url » : ce n'est pas une demande de retrait.
+		when(navigation.tuilesAutorisees(null)).thenReturn(List.of(tuilePartenaire()));
+		long moi = nouveauCompte();
 		page.enregistrer(moi, "/intra/customers");
 		mvc.perform(post("/mon-compte/page-accueil").with(user(session(moi, "USER"))).with(csrf()))
-				.andExpect(status().isOk());
-		assertThat(enBase(moi)).isNull();
+				.andExpect(status().isBadRequest());
+		assertThat(enBase(moi)).isEqualTo("/intra/customers");
+	}
+
+	@Test
+	void rechercheTransmise_filtreLaGrilleRenvoyee_sinonGrilleComplete() throws Exception {
+		when(navigation.tuilesAutorisees(null)).thenReturn(List.of(tuilePartenaire()));
+		long moi = nouveauCompte();
+		String filtree = mvc.perform(post("/mon-compte/page-accueil").param("url", "/p/clients/clients").param("q", "zzzintrouvable")
+				.with(user(session(moi, "USER"))).with(csrf())).andExpect(status().isOk()).andReturn().getResponse()
+				.getContentAsString();
+		assertThat(filtree).doesNotContain("Clients du partenaire").contains("Aucune application disponible");
+		assertThat(enBase(moi)).isEqualTo("/p/clients/clients");
+		String complete = mvc.perform(post("/mon-compte/page-accueil").param("url", "/p/clients/clients")
+				.with(user(session(moi, "USER"))).with(csrf())).andExpect(status().isOk()).andReturn().getResponse()
+				.getContentAsString();
+		assertThat(complete).contains("Clients du partenaire");
+		String correspond = mvc.perform(post("/mon-compte/page-accueil").param("url", "/p/clients/clients").param("q", "clients")
+				.with(user(session(moi, "USER"))).with(csrf())).andExpect(status().isOk()).andReturn().getResponse()
+				.getContentAsString();
+		assertThat(correspond).contains("Clients du partenaire");
 	}
 
 	@Test

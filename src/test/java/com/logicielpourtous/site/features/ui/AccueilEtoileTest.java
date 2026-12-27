@@ -72,7 +72,7 @@ class AccueilEtoileTest {
 		assertThat(html).contains("type=\"button\"").contains("hx-post=\"/mon-compte/page-accueil\"")
 				.contains("hx-target=\"#grille-apps\"").contains("hx-swap=\"outerHTML\"");
 		assertThat(html).doesNotContain("bi-star-fill").contains("bi-star").contains("aria-pressed=\"false\"");
-		assertThat(html).contains("Définir comme ma page d&#39;accueil : Ventes");
+		assertThat(html).contains("Ma page d&#39;accueil : Ventes");
 		assertThat(html).contains("&quot;url&quot;:&quot;/p/ventes&quot;").contains("&quot;espace&quot;:&quot;&quot;");
 	}
 
@@ -80,7 +80,7 @@ class AccueilEtoileTest {
 	void tuileChoisie_etoilePleine_urlVidePourRetirer() {
 		String html = grille(List.of(t("Ventes", "/p/ventes"), t("Stock", "/p/stock")), "/p/stock", false);
 		assertThat(html.split("bi-star-fill", -1).length - 1).isEqualTo(1);
-		assertThat(html).contains("aria-pressed=\"true\"").contains("Retirer ma page d&#39;accueil : Stock");
+		assertThat(html).contains("aria-pressed=\"true\"").contains("Ma page d&#39;accueil : Stock");
 		assertThat(html).contains("&quot;url&quot;:&quot;&quot;").contains("&quot;url&quot;:&quot;/p/ventes&quot;");
 	}
 
@@ -98,10 +98,26 @@ class AccueilEtoileTest {
 		assertThat(m.find()).isTrue();
 		String json = m.group(1).replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
 		assertThat(json).isEqualTo("{\"url\":\"/p/\\\"a\\\\b<c\",\"espace\":\"\"}");
-		assertThat(html).contains("&lt;script&gt;x&lt;/script&gt;");
+		Matcher a = Pattern.compile("aria-label=\"([^\"]*)\"").matcher(html);
+		assertThat(a.find()).isTrue();
+		assertThat(a.group(1)).isEqualTo("Ma page d&#39;accueil : &lt;script&gt;x&lt;/script&gt;");
 		assertThat(m.group(1)).doesNotContain("<");
 	}
 
+
+	@Test
+	void caracteresDeControle_echappesDansLeJson() {
+		String html = grille(List.of(t("Ventes", "/p/a\nb\rc\td")), null, false);
+		Matcher m = Pattern.compile("hx-vals=\"([^\"]*)\"").matcher(html);
+		assertThat(m.find()).isTrue();
+		assertThat(m.group(1).replace("&quot;", "\"")).isEqualTo("{\"url\":\"/p/a\\nb\\rc\\td\",\"espace\":\"\"}");
+	}
+
+	@Test
+	void etoile_inclutLaRecherche_etLibelleIdentiqueChoisiOuNon() {
+		String html = grille(List.of(t("Ventes", "/p/ventes")), "/p/ventes", false);
+		assertThat(html).contains("hx-include=\"[name='q']\"").doesNotContain("Retirer").doesNotContain("Définir");
+	}
 	@Test
 	void grilleVide_messageToujoursAffiche_sansEtoile() {
 		String html = grille(List.of(), null, false);

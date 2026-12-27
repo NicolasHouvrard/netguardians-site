@@ -18,7 +18,9 @@ import com.logicielpourtous.site.sdk.IdentiteContrat;
  * Enregistre la tuile choisie par la personne connectée comme sa page d'accueil. L'identité vient de la session, jamais
  * de la requête ; la route est sous {@code /mon-compte/**} (authentification et jeton CSRF exigés par la chaîne web).
  * L'adresse n'est retenue que si elle est EXACTEMENT celle d'une tuile visible de la personne (grille partenaire ou
- * grille client) et de forme sûre ({@link #adresseAutorisee}) ; sinon 400 et rien n'est enregistré.
+ * grille client) et de forme sûre ({@link #adresseAutorisee}) ; sinon 400 et rien n'est enregistré. Le paramètre {@code url}
+ * est OBLIGATOIRE : absent ⇒ 400 sans rien changer ; présent mais vide ⇒ retire le choix. {@code q} (optionnel) filtre la
+ * grille renvoyée comme {@code GET /accueil}, pour ne pas perdre la recherche en cours.
  */
 @Controller
 public class PageAccueilController {
@@ -37,6 +39,7 @@ public class PageAccueilController {
 	@PostMapping("/mon-compte/page-accueil")
 	public Object enregistrer(@RequestParam(name = "url", required = false) String url,
 			@RequestParam(name = "espace", required = false) String espace,
+			@RequestParam(name = "q", required = false) String q,
 			@ModelAttribute(name = "apps", binding = false) Apps apps, Model model) {
 		// Identité de la session (contrat d'identité du noyau, module-safe) : jamais un paramètre de la requête.
 		Long utilisateurId;
@@ -49,7 +52,12 @@ public class PageAccueilController {
 		if (utilisateurId == null) {
 			return ResponseEntity.status(403).build();
 		}
-		String choix = url == null || url.isEmpty() ? null : url;
+		// « url » ABSENT (ex. JSON de hx-vals invalide : htmx ne l'envoie pas) n'est pas une demande de retrait : 400, rien ne change.
+		// « url » présent mais vide = retirer la page d'accueil choisie.
+		if (url == null) {
+			return ResponseEntity.badRequest().build();
+		}
+		String choix = url.isEmpty() ? null : url;
 		if (choix != null) {
 			boolean autorisee;
 			try {
@@ -65,7 +73,7 @@ public class PageAccueilController {
 		}
 		compte.enregistrer(utilisateurId, choix);
 		boolean espaceClient = "client".equals(espace);
-		AccueilController.remplirGrille(model, apps, "", espaceClient, choix);
+		AccueilController.remplirGrille(model, apps, q == null ? "" : q, espaceClient, choix);
 		return "socle/accueil :: grille";
 	}
 
