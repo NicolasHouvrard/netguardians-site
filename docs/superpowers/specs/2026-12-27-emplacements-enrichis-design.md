@@ -126,8 +126,8 @@ Marquées « mon choix » : l'utilisateur peut les corriger.
    conteneur (aucun texte d'erreur). Pour `boutons` et `onglets` (déjà livrés), le comportement actuel est conservé
    (libellé « Chargement… » / onglet) ; seule une réponse en erreur y affiche un message neutre « Indisponible »,
    sans détail technique. `SocleFragmentsTest` est complété en conséquence.
-5. **Test commun** : il vit dans le module `plugins-sdk` existant (classe de test réutilisable, publiée en
-   `test-jar`) que chaque plugin importe ; « couleur en dur » = motif `#[0-9a-fA-F]{3,8}`, `rgb(`, `hsl(`,
+5. **Test commun** : il vit dans le SDK (`ConformiteContribution.violations(gabarit, type)`, sans dépendance JUnit,
+   que chaque plugin appelle depuis son propre test, plus simple qu'un `test-jar`) ; « couleur en dur » = motif `#[0-9a-fA-F]{3,8}`, `rgb(`, `hsl(`,
    `style=`.
 6. **Plugin `notes`** : module `plugins-notes`, construit et testé comme les autres. Stockage : table dédiée dans le
    schéma du plugin si le modèle des plugins le permet, sinon mémoire de processus bornée ; notes rattachées à
