@@ -141,3 +141,16 @@ body.socle .btn-primary {
 }
 .ext-widget h2 { margin: 0 0 .5rem; }
 .ext-vide { font-size: .9rem; }
+
+/* Etoile « ma page d'accueil » : bouton en soeur du lien de la tuile, discret puis visible au survol et au focus. */
+.socle-tuile-cadre { position: relative; display: flex; flex-direction: column; }
+.socle-tuile-cadre > .socle-tuile-grande { flex: 1 1 auto; }
+.socle-tuile-etoile {
+    position: absolute; top: .25rem; right: .25rem; display: inline-flex; align-items: center; justify-content: center;
+    width: 1.75rem; height: 1.75rem; padding: 0; background: transparent; border: 1px solid transparent;
+    border-radius: var(--socle-arrondi, 8px); color: var(--socle-couleur-texte, #212529); opacity: .45; cursor: pointer;
+}
+.socle-tuile-cadre:hover .socle-tuile-etoile, .socle-tuile-etoile:hover, .socle-tuile-etoile:focus-visible,
+.socle-tuile-etoile[aria-pressed="true"] { opacity: 1; }
+.socle-tuile-etoile[aria-pressed="true"] { color: var(--socle-couleur-primaire, #6d4c9f); }
+.socle-tuile-etoile:focus-visible { outline: 2px solid var(--socle-couleur-primaire, #6d4c9f); outline-offset: 2px; }
