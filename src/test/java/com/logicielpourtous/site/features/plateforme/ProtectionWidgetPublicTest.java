@@ -67,7 +67,12 @@ class ProtectionWidgetPublicTest {
 	}
 
 	private ProtectionWidgetPublic nouvelle(String secret) {
-		return new ProtectionWidgetPublic(secret, 10, Duration.ofHours(2).toMillis(), 2000L, 16384L, horloge, () -> moteur);
+		return nouvelle(secret, 200);
+	}
+
+	private ProtectionWidgetPublic nouvelle(String secret, int limiteGlobale) {
+		return new ProtectionWidgetPublic(secret, 10, limiteGlobale, Duration.ofHours(2).toMillis(), 2000L, 16384L,
+				horloge, () -> moteur);
 	}
 
 	private void apres(long secondes) {
@@ -214,15 +219,26 @@ class ProtectionWidgetPublicTest {
 	}
 
 	@Test
-	void la_comparaison_du_hmac_est_en_temps_constant() throws Exception {
-		String source = Files.readString(Path
-			.of("src/main/java/com/logicielpourtous/site/features/plateforme/ProtectionWidgetPublic.java"));
-		assertThat(source).contains("MessageDigest.isEqual(attendu, recu)");
-		// Sanity : la methode utilisee existe bien et donne le resultat attendu.
-		assertThat(MessageDigest.isEqual(new byte[] { 1 }, new byte[] { 1 })).isTrue();
+	void chaque_octet_de_la_signature_compte() {
+		// Comportemental : le jeton valide est accepte, et la modification d'UN seul octet de la signature, a chacune
+		// des 32 positions, est refusee (aucune position n'est ignoree par la comparaison).
+		String jeton = protection.emettre("x", "formulaire");
+		apres(3);
+		assertThat(protection.verifier("x", "formulaire", jeton)).isEmpty();
+		byte[] brut = Base64.getUrlDecoder().decode(jeton);
+		for (int i = 16; i < 48; i++) {
+			byte[] faux = brut.clone();
+			faux[i] ^= 1;
+			assertThat(protection.verifier("x", "formulaire", Base64.getUrlEncoder().withoutPadding().encodeToString(faux)))
+				.as("octet de signature " + i).contains(Refus.JETON_INVALIDE);
+		}
 	}
 
 	// ---- intercepteur : envois ----
+
+	private static String ipv4(int i) {
+		return "172." + (16 + (i >> 16 & 15)) + "." + (i >> 8 & 255) + "." + (i & 255);
+	}
 
 	private static final AtomicLong ADRESSES = new AtomicLong();
 
@@ -378,9 +394,10 @@ class ProtectionWidgetPublicTest {
 
 	@Test
 	void la_memoire_du_compteur_est_bornee() throws Exception {
+		protection = nouvelle(SECRET, 1_000_000);
 		String jeton = jetonPret(FORMULAIRE);
 		for (int i = 0; i < ProtectionWidgetPublic.ENTREES_MAX + 5_000; i++) {
-			protection.prendrePlace("adresse-" + i, "x", "formulaire");
+			protection.prendrePlace(ipv4(i), "x", "formulaire");
 		}
 		assertThat(protection.nombreDeCles()).isLessThanOrEqualTo(ProtectionWidgetPublic.ENTREES_MAX);
 		// Une adresse neuve est encore comptee normalement apres l'eviction.
@@ -394,12 +411,12 @@ class ProtectionWidgetPublicTest {
 	@Test
 	void les_anciennes_entrees_sont_purgees() {
 		for (int i = 0; i < 100; i++) {
-			protection.prendrePlace("ancienne-" + i, "x", "formulaire");
+			protection.prendrePlace(ipv4(i), "x", "formulaire");
 		}
-		assertThat(protection.nombreDeCles()).isEqualTo(100);
+		assertThat(protection.nombreDeCles()).isEqualTo(101); // 100 adresses + la cle globale du widget
 		apres(3600 + 61);
-		protection.prendrePlace("recente", "x", "formulaire");
-		assertThat(protection.nombreDeCles()).isEqualTo(1);
+		protection.prendrePlace("192.0.2.1", "x", "formulaire");
+		assertThat(protection.nombreDeCles()).isEqualTo(2); // l'adresse recente + la cle globale
 	}
 
 	// ---- taille ----
@@ -554,14 +571,145 @@ class ProtectionWidgetPublicTest {
 	}
 
 	@Test
-	void liste_de_refus_complete() {
-		List<String> codes = new ArrayList<>();
-		for (Refus r : Refus.values()) {
-			codes.add(r.code());
+	void tous_les_refus_sont_effectivement_produits() throws Exception {
+		java.util.Set<String> vus = new java.util.TreeSet<>();
+		String adresse = adresseNeuve();
+		MockHttpServletResponse r = new MockHttpServletResponse();
+		jouer(FORMULAIRE, post(adresse, "nom=Alice"), r);
+		vus.add(r.getHeader("X-Widget-Refus"));
+		r = new MockHttpServletResponse();
+		jouer(FORMULAIRE, post(adresse, corps("A".repeat(64), "")), r);
+		vus.add(r.getHeader("X-Widget-Refus"));
+		String ancien = protection.emettre("x", "formulaire");
+		r = new MockHttpServletResponse();
+		jouer(FORMULAIRE, post(adresse, corps(ancien, "")), r);
+		vus.add(r.getHeader("X-Widget-Refus"));
+		apres(7200 + 5);
+		r = new MockHttpServletResponse();
+		jouer(FORMULAIRE, post(adresse, corps(ancien, "")), r);
+		vus.add(r.getHeader("X-Widget-Refus"));
+		String bon = jetonPret(FORMULAIRE);
+		for (int i = 0; i < 11; i++) {
+			r = new MockHttpServletResponse();
+			jouer(FORMULAIRE, post(adresse, corps(bon, "")), r);
 		}
-		assertThat(codes).containsExactlyInAnyOrder("jeton-absent", "jeton-invalide", "jeton-expire", "trop-rapide",
-				"debit", "taille");
-		assertThat(Optional.of(Refus.DEBIT)).isPresent();
+		vus.add(r.getHeader("X-Widget-Refus"));
+		r = new MockHttpServletResponse();
+		jouer(FORMULAIRE, post(adresse, corps(bon, "") + "&r=" + "a".repeat(20_000)), r);
+		vus.add(r.getHeader("X-Widget-Refus"));
+		java.util.Set<String> attendus = new java.util.TreeSet<>();
+		for (Refus refus : Refus.values()) {
+			attendus.add(refus.code());
+		}
+		assertThat(vus).isEqualTo(attendus);
+	}
+
+	// ---- cle d'adresse et plafond global ----
+
+	@Test
+	void cle_d_adresse_normalisee() {
+		String a = ProtectionWidgetPublic.cleAdresse("2001:db8:1:2::1");
+		assertThat(ProtectionWidgetPublic.cleAdresse("2001:db8:1:2:ffff:eeee:dddd:9")).isEqualTo(a);
+		assertThat(ProtectionWidgetPublic.cleAdresse("2001:db8:1:3::1")).isNotEqualTo(a);
+		assertThat(ProtectionWidgetPublic.cleAdresse("2001:DB8:1:2::1")).isEqualTo(a);
+		assertThat(ProtectionWidgetPublic.cleAdresse("[2001:db8:1:2::1]")).isEqualTo(a);
+		assertThat(ProtectionWidgetPublic.cleAdresse("2001:db8:1:2::1%eth0")).isEqualTo(a);
+		assertThat(ProtectionWidgetPublic.cleAdresse("fe80::1%eth0")).isEqualTo(ProtectionWidgetPublic.cleAdresse("FE80::1"));
+		assertThat(ProtectionWidgetPublic.cleAdresse("::ffff:1.2.3.4")).isEqualTo("1.2.3.4");
+		assertThat(ProtectionWidgetPublic.cleAdresse("::FFFF:1.2.3.4")).isEqualTo("1.2.3.4");
+		assertThat(ProtectionWidgetPublic.cleAdresse("1.2.3.4")).isEqualTo("1.2.3.4");
+		assertThat(ProtectionWidgetPublic.cleAdresse("1.2.3.5")).isNotEqualTo("1.2.3.4");
+	}
+
+	@Test
+	void adresse_illisible_donne_la_cle_fixe_sans_exception_ni_resolution() {
+		for (String illisible : new String[] { null, "", "   ", "pas une adresse", "exemple.invalid", "a:b:zz", "1.2.3",
+				"999.1.1.1", ":::::", "[", "%eth0", "x".repeat(500), "2001:db8::1::2" }) {
+			assertThat(ProtectionWidgetPublic.cleAdresse(illisible)).as(String.valueOf(illisible)).isEqualTo("inconnue");
+		}
+	}
+
+	@Test
+	void le_quota_est_partage_dans_un_meme_slash_64_pas_entre_deux() {
+		for (int i = 0; i < 10; i++) {
+			assertThat(protection.prendrePlace("2001:db8:aa:1::" + Integer.toHexString(i + 1), "x", "formulaire")).isEmpty();
+		}
+		// 11e depuis une AUTRE adresse du meme /64 : refuse.
+		assertThat(protection.prendrePlace("2001:db8:aa:1:ffff::7", "x", "formulaire")).isPresent();
+		// Un autre /64 n'est pas touche.
+		assertThat(protection.prendrePlace("2001:db8:aa:2::1", "x", "formulaire")).isEmpty();
+	}
+
+	@Test
+	void adresse_mappee_et_ipv4_partagent_le_quota() {
+		for (int i = 0; i < 5; i++) {
+			assertThat(protection.prendrePlace("1.2.3.4", "x", "formulaire")).isEmpty();
+			assertThat(protection.prendrePlace("::ffff:1.2.3.4", "x", "formulaire")).isEmpty();
+		}
+		assertThat(protection.prendrePlace("1.2.3.4", "x", "formulaire")).isPresent();
+		assertThat(protection.prendrePlace("::ffff:1.2.3.4", "x", "formulaire")).isPresent();
+	}
+
+	@Test
+	void le_plafond_global_bloque_apres_n_envois_d_adresses_differentes_mais_pas_un_autre_widget() {
+		ProtectionWidgetPublic p = nouvelle(SECRET, 5);
+		for (int i = 0; i < 5; i++) {
+			assertThat(p.prendrePlace("10.1.0." + i, "x", "formulaire")).as("envoi " + i).isEmpty();
+		}
+		Optional<Long> refus = p.prendrePlace("10.1.0.99", "x", "formulaire");
+		assertThat(refus).isPresent();
+		assertThat(refus.get()).isBetween(1L, 3600L);
+		assertThat(p.prendrePlace("10.1.0.100", "x", "autre")).isEmpty();
+		assertThat(p.prendrePlace("10.1.0.101", "y", "formulaire")).isEmpty();
+		// Le refus global n'a consomme aucune place de l'adresse (atomicite) : apres l'heure, elle repart de zero.
+		apres(3600);
+		assertThat(p.prendrePlace("10.1.0.99", "x", "formulaire")).isEmpty();
+	}
+
+	@Test
+	void le_plafond_global_est_applique_par_l_intercepteur_avec_retry_after() throws Exception {
+		protection = nouvelle(SECRET, 3);
+		String jeton = jetonPret(FORMULAIRE);
+		for (int i = 0; i < 3; i++) {
+			assertThat(jouer(FORMULAIRE, post(adresseNeuve(), corps(jeton, "")), new MockHttpServletResponse())).isTrue();
+		}
+		MockHttpServletResponse r = new MockHttpServletResponse();
+		assertThat(jouer(FORMULAIRE, post(adresseNeuve(), corps(jeton, "")), r)).isFalse();
+		assertRefus(r, Refus.DEBIT);
+		assertThat(r.getHeader("Retry-After")).isNotNull();
+	}
+
+	@Test
+	void x_forwarded_for_envoye_par_le_client_ne_change_pas_la_cle() throws Exception {
+		String adresse = adresseNeuve();
+		String jeton = jetonPret(FORMULAIRE);
+		for (int i = 0; i < 10; i++) {
+			MockHttpServletRequest requete = post(adresse, corps(jeton, ""));
+			requete.addHeader("X-Forwarded-For", "203.0.113." + i);
+			assertThat(jouer(FORMULAIRE, requete, new MockHttpServletResponse())).isTrue();
+		}
+		MockHttpServletRequest onzieme = post(adresse, corps(jeton, ""));
+		onzieme.addHeader("X-Forwarded-For", "198.51.100.77");
+		MockHttpServletResponse r = new MockHttpServletResponse();
+		assertThat(jouer(FORMULAIRE, onzieme, r)).isFalse();
+		assertRefus(r, Refus.DEBIT);
+	}
+
+	@Test
+	void la_purge_est_limitee_a_une_fois_par_minute_meme_compteur_plein() {
+		protection = nouvelle(SECRET, 1_000_000);
+		int avant = protection.purgesDuCompteur();
+		for (int i = 0; i < ProtectionWidgetPublic.ENTREES_MAX + 5_000; i++) {
+			protection.prendrePlace(ipv4(i), "x", "formulaire");
+		}
+		// Horloge immobile : aucun parcours complet, malgre un compteur plein pendant des milliers d'appels.
+		assertThat(protection.purgesDuCompteur()).isEqualTo(avant);
+		assertThat(protection.nombreDeCles()).isLessThanOrEqualTo(ProtectionWidgetPublic.ENTREES_MAX);
+		apres(61);
+		protection.prendrePlace("autre", "x", "formulaire");
+		apres(30);
+		protection.prendrePlace("autre", "x", "formulaire");
+		assertThat(protection.purgesDuCompteur()).isEqualTo(avant + 1);
 	}
 
 }

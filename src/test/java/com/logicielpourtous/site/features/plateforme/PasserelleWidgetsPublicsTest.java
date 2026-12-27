@@ -419,7 +419,9 @@ class PasserelleWidgetsPublicsTest {
 		MockHttpServletResponse avec = jouer(envoi("/pub/x/envoi", adresseNeuve(), gros)
 			.header("Content-Length", gros.getBytes(java.nio.charset.StandardCharsets.UTF_8).length)).getResponse();
 		assertRefusNeutre(avec, "taille");
-		// Sans Content-Length (corps en morceaux).
+		// Sans en-tete Content-Length : MockMvc deduit la longueur du corps, donc ce cas passe ici par la longueur
+		// deduite ; la lecture BORNEE d'un corps sans longueur (flot sans fin) est couverte par le test unitaire
+		// ProtectionWidgetPublicTest (la_lecture_est_bornee_meme_pour_un_flot_sans_fin).
 		MockHttpServletResponse sans = jouer(envoi("/pub/x/envoi", adresseNeuve(), gros)
 			.header("Transfer-Encoding", "chunked")).getResponse();
 		assertRefusNeutre(sans, "taille");
@@ -428,6 +430,18 @@ class PasserelleWidgetsPublicsTest {
 			.getResponse();
 		assertRefusNeutre(ment, "taille");
 		assertThat(CompteurAppelsPlugin.ENVOIS.get()).isEqualTo(avant);
+	}
+
+	@Test
+	void x_forwarded_for_du_client_ne_change_pas_la_cle_de_debit() throws Exception {
+		String adresse = adresseNeuve();
+		String jeton = jetonPret("formulaire");
+		for (int i = 0; i < 10; i++) {
+			assertThat(jouer(envoi("/pub/x/envoi", adresse, corps(jeton, "")).header("X-Forwarded-For", "203.0.113." + i))
+				.getResponse().getContentAsString()).isEqualTo("envoi-recu");
+		}
+		assertRefusNeutre(jouer(envoi("/pub/x/envoi", adresse, corps(jeton, "")).header("X-Forwarded-For", "198.51.100.9"))
+			.getResponse(), "debit");
 	}
 
 	@Test

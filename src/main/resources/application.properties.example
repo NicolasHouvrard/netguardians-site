@@ -232,6 +232,8 @@ app.lldap.service-password=${LLDAP_SERVICE_PASSWORD:}
 # L'adresse est celle que calcule le serveur (server.forward-headers-strategy=native : X-Forwarded-For n'est cru
 # que d'un relais de confiance, server.tomcat.remoteip.internal-proxies). Le compteur est local à l'instance.
 app.plateforme.widget-public.limite-par-heure=10
+# Plafond global par widget (toutes adresses confondues), envois acceptés par heure.
+app.plateforme.widget-public.limite-globale-par-heure=200
 # Durée de validité du jeton d'envoi (heures), âge minimal avant envoi (secondes), taille maximale du corps (octets).
 app.plateforme.widget-public.duree-vie-heures=2
 app.plateforme.widget-public.age-min-secondes=2

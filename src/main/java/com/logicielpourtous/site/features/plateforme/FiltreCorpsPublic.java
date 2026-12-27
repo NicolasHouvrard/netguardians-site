@@ -41,8 +41,17 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * {@code /pub} : leurs parties sont vides, donc sans jeton, donc refusés.
  */
 @Component
+@org.springframework.core.annotation.Order(FiltreCorpsPublic.ORDRE)
 @ConditionalOnProperty(name = "app.plateforme.actif", havingValue = "true")
 public class FiltreCorpsPublic extends OncePerRequestFilter {
+
+	/**
+	 * Ordre du filtre : AVANT la chaîne de sécurité (ordre -100), donc avant tout code qui lirait les paramètres d'un
+	 * POST {@code /pub} (la lecture d'un paramètre consomme le corps, sans borne, côté conteneur). Vérifié : aucun
+	 * filtre du cœur ne lit de paramètre sur {@code /pub} (le filtre de captcha ne vise que {@code /login},
+	 * {@code /register}, {@code /reset-password} ; le CSRF de session exclut {@code /pub}).
+	 */
+	static final int ORDRE = -200;
 
 	/** Attribut de requête : le corps dépasse la borne. */
 	static final String ATTRIBUT_DEPASSE = FiltreCorpsPublic.class.getName() + ".depasse";

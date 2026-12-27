@@ -36,7 +36,8 @@ class WidgetPublicFragmentTest {
 		assertThat(html).contains("<input type=\"hidden\" name=\"_jeton\" value=\"abcDEF-123_xyz\">");
 		assertThat(html).contains("name=\"site_web\"").contains("type=\"text\"").contains("tabindex=\"-1\"")
 			.contains("autocomplete=\"off\"").contains("aria-hidden=\"true\"").contains("widget-public-piege");
-		assertThat(html).doesNotContain("style=");
+		// Masquage autonome (une page publique n'a pas forcement socle.css) : style en ligne dans CE fragment du coeur.
+		assertThat(html).contains("style=\"position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden\"");
 	}
 
 	@Test

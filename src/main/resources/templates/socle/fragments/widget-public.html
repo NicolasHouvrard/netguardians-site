@@ -10,8 +10,10 @@
 -->
 <th:block th:fragment="champs">
     <input type="hidden" name="_jeton" th:value="${jetonPublic}">
+    <!--/* Masquage AUTONOME (style en ligne, propre à ce fragment du cœur) : une page publique n'a pas forcément socle.css. */-->
     <input type="text" name="site_web" class="widget-public-piege" tabindex="-1" autocomplete="off"
-           aria-hidden="true" value="">
+           aria-hidden="true" value=""
+           style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden">
 </th:block>
 <div th:fragment="refus(message)" class="alert alert-warning widget-public-refus" role="alert"
      th:text="${message}">Envoi refusé. Rechargez la page puis réessayez.</div>
