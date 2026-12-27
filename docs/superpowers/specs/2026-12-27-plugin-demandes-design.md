@@ -78,9 +78,17 @@ viendront y poser leurs onglets, bandeaux et boutons, sur le modèle de la fiche
   `demandes.creer`, `demandes.traiter` (changer statut, priorité, type, rattacher à un client, se prendre en charge,
   écrire en privé et lire le privé). Droit côté client (sur la société cliente) : `demandes.client` (voir les demandes de
   SA société, en créer, répondre en public).
-- Les droits s'accordent comme `clients.*` (voir la migration V17 et `DroitsService` : plafond de la société puis
-  réglage du rôle) ; le réalisateur ajoute, si le mécanisme le permet, `demandes.*` au modèle de droits des nouveaux
-  partenaires, sinon documente la procédure comme pour `notes.lire`.
+- **Droits livrés avec le plugin (décision du propriétaire : option A).** Une migration du cœur, idempotente
+  (`ON CONFLICT DO NOTHING`, aucune suppression ni retrait de droit existant) : (1) ajoute `demandes.lire`,
+  `demandes.creer`, `demandes.traiter` au modèle de droits des nouveaux partenaires (`modele_droits_partenaire`) ;
+  (2) les accorde aux partenaires déjà créés, au plafond de leur société et au réglage de leur rôle manager (mêmes
+  tables et mêmes règles que `DroitsService` : le réalisateur lit `DroitsService`, `plafonds_client`, `reglages_manager`
+  et reproduit ce que fait `CreationPartenaireService` pour le modèle de départ) ; (3) donne `demandes.client` aux
+  sociétés clientes existantes (plafond et rôle manager de la société cliente) ; (4) un **nouveau client** reçoit
+  `demandes.client` par défaut : le réalisateur trouve où le cœur fixe les droits d'un client créé
+  (`AnnuaireClientsContrat.creerClient`, `CreationClient`, création par inscription) et y ajoute ce droit, ou introduit un
+  modèle de droits des clients si rien n'existe, au plus petit coût. La migration est testée sur une base neuve (CI) et
+  sur une base peuplée, et relue comme une opération de données sensible (aucun droit n'est jamais retiré).
 - Messages `PRIVE` : jamais envoyés à une route client (filtrés côté serveur, requête et vue distinctes, pas de simple
   masquage). Les messages publics d'une demande sont visibles du client et du partenaire.
 - Un utilisateur client ne voit que les demandes dont `client_societe_id` est sa société (société de son identité, jamais
@@ -154,7 +162,7 @@ contrats). Non publié dans le dépôt de plugins du Maître sans ordre de l'uti
 
 ## Décisions du concepteur (suite à la relecture)
 
-Marquées « mon choix » : l'utilisateur peut les corriger. Les droits (point 1) attendent sa réponse.
+Marquées « mon choix » : l'utilisateur peut les corriger. Les droits sont une décision du propriétaire (option A).
 
 1. **Zone client (mon choix)** : `entree.CLIENT` est déjà une zone de navigation du cœur (tuiles filtrées par capacité de
    la société et par droit). Un utilisateur client a, dans son identité, `societeId` = SA société cliente ; le plugin vérifie
