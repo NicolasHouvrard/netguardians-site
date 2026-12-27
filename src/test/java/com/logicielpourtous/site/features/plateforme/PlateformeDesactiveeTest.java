@@ -3,6 +3,7 @@ package com.logicielpourtous.site.features.plateforme;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,6 +50,15 @@ class PlateformeDesactiveeTest {
 		// Routes serveur -> Maitre : sans cle 401, et rien derriere.
 		assertThat(mvc.perform(get("/api/licence/plugins/catalogue")).andReturn().getResponse().getStatus())
 			.isEqualTo(401);
+	}
+
+	@Test
+	void la_passerelle_publique_pub_n_a_aucun_gestionnaire_sans_plateforme() throws Exception {
+		// Anonyme : 404 (route ouverte par la securite mais sans gestionnaire), jamais un contenu.
+		for (String route : java.util.List.of("/pub/x/formulaire", "/pub/clients/liste")) {
+			assertThat(mvc.perform(get(route)).andReturn().getResponse().getStatus()).as(route).isEqualTo(404);
+			assertThat(mvc.perform(post(route)).andReturn().getResponse().getStatus()).as(route).isEqualTo(404);
+		}
 	}
 
 }

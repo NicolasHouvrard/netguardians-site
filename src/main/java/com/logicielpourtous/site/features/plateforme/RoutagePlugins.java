@@ -7,6 +7,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
+import com.logicielpourtous.site.sdk.ManifestePlugin;
+import com.logicielpourtous.site.sdk.WidgetPublic;
+import com.logicielpourtous.site.sdk.WidgetPublicDeclare;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.RestController;
@@ -51,8 +54,23 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
  * <li>noms d'attributs de modèle RÉSERVÉS au socle, à ne pas réutiliser pour autre chose : {@code apps},
  * {@code uiSlots}, {@code tuiles}, {@code titre}, {@code moduleActif}, {@code menuModule}, {@code fil}, {@code espaces} ;</li>
  * <li>le cœur applique aux pages {@code /p/**} les mêmes gardes que ses écrans : contexte de tenant et obligation de
- * changer un mot de passe temporaire (redirection vers {@code /change-password}), avant tout intercepteur du plugin.</li>
+ * changer un mot de passe temporaire (redirection vers {@code /change-password}), avant tout intercepteur du plugin ;</li>
+ * <li>{@code @Controller} annoté {@link WidgetPublic} : routé sous {@code /pub/<nom>} et NI page NI API (jamais sous
+ * {@code /p} ni {@code /api/plugins}), joignable SANS connexion, mais seulement aux chemins et méthodes déclarés dans
+ * le manifeste (voir ci-dessous).</li>
  * </ul>
+ * <p>
+ * <b>Passerelle publique {@code /pub/<nom>/...}</b> : liste blanche. Une requête n'est servie que si (méthode, chemin
+ * exact sous {@code /pub/<nom>}) est un {@code cheminAffichage} (GET) ou un {@code cheminEnvoi} (POST) déclaré par
+ * {@code widgetsPublics()} du manifeste de la génération annoncée par {@link FiltreEnVol}. Tout le reste donne
+ * {@code null} (le même 404 qu'un chemin inconnu). Aucune garde de pages n'est appliquée (ni tenant, ni mot de passe,
+ * ni session) : le contrôleur du plugin porte seul la validation de ses entrées. Toute adresse suspecte
+ * ({@code ;}, {@code %}, {@code ..}, {@code //}, antislash) est refusée sur le chemin BRUT avant de chercher un
+ * gestionnaire, et la comparaison est exacte (sensible à la casse, sans barre finale).
+ * <p>
+ * <b>TODO de livraison : cette passerelle NE DOIT PAS être livrée (poussée, déployée) sans la tâche 4</b> (jeton HMAC,
+ * limitation de débit, taille maximale du corps). Tant qu'elle manque, un POST déclaré est joignable anonymement sans
+ * aucune protection d'abus.
  */
 @Component
 @ConditionalOnProperty(name = "app.plateforme.actif", havingValue = "true")
@@ -62,6 +80,9 @@ public class RoutagePlugins implements HandlerMapping, Ordered {
 
 	/** Pages HTML (et fragments HTMX) des plugins, servies sur la chaine web a session. */
 	static final String PREFIXE_PAGES = "/p/";
+
+	/** Widgets publics des plugins ({@link WidgetPublic}), servis SANS connexion, à liste blanche de chemins. */
+	static final String PREFIXE_PUB = "/pub/";
 
 	/** Attribut de requête : génération annoncée par {@link FiltreEnVol} (celle qui sera réellement servie). */
 	static final String ATTRIBUT_GENERATION = RoutagePlugins.class.getName() + ".generation";
@@ -74,6 +95,11 @@ public class RoutagePlugins implements HandlerMapping, Ordered {
 		reponse.setHeader("Retry-After", "2");
 		reponse.setContentType("application/json;charset=UTF-8");
 		reponse.getWriter().write("{\"erreur\":\"mise a jour en cours\"}");
+	};
+
+	private static final HttpRequestHandler MAINTENANCE_PUBLIQUE = (requete, reponse) -> {
+		reponse.setHeader("Cache-Control", "no-store");
+		MAINTENANCE.handleRequest(requete, reponse);
 	};
 
 	/**
@@ -126,15 +152,23 @@ public class RoutagePlugins implements HandlerMapping, Ordered {
 			}
 		};
 		mapping.setApplicationContext(gen.contexte);
-		// Deux prefixes aux predicats DISJOINTS : une classe en recoit exactement un.
-		// @RestController (y compris par meta-annotation) -> API JSON ; autre @Controller -> pages HTML.
+		// Trois prefixes aux predicats STRICTEMENT DISJOINTS : une classe en recoit exactement un.
+		// @WidgetPublic (y compris par meta-annotation) -> /pub, et jamais page ni API ; sinon @RestController -> API
+		// JSON ; sinon @Controller -> pages HTML. Une classe non annotee n'est donc jamais montee sous /pub.
 		Map<String, Predicate<Class<?>>> prefixes = new LinkedHashMap<>();
-		prefixes.put(PREFIXE + gen.nom, c -> AnnotatedElementUtils.hasAnnotation(c, RestController.class));
-		prefixes.put(PREFIXE_PAGES + gen.nom, c -> !AnnotatedElementUtils.hasAnnotation(c, RestController.class));
+		prefixes.put(PREFIXE_PUB + gen.nom, c -> estWidgetPublic(c));
+		prefixes.put(PREFIXE + gen.nom,
+				c -> !estWidgetPublic(c) && AnnotatedElementUtils.hasAnnotation(c, RestController.class));
+		prefixes.put(PREFIXE_PAGES + gen.nom,
+				c -> !estWidgetPublic(c) && !AnnotatedElementUtils.hasAnnotation(c, RestController.class));
 		mapping.setPathPrefixes(prefixes);
 		mapping.afterPropertiesSet();
 		gen.mapping = mapping;
 		return mapping;
+	}
+
+	private static boolean estWidgetPublic(Class<?> classe) {
+		return AnnotatedElementUtils.hasAnnotation(classe, WidgetPublic.class);
 	}
 
 	public void router(String nom, PluginGeneration gen) {
@@ -164,12 +198,17 @@ public class RoutagePlugins implements HandlerMapping, Ordered {
 		return routes.get(nom);
 	}
 
-	/** Nom du plugin visé par un chemin {@code /api/plugins/<nom>/...} ou {@code /p/<nom>/...}, ou {@code null} sinon. */
+	/**
+	 * Nom du plugin visé par un chemin {@code /api/plugins/<nom>/...}, {@code /p/<nom>/...} ou {@code /pub/<nom>/...},
+	 * ou {@code null} sinon. Appelants : {@link FiltreEnVol} (comptage en vol et nettoyage du tenant) et
+	 * {@link #getHandler}.
+	 */
 	static String nomDuPlugin(String chemin) {
 		if (chemin == null) {
 			return null;
 		}
-		String prefixe = chemin.startsWith(PREFIXE) ? PREFIXE : chemin.startsWith(PREFIXE_PAGES) ? PREFIXE_PAGES : null;
+		String prefixe = chemin.startsWith(PREFIXE) ? PREFIXE
+				: chemin.startsWith(PREFIXE_PAGES) ? PREFIXE_PAGES : chemin.startsWith(PREFIXE_PUB) ? PREFIXE_PUB : null;
 		if (prefixe == null) {
 			return null;
 		}
@@ -180,9 +219,13 @@ public class RoutagePlugins implements HandlerMapping, Ordered {
 
 	@Override
 	public HandlerExecutionChain getHandler(HttpServletRequest requete) throws Exception {
-		String nom = nomDuPlugin(requete.getRequestURI().substring(requete.getContextPath().length()));
+		String chemin = requete.getRequestURI().substring(requete.getContextPath().length());
+		String nom = nomDuPlugin(chemin);
 		if (nom == null) {
 			return null;
+		}
+		if (chemin.startsWith(PREFIXE_PUB)) {
+			return handlerPublic(requete, chemin, nom);
 		}
 		if (maintenance.contains(nom)) {
 			return new HandlerExecutionChain(MAINTENANCE);
@@ -215,6 +258,72 @@ public class RoutagePlugins implements HandlerMapping, Ordered {
 			chaine.addInterceptor(0, gardesPages);
 		}
 		return chaine;
+	}
+
+	/**
+	 * Passerelle publique : liste blanche (méthode, chemin exact) du manifeste de la génération annoncée, puis
+	 * maintenance, puis gestionnaire du plugin. Le refus est toujours {@code null} (404 identique), jamais une erreur
+	 * qui trahirait l'existence d'un plugin ou d'une route.
+	 */
+	private HandlerExecutionChain handlerPublic(HttpServletRequest requete, String chemin, String nom)
+			throws Exception {
+		if (!adresseSure(chemin)) {
+			return null;
+		}
+		// Seule la generation annoncee (et comptee) par FiltreEnVol peut servir la requete (voir plus bas).
+		PluginGeneration gen = requete.getAttribute(ATTRIBUT_GENERATION) instanceof PluginGeneration annoncee
+				&& annoncee.nom.equals(nom) ? annoncee : null;
+		if (gen == null || gen.mapping == null || !declare(gen.manifeste(), requete.getMethod(),
+				chemin.substring(PREFIXE_PUB.length() + nom.length()))) {
+			return null;
+		}
+		// Apres la liste blanche : un chemin non declare reste un 404 meme en maintenance (rien n'est revele).
+		if (maintenance.contains(nom)) {
+			return new HandlerExecutionChain(MAINTENANCE_PUBLIQUE);
+		}
+		HandlerExecutionChain chaine = gen.mapping.getHandler(requete);
+		if (chaine == null) {
+			return null;
+		}
+		String etiquette = gen.etiquette();
+		// AUCUNE garde de pages : ni tenant, ni mot de passe temporaire, ni session.
+		chaine.addInterceptor(0, new HandlerInterceptor() {
+			@Override
+			public boolean preHandle(HttpServletRequest req, HttpServletResponse rep, Object handler) {
+				rep.setHeader("X-Plugin", etiquette);
+				rep.setHeader("Cache-Control", "no-store");
+				return true;
+			}
+		});
+		return chaine;
+	}
+
+	/** Chemin brut sans rien d'ambigu : ni {@code ;}, {@code %}, {@code ..}, {@code //}, antislash ni contrôle. */
+	static boolean adresseSure(String chemin) {
+		if (chemin.contains("..") || chemin.contains("//")) {
+			return false;
+		}
+		for (int i = 0; i < chemin.length(); i++) {
+			char c = chemin.charAt(i);
+			if (c == ';' || c == '%' || c == '\\' || Character.isISOControl(c)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** {@code sousChemin} (commençant par {@code /}) est EXACTEMENT un chemin déclaré pour cette méthode. */
+	private static boolean declare(ManifestePlugin manifeste, String methode, String sousChemin) {
+		if (manifeste == null || manifeste.widgetsPublics() == null || sousChemin.isEmpty()) {
+			return false;
+		}
+		for (WidgetPublicDeclare w : manifeste.widgetsPublics()) {
+			if ("GET".equals(methode) && sousChemin.equals(w.cheminAffichage())
+					|| "POST".equals(methode) && w.cheminEnvoi() != null && sousChemin.equals(w.cheminEnvoi())) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	@Override

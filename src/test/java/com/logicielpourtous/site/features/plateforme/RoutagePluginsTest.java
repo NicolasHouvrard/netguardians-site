@@ -184,6 +184,11 @@ class RoutagePluginsTest {
 		assertThat(RoutagePlugins.nomDuPlugin("/api/plugins/clients")).isEqualTo("clients");
 		assertThat(RoutagePlugins.nomDuPlugin("/p/clients/liste")).isEqualTo("clients");
 		assertThat(RoutagePlugins.nomDuPlugin("/p/clients")).isEqualTo("clients");
+		assertThat(RoutagePlugins.nomDuPlugin("/pub/clients/formulaire")).isEqualTo("clients");
+		assertThat(RoutagePlugins.nomDuPlugin("/pub/clients")).isEqualTo("clients");
+		assertThat(RoutagePlugins.nomDuPlugin("/pub/")).isNull();
+		assertThat(RoutagePlugins.nomDuPlugin("/pub")).isNull();
+		assertThat(RoutagePlugins.nomDuPlugin("/public/x")).isNull();
 		assertThat(RoutagePlugins.nomDuPlugin("/p")).isNull();
 		assertThat(RoutagePlugins.nomDuPlugin("/p/")).isNull();
 		assertThat(RoutagePlugins.nomDuPlugin("/pages/x")).isNull();

@@ -15,7 +15,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Compte, pendant toute la requête (y compris un traitement asynchrone), les requêtes en vol de la génération de
- * plugin visée. Même discipline que {@link ContratRegistre} : on s'annonce AVANT de revérifier que la génération est
+ * plugin visée (routes {@code /api/plugins/}, {@code /p/} et {@code /pub/}, voir {@link RoutagePlugins#nomDuPlugin}).
+ * Même discipline que {@link ContratRegistre} : on s'annonce AVANT de revérifier que la génération est
  * toujours la courante, de sorte qu'un drainage qui voit {@code enVol == 0} après le retrait de la route est sûr
  * qu'aucune requête n'y arrivera.
  * <p>

@@ -350,6 +350,8 @@ public class SecurityConfig {
                 chemins.matcher("/compte/acceptation/**"),
                 // Pages de plugin : TOUTE methode modifiante exige le jeton, par prefixe (aucune liste de chemins).
                 chemins.matcher("/p/**"),
+                // /pub/** est volontairement ABSENT : les POST de la passerelle publique (anonymes, sans session) ne
+                // portent jamais de jeton CSRF de session ; le jeton HMAC signe de la tache 4 le remplace. Ne pas l'ajouter ici.
                 // Ecrans de gestion de l'intranet (formulaires en th:action ; HTMX et fetch() envoient le jeton en
                 // en-tete via socle.js, charge par les layouts avec les balises meta du jeton).
                 chemins.matcher("/intra/users/**"),
@@ -412,6 +414,11 @@ public class SecurityConfig {
                 // Pages et fragments des plugins (RoutagePlugins) : session authentifiee obligatoire ; les droits
                 // metier sont verifies par le plugin. Sans plateforme active, aucun gestionnaire : 404.
                 .requestMatchers("/p/**").authenticated()
+                // Passerelle publique des widgets de plugin (RoutagePlugins, liste blanche du manifeste) : ouverte SANS
+                // connexion, pour TOUTE methode afin que seul le routage decide (methode ou chemin non declare : le meme
+                // 404 qu'un chemin inconnu, jamais une redirection vers la connexion qui trahirait la route). Ce n'est
+                // PAS /p/** : un chemin declare "pub" n'ouvre jamais une page. Sans plateforme active : aucun gestionnaire, 404.
+                .requestMatchers("/pub/**").permitAll()
                 // Ecran de federation (Maitre) : reserve au role ADMIN Serveur, un ROLE_ADMIN seul n'y suffit pas.
                 .requestMatchers("/intra/licence/federation", "/intra/licence/federation/**").hasRole("ADMIN_SERVEUR")
                 // Societe globale du Maitre : meme reserve (ADMIN Serveur).
