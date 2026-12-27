@@ -20,7 +20,8 @@ public record ManifestePlugin(
 		List<String> tablesReferencees,
 		List<EntreeNavigation> entrees,
 		List<BlocFiche> blocs,
-		List<ExtensionUi> extensions) {
+		List<ExtensionUi> extensions,
+		List<WidgetPublicDeclare> widgetsPublics) {
 
 	/** Emplacement : segments en minuscules séparés par des points, au moins deux (ex. {@code clients.fiche.onglets}). */
 	public static final Pattern EMPLACEMENT_VALIDE = Pattern.compile("^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$");
@@ -31,12 +32,24 @@ public record ManifestePlugin(
 
 	private static final Pattern ORDRE_VALIDE = Pattern.compile("^[0-9]{1,4}$");
 
+	private static final Pattern ID_WIDGET_VALIDE = Pattern.compile("^[a-z][a-z0-9-]{0,39}$");
+
+	private static final Pattern CHEMIN_PUB_VALIDE = Pattern.compile("^/[A-Za-z0-9/_\\-.]*$");
+
 	/** Manifeste sans extensions d'écran (liste vide). */
 	public ManifestePlugin(String nom, String version, String coeurMin, String coeurMax, ModeMiseAJour miseAJour,
 			String paquet, String configuration, List<String> dependances, List<String> tablesReferencees,
 			List<EntreeNavigation> entrees, List<BlocFiche> blocs) {
 		this(nom, version, coeurMin, coeurMax, miseAJour, paquet, configuration, dependances, tablesReferencees,
-				entrees, blocs, List.of());
+				entrees, blocs, List.of(), List.of());
+	}
+
+	/** Manifeste sans widgets publics (liste vide). */
+	public ManifestePlugin(String nom, String version, String coeurMin, String coeurMax, ModeMiseAJour miseAJour,
+			String paquet, String configuration, List<String> dependances, List<String> tablesReferencees,
+			List<EntreeNavigation> entrees, List<BlocFiche> blocs, List<ExtensionUi> extensions) {
+		this(nom, version, coeurMin, coeurMax, miseAJour, paquet, configuration, dependances, tablesReferencees,
+				entrees, blocs, extensions, List.of());
 	}
 
 	/** Nom sûr : il sert tel quel dans {@code plugin_<nom>}, {@code flyway_schema_history_<nom>} et {@code /api/plugins/<nom>}. */
@@ -60,6 +73,7 @@ public record ManifestePlugin(
 					+ ", car le nom entre dans des noms de schéma et de table SQL et dans des URL)");
 		}
 		extensions = extensions == null ? List.of() : List.copyOf(extensions);
+		widgetsPublics = widgetsPublics == null ? List.of() : List.copyOf(widgetsPublics);
 	}
 
 	public static ManifestePlugin depuis(Properties p) {
@@ -82,7 +96,8 @@ public record ManifestePlugin(
 				liste(p, "tables-referencees"),
 				entrees(p),
 				blocs(p),
-				extensions(p));
+				extensions(p),
+				widgetsPublics(p));
 	}
 
 	/** Lit {@code entree.1}, {@code entree.2}, … : {@code ZONE|libellé|icône|chemin|droit[|couleur]}. */
@@ -155,6 +170,51 @@ public record ManifestePlugin(
 		}
 		verifierNumerotation(p, "ext.", extensions.size());
 		return List.copyOf(extensions);
+	}
+
+	/** Lit {@code pub.1}, {@code pub.2}, … : {@code id|libellé|cheminAffichage[|cheminEnvoi]}. */
+	private static List<WidgetPublicDeclare> widgetsPublics(Properties p) {
+		List<WidgetPublicDeclare> widgets = new ArrayList<>();
+		java.util.Set<String> ids = new java.util.HashSet<>();
+		for (int n = 1; p.getProperty("pub." + n) != null; n++) {
+			String cle = "pub." + n;
+			String[] champs = champs(p.getProperty(cle), 3, 4, cle, "id|libellé|cheminAffichage[|cheminEnvoi]");
+			if (!ID_WIDGET_VALIDE.matcher(champs[0]).matches()) {
+				throw new IllegalArgumentException("id de widget invalide dans " + cle + " : '" + court(champs[0])
+						+ "' (attendu : " + ID_WIDGET_VALIDE.pattern() + ")");
+			}
+			if (!ids.add(champs[0])) {
+				throw new IllegalArgumentException("id de widget en double dans " + cle + " : '" + champs[0] + "'");
+			}
+			verifierLibelle(champs[1], cle);
+			if (champs[1].indexOf('<') >= 0 || champs[1].indexOf('>') >= 0) {
+				throw new IllegalArgumentException("libellé invalide dans " + cle + " : '" + court(champs[1])
+						+ "' (les caractères < et > sont interdits)");
+			}
+			verifierCheminPublic(champs[2], cle);
+			String envoi = null;
+			if (champs.length == 4) {
+				envoi = champs[3];
+				verifierCheminPublic(envoi, cle);
+				if (envoi.equals(champs[2])) {
+					throw new IllegalArgumentException("chemin d'envoi identique au chemin d'affichage dans " + cle
+							+ " : '" + court(envoi) + "'");
+				}
+			}
+			widgets.add(new WidgetPublicDeclare(champs[0], champs[1], champs[2], envoi));
+		}
+		verifierNumerotation(p, "pub.", widgets.size());
+		return List.copyOf(widgets);
+	}
+
+	/** Chemin de widget public : jeu de caractères fermé, ni variable ni paramètre, ni {@code ..} ni {@code //}. */
+	private static void verifierCheminPublic(String chemin, String cle) {
+		verifierChemin(chemin, cle);
+		if (chemin.length() > 200 || !CHEMIN_PUB_VALIDE.matcher(chemin).matches() || chemin.contains("..")
+				|| chemin.contains("//")) {
+			throw new IllegalArgumentException("chemin invalide dans " + cle + " : '" + court(chemin)
+					+ "' (200 caractères au plus, caractères A-Z a-z 0-9 / _ - . ; ni variable ni paramètre)");
+		}
 	}
 
 	private static void verifierLibelle(String libelle, String cle) {
