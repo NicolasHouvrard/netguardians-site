@@ -19,7 +19,7 @@ import java.util.jar.JarOutputStream;
  */
 final class JarClientsReel {
 
-	static final Path JAR = Path.of("plugins-clients", "target", "clients-1.1.0.jar");
+	static final Path JAR = Path.of("plugins-clients", "target", "clients-1.2.0.jar");
 
 	private JarClientsReel() {
 	}
@@ -37,7 +37,7 @@ final class JarClientsReel {
 	static Path copieSignee(Path dossier) {
 		try {
 			Files.createDirectories(dossier);
-			Path copie = dossier.resolve("clients-1.1.0.jar");
+			Path copie = dossier.resolve("clients-1.2.0.jar");
 			Files.copy(localiser(), copie);
 			return JarDePluginDeTest.signer(copie);
 		}

@@ -4,7 +4,7 @@
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>com.logicielpourtous</groupId>
 	<artifactId>site-plugin-clients</artifactId>
-	<version>1.1.0</version>
+	<version>1.2.0</version>
 	<packaging>jar</packaging>
 	<name>site-plugin-clients</name>
 	<description>Plugin « clients » : liste, creation et fiche des clients d'un partenaire, en pages Thymeleaf (cadre de gestion des clients, lot A)</description>
@@ -104,5 +104,19 @@
 
 	<build>
 		<finalName>clients-${project.version}</finalName>
+		<!-- Le test de gabarit utilise les VRAIS fragments d'emplacements du noyau (copies sous gabarits-test/) -->
+		<testResources>
+			<testResource>
+				<directory>src/test/resources</directory>
+			</testResource>
+			<testResource>
+				<directory>../src/main/resources/templates/socle/fragments</directory>
+				<includes>
+					<include>slots.html</include>
+					<include>composants.html</include>
+				</includes>
+				<targetPath>gabarits-test/socle/fragments</targetPath>
+			</testResource>
+		</testResources>
 	</build>
 </project>

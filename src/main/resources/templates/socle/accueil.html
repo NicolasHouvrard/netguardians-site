@@ -10,6 +10,11 @@
                hx-swap="outerHTML" hx-push-url="false">
     </div>
     <div th:replace="~{socle/accueil :: grille}"></div>
+    <!-- Widgets des plugins (accueil.widgets) : section absente (ni balise ni titre) s'il n'y en a aucun -->
+    <section class="mt-4" th:if="${uiSlots != null and !#lists.isEmpty(uiSlots.elements('accueil.widgets', null))}">
+        <h2 class="h6 text-muted mb-2">Widgets</h2>
+        <th:block th:replace="~{socle/fragments/slots :: widgets('accueil.widgets')}"></th:block>
+    </section>
 </div>
 <!-- tuilesGrille = liste de TuileApp (libelle(), icone(), couleur(), url()) ; aucun style en ligne issu des plugins -->
 <div th:fragment="grille" id="grille-apps" class="socle-tuiles">

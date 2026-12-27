@@ -140,4 +140,38 @@ class GabaritsClientsTest {
 		assertFalse(entree.contains("<a "), "aucun lien sur la page d'entree");
 	}
 
+	// ---- emplacements d'extension (vrais fragments du noyau copies par le pom dans gabarits-test/)
+
+	/** Faux attribut uiSlots du noyau : memes methodes que l'objet reel. */
+	public record ElementFactice(String libelle, String url, String plugin, int ordre) {
+	}
+
+	public static class UiSlotsFactice {
+		public List<ElementFactice> elements(String emplacement, String idEntite) {
+			return List.of(new ElementFactice("Contrib " + emplacement + " " + idEntite, "/p/extra/" + emplacement, "extra", 1));
+		}
+	}
+
+	private static FicheClient ficheSimple() {
+		return new FicheClient(new ClientResume(9L, "732829320", "FR44732829320", "PARTENAIRE", "Acme"), 5L, List.of());
+	}
+
+	@Test
+	void ficheRendLesEmplacementsAvecUiSlots() {
+		String html = rendre("fiche", Map.of("titre", "Fiche", "fiche", ficheSimple(), "uiSlots", new UiSlotsFactice()));
+		assertTrue(html.contains("ext-bandeau"), "bandeau");
+		assertTrue(html.contains("nav-tabs"), "onglets");
+		assertTrue(html.contains("Contrib client.fiche.boutons 9"), "boutons avec l'identifiant de societe");
+		assertTrue(html.contains("Contrib client.fiche.bandeau 9"));
+		assertTrue(html.indexOf("Entrer dans l'espace") > 0);
+	}
+
+	@Test
+	void ficheSansUiSlotsRendSansErreurNiEmplacement() {
+		String html = rendre("fiche", Map.of("titre", "Fiche", "fiche", ficheSimple()));
+		assertTrue(html.contains("Acme"));
+		assertFalse(html.contains("ext-bandeau"));
+		assertFalse(html.contains("nav-tabs"));
+	}
+
 }

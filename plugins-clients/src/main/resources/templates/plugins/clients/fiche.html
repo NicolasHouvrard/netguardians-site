@@ -8,6 +8,7 @@
         <h1 class="h4 mb-0" th:text="${fiche.resume().nom()}">Client</h1>
         <a class="btn btn-outline-secondary" th:href="@{/p/clients/liste}">Retour à la liste</a>
     </div>
+    <th:block th:replace="~{socle/fragments/slots :: bandeau('client.fiche.bandeau', ${fiche.resume().societeId()})}"></th:block>
     <dl class="row">
         <dt class="col-sm-3">SIREN</dt>
         <dd class="col-sm-9" th:text="${fiche.resume().siren()}">123456789</dd>
@@ -21,9 +22,13 @@
             <span class="badge text-bg-secondary me-1" th:each="k : ${fiche.capacites()}" th:text="${k}">capacite</span>
         </dd>
     </dl>
-    <form method="post" th:action="@{/p/clients/{id}/entrer(id=${fiche.resume().societeId()})}">
-        <button type="submit" class="btn btn-primary">Entrer dans l'espace</button>
-    </form>
+    <th:block th:replace="~{socle/fragments/slots :: onglets('client.fiche.onglets', ${fiche.resume().societeId()})}"></th:block>
+    <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+        <form method="post" th:action="@{/p/clients/{id}/entrer(id=${fiche.resume().societeId()})}">
+            <button type="submit" class="btn btn-primary">Entrer dans l'espace</button>
+        </form>
+        <th:block th:replace="~{socle/fragments/slots :: boutons('client.fiche.boutons', ${fiche.resume().societeId()})}"></th:block>
+    </div>
 </div>
 </body>
 </html>
