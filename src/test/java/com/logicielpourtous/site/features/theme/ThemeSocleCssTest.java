@@ -166,14 +166,22 @@ class ThemeSocleCssTest {
     }
 
     @Test
-    void barre_boutonsDeModeDerivesDuTheme() throws Exception {
-        String css = barreCss();
-        assertThat(css).contains("color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 15%, transparent)");
-        assertThat(css).contains("color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 40%, transparent)");
-        Matcher m = Pattern.compile("\\.socle-mode-btn \\{([^{}]*)\\}").matcher(css);
-        assertThat(m.find()).isTrue();
-        assertThat(m.group(1)).as("texte du bouton de mode sur la couleur de la barre")
-                .contains("color: var(--socle-topbar-texte, #ffffff)").doesNotContain("color: var(--socle-couleur-texte");
+    void barre_boutonsDeModeSurLaSurfaceDuMenu() throws Exception {
+        String css = barreCss().replaceAll("(?s)/\\*.*?\\*/", "");
+        Matcher normal = Pattern.compile("\\.socle-mode-btn \\{([^{}]*)\\}").matcher(css);
+        assertThat(normal.find()).isTrue();
+        assertThat(normal.group(1)).as("texte non enfonce : couleur du texte du theme, jamais celle de la barre")
+                .contains("color: var(--socle-couleur-texte, #212529)").doesNotContain("--socle-topbar-texte");
+        assertThat(normal.group(1)).contains("color-mix(in srgb, var(--socle-couleur-texte, #212529) 25%, transparent)");
+        Matcher survol = Pattern.compile("\\.socle-mode-btn:hover \\{([^{}]*)\\}").matcher(css);
+        assertThat(survol.find()).isTrue();
+        assertThat(survol.group(1)).contains("color-mix(in srgb, var(--socle-couleur-surface, #ffffff) 92%, var(--socle-couleur-texte, #000000))")
+                .doesNotContain("--socle-topbar-texte");
+        Matcher enfonce = Pattern.compile("\\.socle-mode-btn\\[aria-pressed=\"true\"\\] \\{([^{}]*)\\}").matcher(css);
+        assertThat(enfonce.find()).isTrue();
+        assertThat(enfonce.group(1)).contains("background: var(--socle-bouton-primaire-fond, #6d4c9f)")
+                .contains("border-color: var(--socle-bouton-primaire-fond, #6d4c9f)").contains("color: #ffffff")
+                .doesNotContain("--socle-topbar-texte");
     }
 
     private static final String[] RACINES = {"body.avec-barre", "body.socle", ".apercu-socle"};

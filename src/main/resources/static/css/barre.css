@@ -85,20 +85,24 @@ body.avec-barre .editor-topbar { top: var(--socle-topbar-hauteur, 46px); }
     .socle-topbar .socle-espaces:hover > .dropdown-menu:not(.show),
     .socle-topbar .socle-compte:hover > .dropdown-menu:not(.show) { display: none; }
 }
-/* Choix du mode d'affichage (automatique, clair, sombre). */
+/* Choix du mode d'affichage (automatique, clair, sombre) : ces boutons sont dans un menu deroulant dont le fond est
+   la surface du theme, pas sur la barre : texte et bordure suivent donc le texte du theme. */
 .socle-topbar .socle-mode-choix { display: flex; gap: .25rem; }
 .socle-topbar .socle-mode-btn {
     background: transparent;
-    color: #ffffff; color: var(--socle-topbar-texte, #ffffff);
-    border: var(--socle-epaisseur-trait, 1px) solid rgba(255, 255, 255, .4);
-    border: var(--socle-epaisseur-trait, 1px) solid color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 40%, transparent);
+    color: #212529; color: var(--socle-couleur-texte, #212529);
+    border: var(--socle-epaisseur-trait, 1px) solid #d9dde3;
+    border: var(--socle-epaisseur-trait, 1px) solid color-mix(in srgb, var(--socle-couleur-texte, #212529) 25%, transparent);
     border-radius: var(--socle-arrondi, 8px); padding: .2rem .5rem; font-size: .8rem; line-height: 1.2;
 }
 .socle-topbar .socle-mode-btn:hover {
-    background: rgba(127, 127, 127, .15);
-    background: color-mix(in srgb, var(--socle-topbar-texte, #ffffff) 15%, transparent);
+    background: #eef2f7;
+    background: color-mix(in srgb, var(--socle-couleur-surface, #ffffff) 92%, var(--socle-couleur-texte, #000000));
 }
+/* Bouton enfonce : fond et bordure = couleur du bouton principal ; le texte reste blanc (valeur fixe voulue : ce fond
+   est une couleur de bouton, contraste 6,6:1 avec #ffffff dans les palettes claire et sombre par defaut). */
 .socle-topbar .socle-mode-btn[aria-pressed="true"] {
-    background: var(--socle-couleur-primaire, #0d6efd); border-color: var(--socle-couleur-primaire, #0d6efd);
-    color: #ffffff; color: var(--socle-topbar-texte, #ffffff);
+    background: #6d4c9f; border-color: #6d4c9f;
+    background: var(--socle-bouton-primaire-fond, #6d4c9f); border-color: var(--socle-bouton-primaire-fond, #6d4c9f);
+    color: #ffffff;
 }

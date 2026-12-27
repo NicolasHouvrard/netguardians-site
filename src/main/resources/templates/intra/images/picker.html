@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html th:attr="data-bs-theme=${@themeMode.valeur() == 'auto' ? 'light' : @themeMode.valeur()}, data-mode=${@themeMode.valeur() == 'auto' ? 'auto' : null}" xmlns:th="http://www.thymeleaf.org">
+<!-- Page toujours en mode clair (data-bs-theme fixe) : ses fonds clairs sont ecrits en dur ; GabaritsThemeModeTest l'accepte pour ce seul fichier. -->
+<html data-bs-theme="light" xmlns:th="http://www.thymeleaf.org">
 <head>
     <script th:src="@{/js/mode.js}"></script>
     <meta charset="UTF-8">

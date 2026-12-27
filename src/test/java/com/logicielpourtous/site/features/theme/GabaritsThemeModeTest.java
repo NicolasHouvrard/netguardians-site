@@ -34,6 +34,9 @@ class GabaritsThemeModeTest {
 
     private static final Path RACINE = Path.of("src/main/resources/templates");
 
+    /** Seul gabarit accepte avec la valeur fixe {@code light} : ses fonds clairs sont ecrits en dur dans la page. */
+    private static final String PAGE_TOUJOURS_CLAIRE = "intra/images/picker.html";
+
     @Autowired private MockMvc mockMvc;
 
     private static final java.util.regex.Pattern HEAD = java.util.regex.Pattern.compile("<head[\\s>]");
@@ -77,8 +80,13 @@ class GabaritsThemeModeTest {
             String nom = RACINE.relativize(p).toString().replace('\\', '/');
             int html = c.indexOf("<html");
             String baliseHtml = c.substring(html, c.indexOf('>', html));
-            assertThat(baliseHtml).as(nom + " : balise html (decouverte : " + decouverte + ")")
-                    .contains("data-bs-theme=").contains("@themeMode.valeur()");
+            if (nom.equals(PAGE_TOUJOURS_CLAIRE)) {
+                // Fonds clairs ecrits en dur : la page reste en mode clair quel que soit le mode choisi.
+                assertThat(baliseHtml).as(nom + " : valeur fixe light").contains("data-bs-theme=\"light\"");
+            } else {
+                assertThat(baliseHtml).as(nom + " : balise html (decouverte : " + decouverte + ")")
+                        .contains("data-bs-theme=").contains("@themeMode.valeur()");
+            }
             int head = c.indexOf("<head");
             int finHead = c.indexOf("</head>");
             String tete = c.substring(head, finHead);

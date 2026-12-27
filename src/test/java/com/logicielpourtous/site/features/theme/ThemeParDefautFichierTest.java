@@ -73,6 +73,36 @@ class ThemeParDefautFichierTest {
         assertThat(contraste(effective(v, "sombre-couleur-primaire"), effective(v, "sombre-couleur-surface"))).as("lien/surface").isGreaterThanOrEqualTo(4.5);
     }
 
+    /** Melange sRGB de deux couleurs #rrggbb ({@code part} de a, le reste de b), comme color-mix(in srgb, ...). */
+    private static String melange(String a, double part, String b) {
+        StringBuilder sb = new StringBuilder("#");
+        for (int i = 0; i < 3; i++) {
+            int x = Integer.parseInt(a.substring(1 + 2 * i, 3 + 2 * i), 16);
+            int y = Integer.parseInt(b.substring(1 + 2 * i, 3 + 2 * i), 16);
+            sb.append(String.format("%02x", Math.round(x * part + y * (1 - part))));
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Les boutons de mode sont dans un menu deroulant dont le fond est la surface : texte = couleur-texte (normal et
+     * survol a 92 % surface / 8 % texte), bouton enfonce = texte blanc sur le fond du bouton principal.
+     */
+    @Test
+    void boutonsDeMode_contrastesWcagAA_dansLesDeuxPalettes() {
+        Map<String, String> v = new ThemeParDefautFichier().valeurs();
+        for (String prefixe : new String[] {"", "sombre-"}) {
+            String surface = effective(v, prefixe + "couleur-surface");
+            String texte = effective(v, prefixe + "couleur-texte");
+            String survol = melange(surface, 0.92, texte);
+            String palette = prefixe.isEmpty() ? "claire" : "sombre";
+            assertThat(contraste(texte, surface)).as(palette + " : normal").isGreaterThanOrEqualTo(4.5);
+            assertThat(contraste(texte, survol)).as(palette + " : survol").isGreaterThanOrEqualTo(4.5);
+            assertThat(contraste("#ffffff", effective(v, prefixe + "bouton-primaire-fond"))).as(palette + " : enfonce")
+                    .isGreaterThanOrEqualTo(4.5);
+        }
+    }
+
     private static String complet(String cle, String valeurRemplacee) {
         Map<String, String> v = new LinkedHashMap<>(new ThemeParDefautFichier().valeurs());
         if (valeurRemplacee == null) {
