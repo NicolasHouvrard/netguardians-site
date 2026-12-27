@@ -156,3 +156,9 @@ body.socle .btn-primary {
 .socle-tuile-etoile:focus-visible { outline: 2px solid var(--socle-couleur-primaire, #6d4c9f); outline-offset: 2px; }
 /* Ecrans tactiles (pas de survol) : etoile toujours pleinement visible. */
 @media (hover: none) { .socle-tuile-etoile { opacity: 1; } }
+
+/* Widgets publics de plugins : le champ piege contre les robots sort de l'ecran (ni display:none, que certains robots
+   reperent, ni dimension visible) ; un humain ne le voit ni ne l'atteint au clavier (tabindex -1). */
+.widget-public-piege {
+    position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; opacity: 0;
+}

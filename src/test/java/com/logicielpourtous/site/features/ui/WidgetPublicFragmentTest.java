@@ -1,0 +1,100 @@
+package com.logicielpourtous.site.features.ui;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.logicielpourtous.site.sdk.ConformiteContribution;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Locale;
+import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.thymeleaf.context.Context;
+import org.thymeleaf.spring6.SpringTemplateEngine;
+
+/** Fragment {@code socle/fragments/widget-public} (champs du formulaire public, refus neutre) et conformité SDK. */
+class WidgetPublicFragmentTest {
+
+	private static final String FRAGMENT = "socle/fragments/widget-public";
+
+	private SpringTemplateEngine moteur;
+
+	@BeforeEach
+	void init() {
+		moteur = SocleFragmentsTest.nouveauMoteur();
+	}
+
+	private String rendre(String selecteur, String cle, Object valeur) {
+		Context ctx = new Context(Locale.FRENCH);
+		ctx.setVariable(cle, valeur);
+		return moteur.process(FRAGMENT, Set.of(selecteur), ctx);
+	}
+
+	@Test
+	void champs_rend_le_jeton_cache_et_le_champ_piege() {
+		String html = rendre("champs", "jetonPublic", "abcDEF-123_xyz");
+		assertThat(html).contains("<input type=\"hidden\" name=\"_jeton\" value=\"abcDEF-123_xyz\">");
+		assertThat(html).contains("name=\"site_web\"").contains("type=\"text\"").contains("tabindex=\"-1\"")
+			.contains("autocomplete=\"off\"").contains("aria-hidden=\"true\"").contains("widget-public-piege");
+		assertThat(html).doesNotContain("style=");
+	}
+
+	@Test
+	void champs_echappe_un_jeton_hostile() {
+		String html = rendre("champs", "jetonPublic", "\"><script>alert(1)</script>");
+		assertThat(html).doesNotContain("<script>").doesNotContain("\"><script");
+		assertThat(html).contains("&quot;&gt;&lt;script&gt;");
+	}
+
+	@Test
+	void refus_rend_le_message_dans_une_alerte_du_theme_et_echappe() {
+		String html = rendre("refus", "message", "Envoi refusé. Rechargez la page puis réessayez.");
+		assertThat(html).contains("alert").contains("role=\"alert\"")
+			.contains("Envoi refusé. Rechargez la page puis réessayez.");
+		assertThat(rendre("refus", "message", "<b>x</b>")).doesNotContain("<b>");
+	}
+
+	@Test
+	void la_classe_du_champ_piege_est_definie_dans_le_css_du_socle() throws Exception {
+		String css = Files.readString(Path.of("src/main/resources/static/css/socle.css"));
+		assertThat(css).contains(".widget-public-piege").contains("-10000px");
+	}
+
+	// ---- conformité SDK ----
+
+	@Test
+	void formulaire_sans_le_fragment_ni_l_url_est_une_violation() {
+		String gabarit = "<form method=\"post\" action=\"/pub/x/envoi\"><input name=\"a\"></form>";
+		assertThat(ConformiteContribution.violationsWidgetPublic(gabarit)).hasSize(2)
+			.anyMatch(v -> v.contains("widget-public :: champs")).anyMatch(v -> v.contains("urlEnvoiPublic"));
+	}
+
+	@Test
+	void formulaire_avec_le_fragment_sans_l_url_est_une_violation() {
+		String gabarit = "<form method=\"post\" action=\"/pub/x/envoi\"><th:block th:replace=\"~{socle/fragments/widget-public :: champs}\"/></form>";
+		assertThat(ConformiteContribution.violationsWidgetPublic(gabarit)).hasSize(1)
+			.allMatch(v -> v.contains("urlEnvoiPublic"));
+	}
+
+	@Test
+	void formulaire_avec_le_fragment_et_l_url_est_conforme() {
+		String gabarit = "<form method=\"post\" th:action=\"${urlEnvoiPublic}\">"
+				+ "<th:block th:replace=\"~{socle/fragments/widget-public :: champs}\"></th:block></form>";
+		assertThat(ConformiteContribution.violationsWidgetPublic(gabarit)).isEmpty();
+	}
+
+	@Test
+	void gabarit_sans_formulaire_est_conforme_sans_le_fragment() {
+		assertThat(ConformiteContribution.violationsWidgetPublic("<p th:text=\"${titre}\">Bonjour</p>")).isEmpty();
+	}
+
+	@Test
+	void les_memes_interdits_que_les_autres_contributions_s_appliquent() {
+		String gabarit = "<form th:action=\"${urlEnvoiPublic}\"><th:block th:replace=\"~{socle/fragments/widget-public :: champs}\"/>"
+				+ "<script>x()</script><p style=\"color:red\" th:utext=\"${a}\">c</p></form>";
+		assertThat(ConformiteContribution.violationsWidgetPublic(gabarit)).hasSize(3)
+			.anyMatch(v -> v.contains("script")).anyMatch(v -> v.contains("utext"))
+			.anyMatch(v -> v.contains("Attribut style"));
+	}
+
+}

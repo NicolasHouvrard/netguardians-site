@@ -226,3 +226,13 @@ app.clients.partenaire-defaut-societe-id=${CLIENTS_PARTENAIRE_DEFAUT_SOCIETE_ID:
 app.lldap.url=${LLDAP_URL:}
 app.lldap.service-user=${LLDAP_SERVICE_USER:}
 app.lldap.service-password=${LLDAP_SERVICE_PASSWORD:}
+
+# ── Widgets publics de plugins (passerelle /pub, envoi anonyme) ──────────────────────────────
+# Limitation de débit : envois acceptés par heure, par adresse source ET par widget.
+# L'adresse est celle que calcule le serveur (server.forward-headers-strategy=native : X-Forwarded-For n'est cru
+# que d'un relais de confiance, server.tomcat.remoteip.internal-proxies). Le compteur est local à l'instance.
+app.plateforme.widget-public.limite-par-heure=10
+# Durée de validité du jeton d'envoi (heures), âge minimal avant envoi (secondes), taille maximale du corps (octets).
+app.plateforme.widget-public.duree-vie-heures=2
+app.plateforme.widget-public.age-min-secondes=2
+app.plateforme.widget-public.taille-max=16384

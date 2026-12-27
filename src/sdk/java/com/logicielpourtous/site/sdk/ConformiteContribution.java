@@ -22,6 +22,9 @@ public final class ConformiteContribution {
 	private static final Pattern COULEUR_FONCTION = Pattern.compile("\\b(rgba?|hsla?)\\s*\\(", CASSE);
 	private static final Pattern BANDEAU_ELEMENT = Pattern.compile("composants\\s*::\\s*bandeau-element");
 	private static final Pattern CARTE_WIDGET = Pattern.compile("composants\\s*::\\s*carte-widget");
+	private static final Pattern FORMULAIRE = Pattern.compile("<\\s*form\\b", CASSE);
+	private static final Pattern CHAMPS_WIDGET_PUBLIC = Pattern.compile("widget-public\\s*::\\s*champs");
+	private static final Pattern URL_ENVOI_PUBLIC = Pattern.compile("\\burlEnvoiPublic\\b");
 
 	private ConformiteContribution() {
 	}
@@ -45,6 +48,27 @@ public final class ConformiteContribution {
 		}
 		if (type == Emplacements.Type.WIDGETS && !CARTE_WIDGET.matcher(texte).find()) {
 			violations.add("Un widget doit utiliser le composant « composants :: carte-widget ».");
+		}
+		return violations;
+	}
+
+	/**
+	 * Écarts d'un gabarit de WIDGET PUBLIC (passerelle {@code /pub}, envoi anonyme) : les mêmes interdits que
+	 * {@link #violations(String, Emplacements.Type)} (sans exigence propre à un type d'emplacement), et, pour tout
+	 * gabarit qui contient un {@code <form}, l'appel du fragment {@code widget-public :: champs} (jeton et champ piège
+	 * fournis par le cœur) et l'usage de {@code urlEnvoiPublic} (adresse d'envoi fournie par le cœur). Un gabarit sans
+	 * formulaire n'a pas à les inclure. Une liste vide signifie que le gabarit est conforme.
+	 */
+	public static List<String> violationsWidgetPublic(String gabarit) {
+		String texte = gabarit == null ? "" : gabarit;
+		List<String> violations = violations(texte, null);
+		if (FORMULAIRE.matcher(texte).find()) {
+			if (!CHAMPS_WIDGET_PUBLIC.matcher(texte).find()) {
+				violations.add("Un formulaire de widget public doit inclure « widget-public :: champs » (jeton d'envoi et champ piège).");
+			}
+			if (!URL_ENVOI_PUBLIC.matcher(texte).find()) {
+				violations.add("Un formulaire de widget public doit poster vers « urlEnvoiPublic » (adresse fournie par le cœur).");
+			}
 		}
 		return violations;
 	}

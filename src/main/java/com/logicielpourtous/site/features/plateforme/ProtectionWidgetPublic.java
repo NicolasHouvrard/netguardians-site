@@ -1,0 +1,425 @@
+package com.logicielpourtous.site.features.plateforme;
+
+import com.logicielpourtous.site.sdk.WidgetPublicDeclare;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.util.ArrayDeque;
+import java.util.Base64;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Component;
+import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.ModelAndView;
+import org.thymeleaf.ITemplateEngine;
+import org.thymeleaf.context.Context;
+
+/**
+ * Protection de la passerelle publique {@code /pub/<plugin>/...} contre l'abus anonyme : jeton d'envoi, champ piège,
+ * limitation de débit et taille maximale du corps. Elle s'applique AVANT le plugin, qui n'est jamais appelé pour une
+ * requête refusée.
+ *
+ * <h2>Jeton</h2>
+ * Sans état côté serveur : {@code base64url(horodatage[8] || sel[8] || HMAC-SHA256[32])}, soit exactement 64
+ * caractères. Le HMAC porte sur {@code <plugin>:<id>}, l'horodatage et le sel : un jeton n'est donc valable que pour
+ * le widget pour lequel il a été émis. La clé HMAC n'est jamais le secret brut : elle est dérivée du secret serveur
+ * {@code app.jwt.secret} par {@code HMAC-SHA256(secret, "widget-public")} (séparation de domaine : un jeton de widget
+ * ne peut servir à rien d'autre, et inversement). Le jeton est valable 2 h, refusé s'il a moins de 2 s (un robot qui
+ * poste aussitôt la page lue), et réutilisable pendant sa validité. Chaque affichage en émet un neuf. La comparaison
+ * est en temps constant ({@link MessageDigest#isEqual}).
+ * <p>
+ * Secret par défaut : {@code app.jwt.secret} vaut {@code CHANGEME-min-32-bytes} sans variable
+ * {@code APP_JWT_SECRET}. En profil {@code prod}, {@code SecretsProductionGuard} refuse déjà de démarrer avec une valeur
+ * par défaut publique (elle vaut pour ce jeton comme pour les JWT : une clé prévisible n'est jamais acceptée en
+ * production). Hors production, la valeur par défaut est tolérée (développement, tests) et un avertissement est écrit
+ * au démarrage ; un secret vide est refusé partout.
+ *
+ * <h2>Ordre des contrôles d'un envoi (POST)</h2>
+ * <ol>
+ * <li><b>taille</b> : sans état, le moins cher, d'abord ; le corps n'est jamais lu au-delà de la borne
+ * ({@link FiltreCorpsPublic}) ;</li>
+ * <li><b>jeton</b> (présent, bien formé, authentique, lié au widget, ni trop récent ni expiré) : sans état ;</li>
+ * <li><b>champ piège</b> {@code site_web} non vide : réponse 200 VIDE, sans en-tête révélateur (le robot ne doit pas
+ * apprendre qu'il a été détecté) ;</li>
+ * <li><b>débit</b>, par adresse source ET par widget : le SEUL contrôle qui garde un état, donc le dernier. Il ne
+ * compte que les envois qui ont passé les trois précédents. Conséquences voulues : une requête invalide (sans jeton,
+ * falsifiée, piège rempli) ne consomme aucun quota, donc un robot sans jeton ne peut pas bloquer une adresse partagée
+ * légitime ni inonder le compteur ; et le quota d'une victime ne peut pas être épuisé de l'extérieur, puisque la clé
+ * est l'adresse source de la connexion (jamais un en-tête fourni par le client).</li>
+ * </ol>
+ * Un envoi accepté consomme une place même si le plugin échoue ensuite.
+ *
+ * <h2>Limitation de débit</h2>
+ * Fenêtre glissante : au plus {@code limite-par-heure} envois acceptés par (adresse, widget) sur la dernière heure
+ * (défaut 10). Mémoire bornée : {@value #ENTREES_MAX} clés au plus ; au-delà, la clé la moins récemment utilisée est
+ * évincée, et les clés dont tous les envois ont plus d'une heure sont purgées régulièrement. Le compteur est local à
+ * l'instance (non partagé entre serveurs) et perdu au redémarrage.
+ *
+ * <h2>Adresse source</h2>
+ * {@link HttpServletRequest#getRemoteAddr()} tel que le serveur le calcule. Le code ne lit JAMAIS
+ * {@code X-Forwarded-For} lui-même. La configuration livrée pose {@code server.forward-headers-strategy=native} :
+ * Tomcat ({@code RemoteIpValve}) ne remplace l'adresse par celle de {@code X-Forwarded-For} que si la connexion
+ * vient d'un relais de confiance ({@code server.tomcat.remoteip.internal-proxies}, par défaut les plages privées et
+ * la boucle locale) ; une connexion directe d'un client public ne peut donc pas choisir son adresse. Si le serveur
+ * est exposé derrière un relais hors de ces plages, il faut l'y déclarer, sinon toutes les requêtes partagent
+ * l'adresse du relais (et son quota).
+ */
+@Component
+@ConditionalOnProperty(name = "app.plateforme.actif", havingValue = "true")
+public class ProtectionWidgetPublic {
+
+	private static final Logger log = LoggerFactory.getLogger(ProtectionWidgetPublic.class);
+
+	/** Motif de refus, avec son code technique (en-tête {@code X-Widget-Refus}). */
+	public enum Refus {
+		JETON_ABSENT("jeton-absent"), JETON_INVALIDE("jeton-invalide"), JETON_EXPIRE("jeton-expire"),
+		TROP_RAPIDE("trop-rapide"), DEBIT("debit"), TAILLE("taille");
+
+		private final String code;
+
+		Refus(String code) {
+			this.code = code;
+		}
+
+		public String code() {
+			return code;
+		}
+	}
+
+	static final String MESSAGE_REFUS = "Envoi refusé. Rechargez la page puis réessayez.";
+
+	static final String MESSAGE_DEBIT = "Trop d'envois, réessayez plus tard.";
+
+	/** Nom du champ de formulaire qui porte le jeton. */
+	public static final String CHAMP_JETON = "_jeton";
+
+	/** Nom du champ piège (doit rester vide : un humain ne le voit pas). */
+	public static final String CHAMP_PIEGE = "site_web";
+
+	static final String SEPARATEUR_DOMAINE = "widget-public";
+
+	/** 8 (horodatage) + 8 (sel) + 32 (HMAC). */
+	private static final int OCTETS_JETON = 48;
+
+	/** Longueur exacte d'un jeton en base64url sans remplissage. */
+	static final int LONGUEUR_JETON = 64;
+
+	private static final Pattern FORME_JETON = Pattern.compile("[A-Za-z0-9_-]{" + LONGUEUR_JETON + "}");
+
+	static final int ENTREES_MAX = 10_000;
+
+	private static final long HEURE_MS = 3_600_000L;
+
+	private static final String HMAC = "HmacSHA256";
+
+	private final byte[] cle;
+
+	private final Clock horloge;
+
+	private final long dureeVieMs;
+
+	private final long ageMinMs;
+
+	private final long tailleMax;
+
+	private final int limiteParHeure;
+
+	/**
+	 * Moteur de gabarits, résolu à la demande (au premier refus) : il dépend, via le résolveur de gabarits de plugins,
+	 * du gestionnaire de plugins puis de ce routage, donc de cette classe : le prendre au démarrage ferait une boucle.
+	 */
+	private final java.util.function.Supplier<ITemplateEngine> moteur;
+
+	private final SecureRandom hasard = new SecureRandom();
+
+	private final Limiteur limiteur;
+
+	@Autowired
+	public ProtectionWidgetPublic(
+			@Value("${app.jwt.secret:${APP_JWT_SECRET:dev-secret-key-must-be-at-least-32-bytes!!}}") String secret,
+			@Value("${app.plateforme.widget-public.limite-par-heure:10}") int limiteParHeure,
+			@Value("${app.plateforme.widget-public.duree-vie-heures:2}") long dureeVieHeures,
+			@Value("${app.plateforme.widget-public.age-min-secondes:2}") long ageMinSecondes,
+			@Value("${app.plateforme.widget-public.taille-max:16384}") long tailleMax,
+			ObjectProvider<Clock> horloge, ObjectProvider<ITemplateEngine> moteur) {
+		this(secret, limiteParHeure, dureeVieHeures * HEURE_MS, ageMinSecondes * 1000L, tailleMax,
+				horloge.getIfAvailable(Clock::systemUTC), moteur::getIfAvailable);
+	}
+
+	/** Pour les tests : durées en millisecondes, horloge et moteur fournis. */
+	ProtectionWidgetPublic(String secret, int limiteParHeure, long dureeVieMs, long ageMinMs, long tailleMax,
+			Clock horloge, java.util.function.Supplier<ITemplateEngine> moteur) {
+		if (secret == null || secret.isBlank()) {
+			throw new IllegalStateException("app.jwt.secret est vide : le jeton des widgets publics ne peut pas être signé.");
+		}
+		String bas = secret.toLowerCase(java.util.Locale.ROOT);
+		if (bas.startsWith("changeme") || bas.startsWith("dev-secret")) {
+			log.warn("Widgets publics : le secret de signature a encore sa valeur par défaut publique "
+					+ "(tolérée hors profil prod, refusée en prod au démarrage).");
+		}
+		if (limiteParHeure < 1 || dureeVieMs < 1 || ageMinMs < 0 || tailleMax < 1) {
+			throw new IllegalStateException("Réglages app.plateforme.widget-public.* invalides.");
+		}
+		this.cle = hmac(secret.getBytes(StandardCharsets.UTF_8), SEPARATEUR_DOMAINE.getBytes(StandardCharsets.UTF_8));
+		this.horloge = horloge;
+		this.dureeVieMs = dureeVieMs;
+		this.ageMinMs = ageMinMs;
+		this.tailleMax = tailleMax;
+		this.limiteParHeure = limiteParHeure;
+		this.moteur = moteur;
+		this.limiteur = new Limiteur(limiteParHeure, horloge);
+	}
+
+	long tailleMax() {
+		return tailleMax;
+	}
+
+	int nombreDeCles() {
+		return limiteur.taille();
+	}
+
+	// ---- jeton ----
+
+	/** Émet un jeton neuf lié au widget {@code <plugin>:<id>}. */
+	public String emettre(String plugin, String id) {
+		byte[] brut = new byte[OCTETS_JETON];
+		ByteBuffer tampon = ByteBuffer.wrap(brut);
+		tampon.putLong(horloge.millis());
+		byte[] sel = new byte[8];
+		hasard.nextBytes(sel);
+		tampon.put(sel);
+		tampon.put(signer(plugin, id, brut));
+		return Base64.getUrlEncoder().withoutPadding().encodeToString(brut);
+	}
+
+	/** Vide si le jeton est valable pour ce widget maintenant ; sinon le motif du refus. */
+	public Optional<Refus> verifier(String plugin, String id, String jeton) {
+		if (jeton == null || jeton.isEmpty()) {
+			return Optional.of(Refus.JETON_ABSENT);
+		}
+		if (jeton.length() != LONGUEUR_JETON || !FORME_JETON.matcher(jeton).matches()) {
+			return Optional.of(Refus.JETON_INVALIDE);
+		}
+		byte[] brut;
+		try {
+			brut = Base64.getUrlDecoder().decode(jeton);
+		}
+		catch (IllegalArgumentException e) {
+			return Optional.of(Refus.JETON_INVALIDE);
+		}
+		if (brut.length != OCTETS_JETON) {
+			return Optional.of(Refus.JETON_INVALIDE);
+		}
+		byte[] attendu = signer(plugin, id, brut);
+		byte[] recu = new byte[32];
+		System.arraycopy(brut, 16, recu, 0, 32);
+		if (!MessageDigest.isEqual(attendu, recu)) {
+			return Optional.of(Refus.JETON_INVALIDE);
+		}
+		long age = horloge.millis() - ByteBuffer.wrap(brut).getLong();
+		if (age < ageMinMs) {
+			return Optional.of(Refus.TROP_RAPIDE);
+		}
+		if (age > dureeVieMs) {
+			return Optional.of(Refus.JETON_EXPIRE);
+		}
+		return Optional.empty();
+	}
+
+	/** HMAC (clé dérivée) de {@code <plugin>:<id>}, de l'horodatage et du sel (16 premiers octets de {@code brut}). */
+	private byte[] signer(String plugin, String id, byte[] brut) {
+		byte[] widget = (plugin + ":" + id).getBytes(StandardCharsets.UTF_8);
+		byte[] donnees = new byte[widget.length + 1 + 16];
+		System.arraycopy(widget, 0, donnees, 0, widget.length);
+		donnees[widget.length] = 0;
+		System.arraycopy(brut, 0, donnees, widget.length + 1, 16);
+		return hmac(cle, donnees);
+	}
+
+	private static byte[] hmac(byte[] cle, byte[] donnees) {
+		try {
+			Mac mac = Mac.getInstance(HMAC);
+			mac.init(new SecretKeySpec(cle, HMAC));
+			return mac.doFinal(donnees);
+		}
+		catch (GeneralSecurityException e) {
+			throw new IllegalStateException("HMAC-SHA256 indisponible", e);
+		}
+	}
+
+	// ---- limitation de débit ----
+
+	/** Place prise : vide ; sinon délai conseillé avant un nouvel essai, en secondes. */
+	Optional<Long> prendrePlace(String adresse, String plugin, String id) {
+		return limiteur.prendre(adresse + "|" + plugin + ":" + id);
+	}
+
+	/**
+	 * Fenêtre glissante d'une heure par clé (au plus {@code limite} instants conservés par clé), mémoire bornée par
+	 * {@link #ENTREES_MAX} avec éviction de la clé la moins récemment utilisée.
+	 */
+	static final class Limiteur {
+
+		private final int limite;
+
+		private final Clock horloge;
+
+		private final Map<String, ArrayDeque<Long>> cles = new LinkedHashMap<>(16, 0.75f, true);
+
+		private long dernierNettoyage;
+
+		Limiteur(int limite, Clock horloge) {
+			this.limite = limite;
+			this.horloge = horloge;
+			this.dernierNettoyage = horloge.millis();
+		}
+
+		synchronized int taille() {
+			return cles.size();
+		}
+
+		synchronized Optional<Long> prendre(String cle) {
+			long maintenant = horloge.millis();
+			if (maintenant - dernierNettoyage > 60_000L || cles.size() >= ENTREES_MAX) {
+				purger(maintenant);
+			}
+			ArrayDeque<Long> instants = cles.get(cle);
+			if (instants == null) {
+				if (cles.size() >= ENTREES_MAX) {
+					Iterator<String> plusAncienne = cles.keySet().iterator();
+					plusAncienne.next();
+					plusAncienne.remove();
+				}
+				instants = new ArrayDeque<>();
+				cles.put(cle, instants);
+			}
+			while (!instants.isEmpty() && maintenant - instants.peekFirst() >= HEURE_MS) {
+				instants.removeFirst();
+			}
+			if (instants.size() >= limite) {
+				long reste = HEURE_MS - (maintenant - instants.peekFirst());
+				return Optional.of(Math.max(1L, (reste + 999L) / 1000L));
+			}
+			instants.addLast(maintenant);
+			return Optional.empty();
+		}
+
+		private void purger(long maintenant) {
+			dernierNettoyage = maintenant;
+			cles.values().removeIf(i -> i.isEmpty() || maintenant - i.peekLast() >= HEURE_MS);
+		}
+
+	}
+
+	// ---- intercepteur de la chaîne /pub ----
+
+	/** Intercepteur du widget {@code plugin}/{@code widget}, à poser sur la chaîne d'un gestionnaire {@code /pub}. */
+	HandlerInterceptor intercepteur(String plugin, WidgetPublicDeclare widget) {
+		return new HandlerInterceptor() {
+			@Override
+			public boolean preHandle(HttpServletRequest requete, HttpServletResponse reponse, Object handler)
+					throws IOException {
+				if (!"POST".equals(requete.getMethod())) {
+					return true;
+				}
+				return controlerEnvoi(plugin, widget, requete, reponse);
+			}
+
+			@Override
+			public void postHandle(HttpServletRequest requete, HttpServletResponse reponse, Object handler,
+					ModelAndView mav) {
+				if (!"GET".equals(requete.getMethod()) || mav == null || !mav.hasView() || (mav.getViewName() != null
+						&& (mav.getViewName().startsWith("redirect:") || mav.getViewName().startsWith("forward:")))) {
+					return;
+				}
+				mav.addObject("jetonPublic", emettre(plugin, widget.id()));
+				mav.addObject("urlEnvoiPublic",
+						widget.cheminEnvoi() == null ? null : RoutagePlugins.PREFIXE_PUB + plugin + widget.cheminEnvoi());
+			}
+		};
+	}
+
+	private boolean controlerEnvoi(String plugin, WidgetPublicDeclare widget, HttpServletRequest requete,
+			HttpServletResponse reponse) throws IOException {
+		// 1. Taille.
+		if (Boolean.TRUE.equals(requete.getAttribute(FiltreCorpsPublic.ATTRIBUT_DEPASSE))
+				|| FiltreCorpsPublic.longueurDeclaree(requete) > tailleMax) {
+			refuser(reponse, Refus.TAILLE);
+			return false;
+		}
+		// 2. Jeton (un seul champ _jeton : un doublon est une anomalie).
+		String[] valeurs = requete.getParameterValues(CHAMP_JETON);
+		Optional<Refus> refus = valeurs == null || valeurs.length == 0 ? Optional.of(Refus.JETON_ABSENT)
+				: valeurs.length > 1 ? Optional.of(Refus.JETON_INVALIDE) : verifier(plugin, widget.id(), valeurs[0]);
+		if (refus.isPresent()) {
+			refuser(reponse, refus.get());
+			return false;
+		}
+		// 3. Champ piège : 200 vide, aucun indice pour le robot.
+		String[] piege = requete.getParameterValues(CHAMP_PIEGE);
+		if (piege != null) {
+			for (String v : piege) {
+				if (v != null && !v.isEmpty()) {
+					reponse.setStatus(HttpServletResponse.SC_OK);
+					reponse.setHeader("Cache-Control", "no-store");
+					reponse.setContentType("text/html;charset=UTF-8");
+					return false;
+				}
+			}
+		}
+		// 4. Débit (seul contrôle avec état : en dernier).
+		Optional<Long> attente = prendrePlace(requete.getRemoteAddr(), plugin, widget.id());
+		if (attente.isPresent()) {
+			reponse.setHeader("Retry-After", Long.toString(attente.get()));
+			refuser(reponse, Refus.DEBIT);
+			return false;
+		}
+		return true;
+	}
+
+	/** Refus neutre : 200, fragment du cœur au texte fixe, jamais mis en cache, code technique en en-tête interne. */
+	private void refuser(HttpServletResponse reponse, Refus motif) throws IOException {
+		reponse.setStatus(HttpServletResponse.SC_OK);
+		reponse.setHeader("Cache-Control", "no-store");
+		reponse.setHeader("X-Widget-Refus", motif.code());
+		reponse.setContentType("text/html;charset=UTF-8");
+		reponse.setCharacterEncoding("UTF-8");
+		reponse.getWriter().write(fragmentRefus(motif == Refus.DEBIT ? MESSAGE_DEBIT : MESSAGE_REFUS));
+		reponse.getWriter().flush();
+	}
+
+	private String fragmentRefus(String message) {
+		ITemplateEngine moteur = this.moteur.get();
+		if (moteur != null) {
+			try {
+				Context ctx = new Context(java.util.Locale.FRENCH);
+				ctx.setVariable("message", message);
+				return moteur.process("socle/fragments/widget-public", Set.of("refus"), ctx);
+			}
+			catch (RuntimeException e) {
+				log.warn("Widgets publics : fragment de refus indisponible, texte de secours", e);
+			}
+		}
+		return "<div class=\"alert alert-warning widget-public-refus\" role=\"alert\">" + message.replace("'", "&#39;")
+				+ "</div>";
+	}
+
+}

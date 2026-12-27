@@ -60,6 +60,29 @@ class PasserelleWidgetsPublicsTest {
 		registre.add("app.jwt.secret", () -> UUID.randomUUID() + "-" + UUID.randomUUID().toString().substring(0, 27));
 	}
 
+	/** Horloge reglable : le jeton (age minimal, expiration) et le debit se testent sans aucun sleep. */
+	@org.springframework.boot.test.context.TestConfiguration
+	static class HorlogeConfig {
+
+		@org.springframework.context.annotation.Bean
+		@org.springframework.context.annotation.Primary
+		HorlogeMutable horlogeDeTest() {
+			return new HorlogeMutable();
+		}
+
+	}
+
+	private static final String VUE = """
+			<form method="post" th:action="${urlEnvoiPublic}">
+			<th:block th:replace="~{socle/fragments/widget-public :: champs}"></th:block>
+			<button type="submit">Envoyer</button>
+			</form>
+			""";
+
+	private static final String VUE_SEULE = """
+			<p>lecture-seule url=[[${urlEnvoiPublic}]]</p>
+			""";
+
 	private static final String CONTROLEUR_PUBLIC = """
 			package x;
 			@org.springframework.stereotype.Controller
@@ -71,7 +94,25 @@ class PasserelleWidgetsPublicsTest {
 
 			    @org.springframework.web.bind.annotation.PostMapping("/envoi")
 			    @org.springframework.web.bind.annotation.ResponseBody
-			    public String envoyer() { return "envoi-recu"; }
+			    public String envoyer() {
+			        com.logicielpourtous.site.features.plateforme.CompteurAppelsPlugin.ENVOIS.incrementAndGet();
+			        return "envoi-recu";
+			    }
+
+			    // Widget a vue : le coeur ajoute jetonPublic et urlEnvoiPublic au modele.
+			    @org.springframework.web.bind.annotation.GetMapping("/avec-vue")
+			    public String avecVue() { return "plugins/x/vue"; }
+
+			    @org.springframework.web.bind.annotation.PostMapping("/envoi-vue")
+			    @org.springframework.web.bind.annotation.ResponseBody
+			    public String envoyerVue() {
+			        com.logicielpourtous.site.features.plateforme.CompteurAppelsPlugin.ENVOIS.incrementAndGet();
+			        return "vue-recue";
+			    }
+
+			    // Widget en lecture seule (sans chemin d'envoi).
+			    @org.springframework.web.bind.annotation.GetMapping("/vue-seule")
+			    public String vueSeule() { return "plugins/x/vue-seule"; }
 
 			    // Atteignable si la verification de methode de la passerelle disparait.
 			    @org.springframework.web.bind.annotation.RequestMapping(value = "/formulaire",
@@ -88,7 +129,10 @@ class PasserelleWidgetsPublicsTest {
 			    @org.springframework.web.bind.annotation.PostMapping(value = "/strict", consumes = "application/json",
 			            params = "a=1")
 			    @org.springframework.web.bind.annotation.ResponseBody
-			    public String strict() { return "strict-servi"; }
+			    public String strict() {
+			        com.logicielpourtous.site.features.plateforme.CompteurAppelsPlugin.ENVOIS.incrementAndGet();
+			        return "strict-servi";
+			    }
 
 			    @org.springframework.web.bind.annotation.GetMapping("/tenant")
 			    @org.springframework.web.bind.annotation.ResponseBody
@@ -100,6 +144,7 @@ class PasserelleWidgetsPublicsTest {
 			    @org.springframework.web.bind.annotation.PostMapping("/laisse-tenant")
 			    @org.springframework.web.bind.annotation.ResponseBody
 			    public String laisseTenant() {
+			        com.logicielpourtous.site.features.plateforme.CompteurAppelsPlugin.ENVOIS.incrementAndGet();
 			        com.logicielpourtous.site.features.commun.TenantContext.setCurrentTenant("p_du_plugin");
 			        return "pose";
 			    }
@@ -144,6 +189,12 @@ class PasserelleWidgetsPublicsTest {
 	@Autowired
 	private RoutagePlugins routage;
 
+	@Autowired
+	private HorlogeMutable horloge;
+
+	@Autowired
+	private ProtectionWidgetPublic protection;
+
 	private PluginGeneration x;
 
 	private PluginGeneration y;
@@ -158,6 +209,8 @@ class PasserelleWidgetsPublicsTest {
 				List.of(new WidgetPublicDeclare("formulaire", "Formulaire", "/formulaire", "/envoi"),
 						new WidgetPublicDeclare("casse", "Casse", "/casse", null),
 						new WidgetPublicDeclare("strict", "Strict", "/strict-vue", "/strict"),
+						new WidgetPublicDeclare("vue", "Vue", "/avec-vue", "/envoi-vue"),
+						new WidgetPublicDeclare("vueseule", "Vue seule", "/vue-seule", null),
 						new WidgetPublicDeclare("tenant", "Tenant", "/tenant", "/laisse-tenant"),
 						// Chemin déclaré mais porté par un contrôleur NON annoté : doit rester introuvable sous /pub.
 						new WidgetPublicDeclare("liste", "Liste", "/liste", null)));
@@ -181,7 +234,8 @@ class PasserelleWidgetsPublicsTest {
 	private PluginGeneration monter(String nom, Map<String, String> sources, List<WidgetPublicDeclare> widgets)
 			throws Exception {
 		Path jar = JarDePluginDeTest.creer(dossier.resolve(nom + UUID.randomUUID()), nom, "1.0.0", Map.of(), Map.of(),
-				sources);
+				sources, "x".equals(nom) ? Map.of("templates/plugins/x/vue.html", VUE, "templates/plugins/x/vue-seule.html",
+						VUE_SEULE) : Map.of());
 		PluginGeneration gen = new PluginGeneration(nom, "1.0.0", jar);
 		gen.loader = new PluginClassLoader(gen.etiquette(), jar.toUri().toURL(), getClass().getClassLoader());
 		loaders.add(gen.loader);
@@ -232,11 +286,200 @@ class PasserelleWidgetsPublicsTest {
 	}
 
 	@Test
-	void post_declare_anonyme_sans_jeton_session_joint_le_plugin() throws Exception {
-		// Le POST n'exige PAS le jeton CSRF de session (le jeton HMAC de la tache 4 le remplacera).
+	void post_declare_anonyme_sans_jeton_est_refuse_sans_appeler_le_plugin() throws Exception {
+		// Le POST n'exige PAS le jeton CSRF de session, mais il exige le jeton signe du widget : sans lui, refus
+		// neutre (200, fragment du coeur) et le plugin n'est PAS appele.
+		int avant = CompteurAppelsPlugin.ENVOIS.get();
 		MockHttpServletResponse r = jouer(post("/pub/x/envoi")).getResponse();
 		assertThat(r.getStatus()).isEqualTo(200);
-		assertThat(r.getContentAsString()).isEqualTo("envoi-recu");
+		assertThat(r.getHeader("X-Widget-Refus")).isEqualTo("jeton-absent");
+		assertThat(r.getContentAsString()).contains("alert").doesNotContain("envoi-recu");
+		assertThat(CompteurAppelsPlugin.ENVOIS.get()).isEqualTo(avant);
+	}
+
+	// ---- protection de l'envoi anonyme (jeton, piege, debit, taille) ----
+
+	private static final java.util.concurrent.atomic.AtomicInteger ADRESSES = new java.util.concurrent.atomic.AtomicInteger();
+
+	/** Adresse source neuve (le compteur de debit est partage par tout le contexte de test). */
+	private static String adresseNeuve() {
+		int n = ADRESSES.incrementAndGet();
+		return "10.7." + (n >> 8 & 255) + "." + (n & 255);
+	}
+
+	/** Jeton emis pour le widget, rendu assez ancien pour l'age minimal. */
+	private String jetonPret(String widget) {
+		String jeton = protection.emettre("x", widget);
+		horloge.avancer(java.time.Duration.ofSeconds(3));
+		return jeton;
+	}
+
+	private static MockHttpServletRequestBuilder envoi(String uri, String adresse, String corps) {
+		return post(uri).with(r -> {
+			r.setRemoteAddr(adresse);
+			return r;
+		}).contentType(org.springframework.http.MediaType.APPLICATION_FORM_URLENCODED).content(corps);
+	}
+
+	private static String corps(String jeton, String piege) {
+		return "_jeton=" + jeton + "&site_web=" + piege + "&nom=Alice";
+	}
+
+	private void assertRefusNeutre(MockHttpServletResponse r, String code) throws Exception {
+		assertThat(r.getStatus()).isEqualTo(200);
+		assertThat(r.getHeader("X-Widget-Refus")).isEqualTo(code);
+		assertThat(r.getHeader("Cache-Control")).isEqualTo("no-store");
+		assertThat(r.getContentType()).isEqualTo("text/html;charset=UTF-8");
+		assertThat(r.getContentAsString()).contains("alert").doesNotContain("envoi-recu").doesNotContain("x.Formulaire");
+		assertThat(r.getHeaders("Set-Cookie")).isEmpty();
+	}
+
+	@Test
+	void post_avec_jeton_valide_appelle_le_plugin_exactement_une_fois() throws Exception {
+		int avant = CompteurAppelsPlugin.ENVOIS.get();
+		MvcResult res = jouer(envoi("/pub/x/envoi", adresseNeuve(), corps(jetonPret("formulaire"), "")));
+		aucuneSession(res);
+		assertThat(res.getResponse().getStatus()).isEqualTo(200);
+		assertThat(res.getResponse().getContentAsString()).isEqualTo("envoi-recu");
+		assertThat(res.getResponse().getHeader("X-Widget-Refus")).isNull();
+		assertThat(CompteurAppelsPlugin.ENVOIS.get()).isEqualTo(avant + 1);
+	}
+
+	@Test
+	void post_sans_champ_jeton_falsifie_d_un_autre_widget_expire_ou_trop_recent_est_refuse_sans_appel()
+			throws Exception {
+		int avant = CompteurAppelsPlugin.ENVOIS.get();
+		String adresse = adresseNeuve();
+		MockHttpServletResponse r = jouer(envoi("/pub/x/envoi", adresse, "nom=Alice")).getResponse();
+		assertRefusNeutre(r, "jeton-absent");
+
+		String bon = jetonPret("formulaire");
+		String faux = bon.substring(0, 63) + (bon.endsWith("A") ? "B" : "A");
+		assertRefusNeutre(jouer(envoi("/pub/x/envoi", adresse, corps(faux, ""))).getResponse(), "jeton-invalide");
+
+		// Jeton valide mais d'un AUTRE widget du meme plugin, puis d'un autre plugin.
+		assertRefusNeutre(jouer(envoi("/pub/x/envoi", adresse, corps(jetonPret("vue"), ""))).getResponse(),
+				"jeton-invalide");
+		String autrePlugin = protection.emettre("y", "formulaire");
+		horloge.avancer(java.time.Duration.ofSeconds(3));
+		assertRefusNeutre(jouer(envoi("/pub/x/envoi", adresse, corps(autrePlugin, ""))).getResponse(),
+				"jeton-invalide");
+
+		String recent = protection.emettre("x", "formulaire");
+		assertRefusNeutre(jouer(envoi("/pub/x/envoi", adresse, corps(recent, ""))).getResponse(), "trop-rapide");
+
+		horloge.avancer(java.time.Duration.ofHours(3));
+		assertRefusNeutre(jouer(envoi("/pub/x/envoi", adresse, corps(bon, ""))).getResponse(), "jeton-expire");
+
+		assertThat(CompteurAppelsPlugin.ENVOIS.get()).isEqualTo(avant);
+	}
+
+	@Test
+	void champ_piege_rempli_donne_200_vide_et_n_appelle_pas_le_plugin() throws Exception {
+		int avant = CompteurAppelsPlugin.ENVOIS.get();
+		MvcResult res = jouer(envoi("/pub/x/envoi", adresseNeuve(), corps(jetonPret("formulaire"), "http%3A%2F%2Fspam")));
+		aucuneSession(res);
+		assertThat(res.getResponse().getStatus()).isEqualTo(200);
+		assertThat(res.getResponse().getContentAsString()).isEmpty();
+		assertThat(res.getResponse().getHeader("X-Widget-Refus")).isNull();
+		assertThat(CompteurAppelsPlugin.ENVOIS.get()).isEqualTo(avant);
+	}
+
+	@Test
+	void onzieme_envoi_de_l_heure_est_refuse_puis_le_quota_revient() throws Exception {
+		String adresse = adresseNeuve();
+		String jeton = jetonPret("formulaire");
+		int avant = CompteurAppelsPlugin.ENVOIS.get();
+		for (int i = 0; i < 10; i++) {
+			assertThat(jouer(envoi("/pub/x/envoi", adresse, corps(jeton, ""))).getResponse().getContentAsString())
+				.as("envoi " + (i + 1)).isEqualTo("envoi-recu");
+		}
+		MockHttpServletResponse r = jouer(envoi("/pub/x/envoi", adresse, corps(jeton, ""))).getResponse();
+		assertRefusNeutre(r, "debit");
+		assertThat(r.getContentAsString()).contains("Trop d&#39;envois");
+		assertThat(Long.parseLong(r.getHeader("Retry-After"))).isBetween(1L, 3600L);
+		assertThat(CompteurAppelsPlugin.ENVOIS.get()).isEqualTo(avant + 10);
+		// Autre adresse : non bloquee. Autre widget (meme adresse) : non bloque.
+		assertThat(jouer(envoi("/pub/x/envoi", adresseNeuve(), corps(jeton, ""))).getResponse().getContentAsString())
+			.isEqualTo("envoi-recu");
+		assertThat(jouer(envoi("/pub/x/envoi-vue", adresse, corps(jetonPret("vue"), ""))).getResponse()
+			.getContentAsString()).isEqualTo("vue-recue");
+		// Une heure plus tard (horloge) : quota remis a zero.
+		horloge.avancer(java.time.Duration.ofHours(1));
+		assertThat(jouer(envoi("/pub/x/envoi", adresse, corps(jeton, ""))).getResponse().getContentAsString())
+			.isEqualTo("envoi-recu");
+	}
+
+	@Test
+	void corps_de_plus_de_16_ko_est_refuse_avec_ou_sans_content_length() throws Exception {
+		int avant = CompteurAppelsPlugin.ENVOIS.get();
+		String jeton = jetonPret("formulaire");
+		String gros = corps(jeton, "") + "&remplissage=" + "a".repeat(20_000);
+		// Avec Content-Length annonce.
+		MockHttpServletResponse avec = jouer(envoi("/pub/x/envoi", adresseNeuve(), gros)
+			.header("Content-Length", gros.getBytes(java.nio.charset.StandardCharsets.UTF_8).length)).getResponse();
+		assertRefusNeutre(avec, "taille");
+		// Sans Content-Length (corps en morceaux).
+		MockHttpServletResponse sans = jouer(envoi("/pub/x/envoi", adresseNeuve(), gros)
+			.header("Transfer-Encoding", "chunked")).getResponse();
+		assertRefusNeutre(sans, "taille");
+		// Content-Length mensonger (petit) mais corps reel enorme : la lecture bornee le refuse aussi.
+		MockHttpServletResponse ment = jouer(envoi("/pub/x/envoi", adresseNeuve(), gros).header("Content-Length", 100))
+			.getResponse();
+		assertRefusNeutre(ment, "taille");
+		assertThat(CompteurAppelsPlugin.ENVOIS.get()).isEqualTo(avant);
+	}
+
+	@Test
+	void jeton_reutilisable_pendant_sa_validite() throws Exception {
+		int avant = CompteurAppelsPlugin.ENVOIS.get();
+		String jeton = jetonPret("formulaire");
+		String adresse = adresseNeuve();
+		assertThat(jouer(envoi("/pub/x/envoi", adresse, corps(jeton, ""))).getResponse().getContentAsString())
+			.isEqualTo("envoi-recu");
+		horloge.avancer(java.time.Duration.ofMinutes(30));
+		assertThat(jouer(envoi("/pub/x/envoi", adresse, corps(jeton, ""))).getResponse().getContentAsString())
+			.isEqualTo("envoi-recu");
+		assertThat(CompteurAppelsPlugin.ENVOIS.get()).isEqualTo(avant + 2);
+	}
+
+	@Test
+	void l_affichage_rend_un_jeton_neuf_a_chaque_fois_et_le_champ_piege() throws Exception {
+		String a = jouer(get("/pub/x/avec-vue")).getResponse().getContentAsString();
+		String b = jouer(get("/pub/x/avec-vue")).getResponse().getContentAsString();
+		java.util.regex.Pattern motif = java.util.regex.Pattern.compile("name=\"_jeton\" value=\"([A-Za-z0-9_-]{64})\"");
+		java.util.regex.Matcher ma = motif.matcher(a);
+		java.util.regex.Matcher mb = motif.matcher(b);
+		assertThat(ma.find()).as(a).isTrue();
+		assertThat(mb.find()).isTrue();
+		assertThat(ma.group(1)).isNotEqualTo(mb.group(1));
+		assertThat(a).contains("action=\"/pub/x/envoi-vue\"").contains("name=\"site_web\"")
+			.contains("tabindex=\"-1\"").contains("autocomplete=\"off\"").contains("aria-hidden=\"true\"");
+		// Le jeton rendu est celui qu'accepte l'envoi (apres l'age minimal) : boucle complete GET puis POST.
+		horloge.avancer(java.time.Duration.ofSeconds(3));
+		int avant = CompteurAppelsPlugin.ENVOIS.get();
+		assertThat(jouer(envoi("/pub/x/envoi-vue", adresseNeuve(), corps(ma.group(1), ""))).getResponse()
+			.getContentAsString()).isEqualTo("vue-recue");
+		assertThat(CompteurAppelsPlugin.ENVOIS.get()).isEqualTo(avant + 1);
+	}
+
+	@Test
+	void widget_sans_chemin_d_envoi_n_a_pas_d_url_et_son_post_reste_404() throws Exception {
+		String html = jouer(get("/pub/x/vue-seule")).getResponse().getContentAsString();
+		assertThat(html).contains("lecture-seule url=</p>").doesNotContain("/pub/x");
+		assertThat(jouer(post("/pub/x/vue-seule")).getResponse().getStatus()).isEqualTo(404);
+		assertThat(jouer(envoi("/pub/x/vue-seule", adresseNeuve(), corps(jetonPret("vueseule"), ""))).getResponse()
+			.getStatus()).isEqualTo(404);
+	}
+
+	@Test
+	void p_exige_toujours_le_csrf_de_session() throws Exception {
+		// La protection de /pub (jeton signe, sans session) ne desarme jamais le CSRF des pages /p.
+		assertThat(jouer(post("/p/x/envoi-vue").with(user("u").roles("USER"))).getResponse().getStatus())
+			.isEqualTo(403);
+		assertThat(jouer(post("/p/x/envoi-vue").with(user("u").roles("USER")).with(
+				org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
+				.getResponse().getStatus()).isNotEqualTo(403);
 	}
 
 	@Test
@@ -470,8 +713,12 @@ class PasserelleWidgetsPublicsTest {
 			assertThat(r.getResponse().getContentAsString()).isEqualTo(neutre.getResponse().getContentAsString());
 			aucuneSession(r);
 		}
-		assertThat(jouer(post("/pub/x/strict").contentType("application/json").param("a", "1")).getResponse()
-				.getContentAsString()).isEqualTo("strict-servi");
+		// Corps JSON : le jeton voyage dans la chaine de requete (le corps n'est pas un formulaire).
+		assertThat(jouer(post("/pub/x/strict?a=1&_jeton=" + jetonPret("strict")).contentType("application/json")
+				.with(r -> {
+					r.setRemoteAddr(adresseNeuve());
+					return r;
+				})).getResponse().getContentAsString()).isEqualTo("strict-servi");
 	}
 
 	@Test
@@ -537,7 +784,8 @@ class PasserelleWidgetsPublicsTest {
 	void un_widget_qui_pose_un_tenant_ne_le_laisse_pas_sur_le_thread() throws Exception {
 		// (b)
 		com.logicielpourtous.site.features.commun.TenantContext.clear();
-		assertThat(jouer(post("/pub/x/laisse-tenant")).getResponse().getContentAsString()).isEqualTo("pose");
+		assertThat(jouer(envoi("/pub/x/laisse-tenant", adresseNeuve(), corps(jetonPret("tenant"), ""))).getResponse()
+				.getContentAsString()).isEqualTo("pose");
 		assertThat(com.logicielpourtous.site.features.commun.TenantContext.getCurrentTenant()).isNull();
 	}
 

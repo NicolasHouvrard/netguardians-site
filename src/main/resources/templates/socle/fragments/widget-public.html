@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--
+  Widgets publics de plugins (passerelle /pub, envoi anonyme).
+  champs : à placer DANS le <form> du widget (le formulaire poste vers ${urlEnvoiPublic}). Le jeton ${jetonPublic}
+  est émis par le cœur à chaque affichage ; sans lui l'envoi est refusé avant d'atteindre le plugin. Le champ
+  « site_web » est un piège : masqué pour les humains, il doit rester vide.
+  refus : réponse neutre du cœur à un envoi refusé (texte fixe fourni par le cœur).
+-->
+<th:block th:fragment="champs">
+    <input type="hidden" name="_jeton" th:value="${jetonPublic}">
+    <input type="text" name="site_web" class="widget-public-piege" tabindex="-1" autocomplete="off"
+           aria-hidden="true" value="">
+</th:block>
+<div th:fragment="refus(message)" class="alert alert-warning widget-public-refus" role="alert"
+     th:text="${message}">Envoi refusé. Rechargez la page puis réessayez.</div>
+</body>
+</html>

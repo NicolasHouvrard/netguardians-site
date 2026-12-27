@@ -69,9 +69,10 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
  * ({@code ;}, {@code %}, {@code ..}, {@code //}, antislash) est refusée sur le chemin BRUT avant de chercher un
  * gestionnaire, et la comparaison est exacte (sensible à la casse, sans barre finale).
  * <p>
- * <b>TODO de livraison : cette passerelle NE DOIT PAS être livrée (poussée, déployée) sans la tâche 4</b> (jeton HMAC,
- * limitation de débit, taille maximale du corps). Tant qu'elle manque, un POST déclaré est joignable anonymement sans
- * aucune protection d'abus.
+ * <b>Protection de l'envoi anonyme</b> ({@link ProtectionWidgetPublic}, {@link FiltreCorpsPublic}) : chaque POST est
+ * contrôlé AVANT le plugin (taille, jeton signé lié au widget, champ piège, débit) et refusé en 200 neutre sinon. Sans
+ * ce composant (contexte sans protection), un POST {@code /pub} n'est PAS servi (404) : la passerelle ne s'ouvre
+ * jamais sans protection.
  */
 @Component
 @ConditionalOnProperty(name = "app.plateforme.actif", havingValue = "true")
@@ -127,6 +128,14 @@ public class RoutagePlugins implements HandlerMapping, Ordered {
 	void setGardesPages(
 			@org.springframework.beans.factory.annotation.Qualifier("interceptorPagesPlugins") org.springframework.beans.factory.ObjectProvider<HandlerInterceptor> gardes) {
 		this.gardesPages = gardes.getIfAvailable();
+	}
+
+	/** Protection de l'envoi anonyme des widgets publics ; {@code null} : les POST {@code /pub} ne sont pas servis. */
+	private ProtectionWidgetPublic protectionPublique;
+
+	@org.springframework.beans.factory.annotation.Autowired
+	void setProtectionPublique(org.springframework.beans.factory.ObjectProvider<ProtectionWidgetPublic> protection) {
+		this.protectionPublique = protection.getIfAvailable();
 	}
 
 	private final Map<String, PluginGeneration> routes = new ConcurrentHashMap<>();
@@ -303,8 +312,14 @@ public class RoutagePlugins implements HandlerMapping, Ordered {
 		// Seule la generation annoncee (et comptee) par FiltreEnVol peut servir la requete (voir plus bas).
 		PluginGeneration gen = requete.getAttribute(ATTRIBUT_GENERATION) instanceof PluginGeneration annoncee
 				&& annoncee.nom.equals(nom) ? annoncee : null;
-		if (gen == null || gen.mapping == null || !declare(gen.manifeste(), requete.getMethod(), sousChemin)) {
+		WidgetPublicDeclare widget = gen == null || gen.mapping == null ? null
+				: trouver(gen.manifeste(), requete.getMethod(), sousChemin);
+		if (widget == null) {
 			return null;
+		}
+		ProtectionWidgetPublic protection = protectionPublique;
+		if (protection == null && "POST".equals(requete.getMethod())) {
+			return null; // jamais d'envoi anonyme sans protection
 		}
 		HandlerExecutionChain chaine;
 		try {
@@ -325,6 +340,10 @@ public class RoutagePlugins implements HandlerMapping, Ordered {
 			return null;
 		}
 		String etiquette = gen.etiquette();
+		if (protection != null) {
+			// Protection (jeton, piege, debit, taille) : apres le nettoyage du tenant ci-dessous, avant le plugin.
+			chaine.addInterceptor(0, protection.intercepteur(nom, widget));
+		}
 		// AUCUNE garde de pages : ni tenant, ni mot de passe temporaire, ni session. /pub n'a JAMAIS de contexte de
 		// tenant : /pub/** est exclu du TenantInterceptor du coeur, donc c'est cet intercepteur (en premier) qui vide le
 		// ThreadLocal avant le plugin (valeur laissee par une requete precedente du thread, ou posee plus tot dans la
@@ -376,18 +395,21 @@ public class RoutagePlugins implements HandlerMapping, Ordered {
 		return true;
 	}
 
-	/** {@code sousChemin} (commençant par {@code /}) est EXACTEMENT un chemin déclaré pour cette méthode. */
-	private static boolean declare(ManifestePlugin manifeste, String methode, String sousChemin) {
+	/**
+	 * Le widget dont {@code sousChemin} (commençant par {@code /}) est EXACTEMENT le chemin déclaré pour cette méthode
+	 * (le premier déclaré si deux widgets partageaient un chemin), ou {@code null}.
+	 */
+	private static WidgetPublicDeclare trouver(ManifestePlugin manifeste, String methode, String sousChemin) {
 		if (manifeste == null || manifeste.widgetsPublics() == null || sousChemin.isEmpty()) {
-			return false;
+			return null;
 		}
 		for (WidgetPublicDeclare w : manifeste.widgetsPublics()) {
 			if ("GET".equals(methode) && sousChemin.equals(w.cheminAffichage())
 					|| "POST".equals(methode) && w.cheminEnvoi() != null && sousChemin.equals(w.cheminEnvoi())) {
-				return true;
+				return w;
 			}
 		}
-		return false;
+		return null;
 	}
 
 	@Override
