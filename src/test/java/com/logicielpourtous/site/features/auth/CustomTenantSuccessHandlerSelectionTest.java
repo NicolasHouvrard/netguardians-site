@@ -94,6 +94,8 @@ class CustomTenantSuccessHandlerSelectionTest {
         handler.onAuthenticationSuccess(req, resp, auth(enAttente));
 
         assertThat(resp.getRedirectedUrl()).isEqualTo("/choisir-societe");
+        // Le drapeau d'arrivee n'est pose qu'apres le choix de societe, pas avant.
+        assertThat(req.getSession().getAttribute(CustomTenantSuccessHandler.ACCUEIL_APRES_CONNEXION)).isNull();
         assertThat(req.getSession().getAttribute("CURRENT_TENANT_ID")).isNull();
         assertThat(TenantContext.getCurrentTenant()).isNull();
         assertThat(resp.getCookie("_intra_jwt")).isNull();
@@ -145,10 +147,26 @@ class CustomTenantSuccessHandlerSelectionTest {
         handler.onAuthenticationSuccess(req, resp, auth(seul));
 
         assertThat(resp.getRedirectedUrl()).isEqualTo("/accueil");
+        assertThat(req.getSession().getAttribute(CustomTenantSuccessHandler.ACCUEIL_APRES_CONNEXION))
+                .isEqualTo(Boolean.TRUE);
         assertThat(req.getSession().getAttribute("CURRENT_TENANT_ID")).isEqualTo("schema_fiche");
         assertThat(resp.getCookie("_intra_jwt")).isNotNull();
         // Task 4 : une seule societe, jeton d'avant (sans revendication de societe).
         assertThat(resp.getCookie("_intra_jwt").getValue()).isEqualTo("jeton");
+    }
+
+    @Test
+    void motDePasseAChanger_neposePasLeDrapeauDArrivee() throws Exception {
+        user.setMustChangePassword(true);
+        CustomUserDetails seul = new CustomUserDetails(user);
+        when(userDetailsService.loadUserByUsername("p@exemple.fr")).thenReturn(seul);
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+
+        handler.onAuthenticationSuccess(req, resp, auth(seul));
+
+        assertThat(resp.getRedirectedUrl()).isEqualTo("/change-password");
+        assertThat(req.getSession().getAttribute(CustomTenantSuccessHandler.ACCUEIL_APRES_CONNEXION)).isNull();
     }
 
     @Test

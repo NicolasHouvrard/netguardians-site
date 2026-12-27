@@ -163,6 +163,8 @@ class ChoixSocieteControllerTest {
         MockHttpSession session = (MockHttpSession) r.getRequest().getSession(false);
         assertThat(session).isNotNull();
         assertThat(session.getAttribute("CURRENT_TENANT_ID")).isEqualTo(alpha.getSchemaName());
+        // Fin de connexion : drapeau d'arrivee pose pour que l'accueil rejoigne la page choisie.
+        assertThat(session.getAttribute(CustomTenantSuccessHandler.ACCUEIL_APRES_CONNEXION)).isEqualTo(Boolean.TRUE);
         CustomUserDetails actif = principalDeSession(session);
         assertThat(actif.selectionRequise()).isFalse();
         assertThat(actif.appartenanceActiveId()).isEqualTo(idAlpha);

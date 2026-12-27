@@ -124,8 +124,13 @@ public class ChoixSocieteController {
         TenantContext.setCurrentTenant(schema);
         // Meme suite qu'une connexion d'un compte qui a une societe (mot de passe, accueil par droits,
         // cookie _intra_jwt pour admin/ESN), avec des jetons portant la societe choisie.
-        return "redirect:" + successHandler.destinationApresConnexion(response, choisi,
+        String destination = successHandler.destinationApresConnexion(response, choisi,
                 doitChangerMotDePasse, compteUnique);
+        if ("/accueil".equals(destination)) {
+            // Posé après le vidage de la session : le choix de société est la fin de la connexion.
+            successHandler.marquerAccueilApresConnexion(request);
+        }
+        return "redirect:" + destination;
     }
 
     /**

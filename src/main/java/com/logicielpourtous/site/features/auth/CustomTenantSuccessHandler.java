@@ -26,6 +26,13 @@ import java.util.List;
 @Component
 public class CustomTenantSuccessHandler implements AuthenticationSuccessHandler {
 
+    /**
+     * Drapeau de session « la personne vient de se connecter » : lu et retiré par l'accueil, qui peut alors
+     * rediriger vers la page d'accueil choisie par le compte. Posé par la connexion et par le choix de société,
+     * jamais pour une destination autre que {@code /accueil}.
+     */
+    public static final String ACCUEIL_APRES_CONNEXION = "ACCUEIL_APRES_CONNEXION";
+
     private final UserRepository          userRepository;
     private final CustomUserDetailsService userDetailsService;
     private final JwtTokenProvider        jwtTokenProvider;
@@ -113,8 +120,17 @@ public class CustomTenantSuccessHandler implements AuthenticationSuccessHandler 
         }
         boolean compteUnique = Boolean.TRUE.equals(
                 request.getSession().getAttribute(CompteUniqueLogoutHandler.COMPTE_UNIQUE));
-        response.sendRedirect(destinationApresConnexion(response, userDetails, user.isMustChangePassword(),
-                compteUnique));
+        String destination = destinationApresConnexion(response, userDetails, user.isMustChangePassword(),
+                compteUnique);
+        if ("/accueil".equals(destination)) {
+            marquerAccueilApresConnexion(request);
+        }
+        response.sendRedirect(destination);
+    }
+
+    /** Pose le drapeau « arrivée juste après la connexion » en session (voir {@link #ACCUEIL_APRES_CONNEXION}). */
+    public void marquerAccueilApresConnexion(HttpServletRequest requete) {
+        requete.getSession().setAttribute(ACCUEIL_APRES_CONNEXION, Boolean.TRUE);
     }
 
     /** Comme la variante a quatre arguments, pour une session qui n'a pas ete ouverte par Authelia. */

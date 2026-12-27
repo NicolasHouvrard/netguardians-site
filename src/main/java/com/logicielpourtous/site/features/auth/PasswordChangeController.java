@@ -54,7 +54,12 @@ public class PasswordChangeController {
         user.setPassword(passwordEncoder.encode(password));
         user.setMustChangePassword(false);
         userRepository.save(user);
+        // Changement imposé à la connexion : l'accueil qui suit est l'arrivée après la connexion (page choisie).
+        boolean imposeALaConnexion = Boolean.TRUE.equals(session.getAttribute("MUST_CHANGE_PASSWORD"));
         session.removeAttribute("MUST_CHANGE_PASSWORD");
+        if (imposeALaConnexion) {
+            session.setAttribute(CustomTenantSuccessHandler.ACCUEIL_APRES_CONNEXION, Boolean.TRUE);
+        }
 
         ra.addFlashAttribute("successMessage", "Mot de passe modifié avec succès.");
         return "redirect:/accueil";

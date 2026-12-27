@@ -4,10 +4,12 @@ import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
 
+import com.logicielpourtous.site.features.auth.CustomTenantSuccessHandler;
 import com.logicielpourtous.site.features.commun.HtmxRequetes;
 import com.logicielpourtous.site.features.commun.PageAccueilCompte;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Controller;
@@ -43,7 +45,14 @@ public class AccueilController {
 			@ModelAttribute(name = "apps", binding = false) Apps apps, Model model) {
 		// Seule la valeur exacte « client » filtre ; toute autre valeur est ignorée et n'est jamais renvoyée.
 		boolean espaceClient = "client".equals(espace);
-		remplirGrille(model, apps, q, espaceClient, adresseChoisie());
+		// Le drapeau de connexion est toujours consommé, redirection ou non : il ne vaut que pour la première visite.
+		boolean apresConnexion = consommerDrapeauConnexion(requete);
+		String adresse = adresseChoisie();
+		if (apresConnexion && q.isEmpty() && espace == null && !HtmxRequetes.fragmentSeulement(requete)
+				&& adresseAutorisee(adresse, apps)) {
+			return "redirect:" + adresse;
+		}
+		remplirGrille(model, apps, q, espaceClient, adresse);
 		if (HtmxRequetes.fragmentSeulement(requete)) {
 			return "socle/accueil :: grille";
 		}
@@ -51,6 +60,34 @@ public class AccueilController {
 		model.addAttribute("titre", titre);
 		model.addAttribute("moduleActif", titre);
 		return "socle/accueil";
+	}
+
+	/** Lit puis retire le drapeau « juste après la connexion » ; la session n'est jamais créée ici. */
+	private static boolean consommerDrapeauConnexion(HttpServletRequest requete) {
+		HttpSession session = requete.getSession(false);
+		if (session == null) {
+			return false;
+		}
+		try {
+			boolean pose = Boolean.TRUE.equals(session.getAttribute(CustomTenantSuccessHandler.ACCUEIL_APRES_CONNEXION));
+			session.removeAttribute(CustomTenantSuccessHandler.ACCUEIL_APRES_CONNEXION);
+			return pose;
+		}
+		catch (IllegalStateException e) {
+			// Session invalidée entre-temps : pas de redirection.
+			return false;
+		}
+	}
+
+	/** Vrai si l'adresse est celle d'une tuile visible et de forme sûre ; toute erreur donne faux (grille). */
+	private static boolean adresseAutorisee(String adresse, Apps apps) {
+		try {
+			return PageAccueilController.adresseAutorisee(adresse, apps);
+		}
+		catch (RuntimeException e) {
+			log.warn("Accueil : validation de la page d'accueil choisie en échec", e);
+			return false;
+		}
 	}
 
 	/** Adresse choisie par le compte ; {@code null} si rien n'est choisi ou si la lecture échoue (jamais d'erreur). */
