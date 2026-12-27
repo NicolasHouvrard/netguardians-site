@@ -20,11 +20,13 @@ class MigrationV38Test {
     @Autowired private JdbcTemplate jdbc;
 
     private long nouvelUtilisateur() {
-        Long tenant = jdbc.queryForObject("SELECT id FROM tenants ORDER BY id LIMIT 1", Long.class);
-        if (tenant == null) {
+        // queryForObject lève une exception sur zéro ligne (base neuve, comme en CI) : on lit une liste.
+        java.util.List<Long> tenants = jdbc.queryForList("SELECT id FROM tenants ORDER BY id LIMIT 1", Long.class);
+        if (tenants.isEmpty()) {
             jdbc.update("INSERT INTO tenants (name, schema_name) VALUES ('t', ?)", "t_" + UUID.randomUUID());
-            tenant = jdbc.queryForObject("SELECT id FROM tenants ORDER BY id LIMIT 1", Long.class);
+            tenants = jdbc.queryForList("SELECT id FROM tenants ORDER BY id LIMIT 1", Long.class);
         }
+        Long tenant = tenants.get(0);
         return jdbc.queryForObject("INSERT INTO users (email, password, tenant_id, active) VALUES (?, 'x', ?, true) RETURNING id",
                 Long.class, "v38-" + UUID.randomUUID() + "@x.org", tenant);
     }
