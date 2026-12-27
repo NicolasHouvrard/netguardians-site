@@ -68,13 +68,23 @@ import org.thymeleaf.context.Context;
  * Un envoi accepté consomme une place même si le plugin échoue ensuite.
  *
  * <h2>Limitation de débit</h2>
- * Fenêtre glissante, deux plafonds appliqués ENSEMBLE (un envoi n'est compté que si les deux l'acceptent) :
+ * Fenêtre glissante, trois plafonds appliqués ENSEMBLE (un envoi n'est compté que si les trois l'acceptent) :
  * <ul>
+ * <li>au plus {@code limite-par-bloc-48-par-heure} envois acceptés par bloc IPv6 /48 et par widget (défaut 30) : niveau
+ * intermédiaire entre l'adresse et le widget, car un opérateur reçoit au moins un /48 (65 536 blocs /64) ; l'IPv4
+ * n'a pas de niveau intermédiaire (sa clé est déjà l'adresse entière) ;</li>
  * <li>au plus {@code limite-par-heure} envois acceptés par (adresse normalisée, widget) sur la dernière heure
  * (défaut 10) ;</li>
  * <li>au plus {@code limite-globale-par-heure} envois acceptés par widget, toutes adresses confondues (défaut 200) :
- * c'est la borne qui reste quand l'espace d'adresses de l'appelant est trop vaste pour être compté (IPv6).</li>
+ * c'est la borne qui reste quand l'espace d'adresses de l'appelant est trop vaste pour être compté (IPv6).
+ * Ce plafond PROTÈGE LE PLUGIN contre un flot ; en contrepartie, un appelant qui dispose de très nombreuses adresses peut
+ * le saturer et refuser ainsi les visiteurs légitimes du widget jusqu'à la fin de la fenêtre (compromis assumé). Pour
+ * l'exploitation, un avertissement {@code plafond global atteint pour <plugin>:<id>} est écrit au journal, au plus une
+ * fois par minute et par widget, sans adresse ni contenu.</li>
  * </ul>
+ * Un refus ne crée ni ne modifie aucune entrée des compteurs et ne consomme aucune place d'aucun plafond ; l'acceptation
+ * enregistre les trois ensemble. Les compteurs globaux sont dans une table à part, jamais évincée par des adresses
+ * (bornée à {@value #WIDGETS_MAX} widgets distincts, refus fermé au-delà).
  * Adresse normalisée ({@link #cleAdresse}) : IPv4 telle quelle ; IPv6 « IPv4-mappée » ramenée à son IPv4 ; autre IPv6
  * réduite à son préfixe /64 (un abonné reçoit un /64 entier : compter l'adresse complète ne limiterait rien) ; adresse
  * illisible : clé fixe {@code inconnue}. Aucune résolution de nom n'est jamais faite.
@@ -137,6 +147,9 @@ public class ProtectionWidgetPublic {
 
 	static final int ENTREES_MAX = 10_000;
 
+	/** Widgets distincts suivis par le plafond global (garde-fou large ; au-delà, refus fermé). */
+	static final int WIDGETS_MAX = 1000;
+
 	private static final long HEURE_MS = 3_600_000L;
 
 	private static final String HMAC = "HmacSHA256";
@@ -166,6 +179,8 @@ public class ProtectionWidgetPublic {
 
 	private final int limiteGlobaleParHeure;
 
+	private final int limiteBloc48ParHeure;
+
 	private final Limiteur limiteur;
 
 	@Autowired
@@ -173,16 +188,17 @@ public class ProtectionWidgetPublic {
 			@Value("${app.jwt.secret:${APP_JWT_SECRET:dev-secret-key-must-be-at-least-32-bytes!!}}") String secret,
 			@Value("${app.plateforme.widget-public.limite-par-heure:10}") int limiteParHeure,
 			@Value("${app.plateforme.widget-public.limite-globale-par-heure:200}") int limiteGlobaleParHeure,
+			@Value("${app.plateforme.widget-public.limite-par-bloc-48-par-heure:30}") int limiteBloc48ParHeure,
 			@Value("${app.plateforme.widget-public.duree-vie-heures:2}") long dureeVieHeures,
 			@Value("${app.plateforme.widget-public.age-min-secondes:2}") long ageMinSecondes,
 			@Value("${app.plateforme.widget-public.taille-max:16384}") long tailleMax,
 			ObjectProvider<Clock> horloge, ObjectProvider<ITemplateEngine> moteur) {
-		this(secret, limiteParHeure, limiteGlobaleParHeure, dureeVieHeures * HEURE_MS, ageMinSecondes * 1000L, tailleMax,
+		this(secret, limiteParHeure, limiteGlobaleParHeure, limiteBloc48ParHeure, dureeVieHeures * HEURE_MS, ageMinSecondes * 1000L, tailleMax,
 				horloge.getIfAvailable(Clock::systemUTC), moteur::getIfAvailable);
 	}
 
 	/** Pour les tests : durées en millisecondes, horloge et moteur fournis. */
-	ProtectionWidgetPublic(String secret, int limiteParHeure, int limiteGlobaleParHeure, long dureeVieMs, long ageMinMs, long tailleMax,
+	ProtectionWidgetPublic(String secret, int limiteParHeure, int limiteGlobaleParHeure, int limiteBloc48ParHeure, long dureeVieMs, long ageMinMs, long tailleMax,
 			Clock horloge, java.util.function.Supplier<ITemplateEngine> moteur) {
 		if (secret == null || secret.isBlank()) {
 			throw new IllegalStateException("app.jwt.secret est vide : le jeton des widgets publics ne peut pas être signé.");
@@ -192,7 +208,7 @@ public class ProtectionWidgetPublic {
 			log.warn("Widgets publics : le secret de signature a encore sa valeur par défaut publique "
 					+ "(tolérée hors profil prod, refusée en prod au démarrage).");
 		}
-		if (limiteParHeure < 1 || limiteGlobaleParHeure < 1 || dureeVieMs < 1 || ageMinMs < 0 || tailleMax < 1) {
+		if (limiteParHeure < 1 || limiteGlobaleParHeure < 1 || limiteBloc48ParHeure < 1 || dureeVieMs < 1 || ageMinMs < 0 || tailleMax < 1) {
 			throw new IllegalStateException("Réglages app.plateforme.widget-public.* invalides.");
 		}
 		this.cle = hmac(secret.getBytes(StandardCharsets.UTF_8), SEPARATEUR_DOMAINE.getBytes(StandardCharsets.UTF_8));
@@ -203,6 +219,7 @@ public class ProtectionWidgetPublic {
 		this.moteur = moteur;
 		this.limiteParHeure = limiteParHeure;
 		this.limiteGlobaleParHeure = limiteGlobaleParHeure;
+		this.limiteBloc48ParHeure = limiteBloc48ParHeure;
 		this.limiteur = new Limiteur(horloge);
 	}
 
@@ -290,13 +307,47 @@ public class ProtectionWidgetPublic {
 	// ---- limitation de débit ----
 
 	/**
-	 * Place prise (par adresse ET globalement pour le widget) : vide ; sinon délai conseillé avant un nouvel essai, en
-	 * secondes. Atomique : si l'un des deux plafonds refuse, aucun des deux n'est consommé.
+	 * Place prise (plafond global du widget, bloc /48 pour l'IPv6, adresse) : vide ; sinon délai conseillé avant un
+	 * nouvel essai, en secondes. Atomique : un refus ne crée ni ne modifie aucune entrée, l'acceptation enregistre les
+	 * trois ensemble.
 	 */
 	Optional<Long> prendrePlace(String adresse, String plugin, String id) {
 		String widget = plugin + ":" + id;
-		return limiteur.prendre(cleAdresse(adresse) + "|" + widget, limiteParHeure, "*|" + widget,
-				limiteGlobaleParHeure);
+		String cle = cleAdresse(adresse);
+		Limiteur.Decision d = limiteur.prendre(widget, cle + "|" + widget, limiteParHeure, bloc48(cle, widget),
+				limiteBloc48ParHeure, limiteGlobaleParHeure);
+		if (d.journaliser()) {
+			log.warn("Widgets publics : plafond global atteint pour {} (les envois sont refuses jusqu'a la fin de la fenetre)",
+					widget);
+		}
+		return d.attente() == null ? Optional.empty() : Optional.of(d.attente());
+	}
+
+	/** Clé du bloc /48 d'une clé IPv6 ({@code v6/aaaa:bbbb:cccc:dddd}), ou {@code null} (IPv4, inconnue). */
+	private static String bloc48(String cle, String widget) {
+		return cle.startsWith("v6/") ? cle.substring(0, "v6/aaaa:bbbb:cccc".length()) + "/48|" + widget : null;
+	}
+
+	int compteAdresse(String adresse, String plugin, String id) {
+		String widget = plugin + ":" + id;
+		return limiteur.compte(Limiteur.Table.ADRESSES, cleAdresse(adresse) + "|" + widget);
+	}
+
+	int compteGlobal(String plugin, String id) {
+		return limiteur.compte(Limiteur.Table.GLOBAUX, plugin + ":" + id);
+	}
+
+	int compteBloc(String adresse, String plugin, String id) {
+		String bloc = bloc48(cleAdresse(adresse), plugin + ":" + id);
+		return bloc == null ? 0 : limiteur.compte(Limiteur.Table.BLOCS, bloc);
+	}
+
+	int nombreDeBlocs() {
+		return limiteur.taille(Limiteur.Table.BLOCS);
+	}
+
+	int nombreDeGlobaux() {
+		return limiteur.taille(Limiteur.Table.GLOBAUX);
 	}
 
 	private static final java.util.regex.Pattern IPV4 = java.util.regex.Pattern
@@ -324,7 +375,9 @@ public class ProtectionWidgetPublic {
 			return "inconnue";
 		}
 		try {
-			java.net.InetAddress ip = java.net.InetAddress.getByName(a);
+			// ofLiteral (JDK 22+) : n'analyse QUE des litteraux, ne resout jamais de nom (getByName enverrait au
+			// resolveur une chaine comme "999.1.1.1" ou ".:").
+			java.net.InetAddress ip = java.net.InetAddress.ofLiteral(a);
 			if (ip instanceof java.net.Inet4Address) {
 				return ip.getHostAddress(); // IPv4, ou IPv6 IPv4-mappée déjà ramenée à l'IPv4 par le JDK
 			}
@@ -332,22 +385,44 @@ public class ProtectionWidgetPublic {
 			return String.format("v6/%02x%02x:%02x%02x:%02x%02x:%02x%02x", o[0], o[1], o[2], o[3], o[4], o[5], o[6],
 					o[7]);
 		}
-		catch (java.net.UnknownHostException | RuntimeException e) {
+		catch (RuntimeException e) {
 			return "inconnue";
 		}
 	}
 
 	/**
-	 * Fenêtres glissantes d'une heure par clé (au plus {@code limite} instants conservés par clé), mémoire bornée par
-	 * {@link #ENTREES_MAX} : éviction LRU, purge des clés périmées au plus une fois par minute.
+	 * Fenêtres glissantes d'une heure, en trois tables SÉPARÉES : adresses (clé = adresse normalisée + widget), blocs
+	 * /48 IPv6 (clé = bloc + widget) et compteurs globaux (clé = widget). Les deux premières sont bornées par
+	 * {@link #ENTREES_MAX} (éviction de la plus ancienne entrée ENREGISTRÉE) ; les compteurs globaux ne sont JAMAIS
+	 * évincés par des adresses : leur table est bornée par {@link #WIDGETS_MAX} widgets distincts (au-delà, refus fermé :
+	 * un widget inconnu du compteur n'est pas servi).
+	 * <p>
+	 * Règle : {@link #prendre} lit sans créer, vérifie les trois plafonds (global, bloc, adresse) et ne crée ni ne
+	 * modifie aucune entrée tant que l'envoi n'est pas accepté par les trois ; un refus ne consomme donc rien et ne crée
+	 * rien, et l'acceptation enregistre les trois sous le même verrou. La purge des entrées périmées a lieu au plus
+	 * une fois par minute.
 	 */
 	static final class Limiteur {
 
+		enum Table { ADRESSES, BLOCS, GLOBAUX }
+
+		/** Résultat : {@code attente} (secondes) vaut {@code null} si l'envoi est accepté. */
+		record Decision(Long attente, boolean journaliser) {
+		}
+
 		private static final long PERIODE_PURGE_MS = 60_000L;
+
+		private static final long PERIODE_JOURNAL_MS = 60_000L;
 
 		private final Clock horloge;
 
-		private final Map<String, ArrayDeque<Long>> cles = new LinkedHashMap<>(16, 0.75f, true);
+		private final Map<String, ArrayDeque<Long>> adresses = new LinkedHashMap<>();
+
+		private final Map<String, ArrayDeque<Long>> blocs = new LinkedHashMap<>();
+
+		private final Map<String, ArrayDeque<Long>> globaux = new LinkedHashMap<>();
+
+		private final Map<String, Long> dernierJournal = new java.util.HashMap<>();
 
 		private long dernierNettoyage;
 
@@ -358,8 +433,20 @@ public class ProtectionWidgetPublic {
 			this.dernierNettoyage = horloge.millis();
 		}
 
+		private Map<String, ArrayDeque<Long>> table(Table t) {
+			return switch (t) {
+				case ADRESSES -> adresses;
+				case BLOCS -> blocs;
+				case GLOBAUX -> globaux;
+			};
+		}
+
+		synchronized int taille(Table t) {
+			return table(t).size();
+		}
+
 		synchronized int taille() {
-			return cles.size();
+			return adresses.size();
 		}
 
 		/** Nombre de parcours complets de purge réalisés (pour les tests). */
@@ -367,53 +454,100 @@ public class ProtectionWidgetPublic {
 			return purges;
 		}
 
-		/** Prend une place sur les deux clés, ou sur aucune. */
-		synchronized Optional<Long> prendre(String cleA, int limiteA, String cleB, int limiteB) {
+		/** Envois comptés dans la fenêtre pour cette clé (lecture seule). */
+		synchronized int compte(Table t, String cle) {
+			ArrayDeque<Long> instants = table(t).get(cle);
+			return instants == null ? 0 : valides(instants, horloge.millis());
+		}
+
+		synchronized Decision prendre(String widget, String cleAdresse, int limiteAdresse, String cleBloc,
+				int limiteBloc, int limiteGlobale) {
 			long maintenant = horloge.millis();
 			if (maintenant - dernierNettoyage >= PERIODE_PURGE_MS) {
 				purger(maintenant);
 			}
-			ArrayDeque<Long> a = fenetre(cleA, maintenant);
-			ArrayDeque<Long> b = fenetre(cleB, maintenant);
-			Optional<Long> attenteA = attente(a, limiteA, maintenant);
-			Optional<Long> attenteB = attente(b, limiteB, maintenant);
-			if (attenteA.isPresent() || attenteB.isPresent()) {
-				return Optional.of(Math.max(attenteA.orElse(1L), attenteB.orElse(1L)));
+			ArrayDeque<Long> global = globaux.get(widget);
+			if (global == null && globaux.size() >= WIDGETS_MAX) {
+				return new Decision(HEURE_MS / 1000L, false); // refus ferme : table des widgets pleine
 			}
-			a.addLast(maintenant);
-			b.addLast(maintenant);
-			return Optional.empty();
+			Long attente = null;
+			boolean globalAtteint = false;
+			Long a = attente(global, limiteGlobale, maintenant);
+			if (a != null) {
+				globalAtteint = true;
+				attente = a;
+			}
+			a = attente(cleBloc == null ? null : blocs.get(cleBloc), limiteBloc, maintenant);
+			attente = plusLong(attente, a);
+			a = attente(adresses.get(cleAdresse), limiteAdresse, maintenant);
+			attente = plusLong(attente, a);
+			if (attente != null) {
+				boolean journaliser = false;
+				if (globalAtteint) {
+					Long dernier = dernierJournal.get(widget);
+					if (dernier == null || maintenant - dernier >= PERIODE_JOURNAL_MS) {
+						dernierJournal.put(widget, maintenant);
+						journaliser = true;
+					}
+				}
+				return new Decision(attente, journaliser);
+			}
+			// Accepte par les trois : enregistrement atomique (le verrou est tenu).
+			if (global == null) {
+				global = new ArrayDeque<>();
+				globaux.put(widget, global);
+			}
+			global.addLast(maintenant);
+			if (cleBloc != null) {
+				enregistrer(blocs, cleBloc, maintenant);
+			}
+			enregistrer(adresses, cleAdresse, maintenant);
+			return new Decision(null, false);
 		}
 
-		private ArrayDeque<Long> fenetre(String cle, long maintenant) {
-			ArrayDeque<Long> instants = cles.get(cle);
+		private static Long plusLong(Long x, Long y) {
+			return x == null ? y : y == null ? x : Long.valueOf(Math.max(x, y));
+		}
+
+		/** Ajoute un instant, en créant l'entrée (éviction de la plus ancienne si la table est pleine) ; rafraîchit l'ordre. */
+		private static void enregistrer(Map<String, ArrayDeque<Long>> table, String cle, long maintenant) {
+			ArrayDeque<Long> instants = table.remove(cle);
 			if (instants == null) {
-				if (cles.size() >= ENTREES_MAX) {
-					Iterator<String> plusAncienne = cles.keySet().iterator();
+				if (table.size() >= ENTREES_MAX) {
+					Iterator<String> plusAncienne = table.keySet().iterator();
 					plusAncienne.next();
 					plusAncienne.remove();
 				}
 				instants = new ArrayDeque<>();
-				cles.put(cle, instants);
 			}
+			instants.addLast(maintenant);
+			table.put(cle, instants);
+		}
+
+		/** Nombre d'envois encore dans la fenêtre (retire les instants périmés : aucune entrée n'est créée). */
+		private static int valides(ArrayDeque<Long> instants, long maintenant) {
 			while (!instants.isEmpty() && maintenant - instants.peekFirst() >= HEURE_MS) {
 				instants.removeFirst();
 			}
-			return instants;
+			return instants.size();
 		}
 
-		private static Optional<Long> attente(ArrayDeque<Long> instants, int limite, long maintenant) {
-			if (instants.size() < limite) {
-				return Optional.empty();
+		/** Secondes avant qu'une place se libère, ou {@code null} s'il en reste une. */
+		private static Long attente(ArrayDeque<Long> instants, int limite, long maintenant) {
+			if (instants == null || valides(instants, maintenant) < limite) {
+				return null;
 			}
 			long reste = HEURE_MS - (maintenant - instants.peekFirst());
-			return Optional.of(Math.max(1L, (reste + 999L) / 1000L));
+			return Math.max(1L, (reste + 999L) / 1000L);
 		}
 
 		private void purger(long maintenant) {
 			dernierNettoyage = maintenant;
 			purges++;
-			cles.values().removeIf(i -> i.isEmpty() || maintenant - i.peekLast() >= HEURE_MS);
+			adresses.values().removeIf(i -> i.isEmpty() || maintenant - i.peekLast() >= HEURE_MS);
+			blocs.values().removeIf(i -> i.isEmpty() || maintenant - i.peekLast() >= HEURE_MS);
+			globaux.values().removeIf(i -> i.isEmpty() || maintenant - i.peekLast() >= HEURE_MS);
+			dernierJournal.keySet().removeIf(w -> !globaux.containsKey(w));
 		}
 
 	}

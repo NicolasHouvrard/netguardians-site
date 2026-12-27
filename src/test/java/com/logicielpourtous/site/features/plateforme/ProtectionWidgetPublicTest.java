@@ -71,8 +71,12 @@ class ProtectionWidgetPublicTest {
 	}
 
 	private ProtectionWidgetPublic nouvelle(String secret, int limiteGlobale) {
-		return new ProtectionWidgetPublic(secret, 10, limiteGlobale, Duration.ofHours(2).toMillis(), 2000L, 16384L,
-				horloge, () -> moteur);
+		return nouvelle(secret, 10, limiteGlobale, 30);
+	}
+
+	private ProtectionWidgetPublic nouvelle(String secret, int limiteAdresse, int limiteGlobale, int limiteBloc48) {
+		return new ProtectionWidgetPublic(secret, limiteAdresse, limiteGlobale, limiteBloc48,
+				Duration.ofHours(2).toMillis(), 2000L, 16384L, horloge, () -> moteur);
 	}
 
 	private void apres(long secondes) {
@@ -413,10 +417,10 @@ class ProtectionWidgetPublicTest {
 		for (int i = 0; i < 100; i++) {
 			protection.prendrePlace(ipv4(i), "x", "formulaire");
 		}
-		assertThat(protection.nombreDeCles()).isEqualTo(101); // 100 adresses + la cle globale du widget
+		assertThat(protection.nombreDeCles()).isEqualTo(100);
 		apres(3600 + 61);
 		protection.prendrePlace("192.0.2.1", "x", "formulaire");
-		assertThat(protection.nombreDeCles()).isEqualTo(2); // l'adresse recente + la cle globale
+		assertThat(protection.nombreDeCles()).isEqualTo(1);
 	}
 
 	// ---- taille ----
@@ -711,5 +715,167 @@ class ProtectionWidgetPublicTest {
 		protection.prendrePlace("autre", "x", "formulaire");
 		assertThat(protection.purgesDuCompteur()).isEqualTo(avant + 1);
 	}
+
+	// ---- 2e vague : le limiteur ne cree ni ne modifie rien tant qu'un envoi n'est pas accepte par TOUS les plafonds ----
+
+	@Test
+	void un_refus_ne_cree_aucune_entree_meme_sous_une_inondation_d_adresses_neuves() {
+		ProtectionWidgetPublic p = nouvelle(SECRET, 10, 5, 30);
+		for (int i = 0; i < 5; i++) {
+			assertThat(p.prendrePlace(ipv4(i), "x", "formulaire")).isEmpty();
+		}
+		int adresses = p.nombreDeCles();
+		int globaux = p.nombreDeGlobaux();
+		assertThat(adresses).isEqualTo(5);
+		assertThat(globaux).isEqualTo(1);
+		for (int i = 1000; i < 21_000; i++) {
+			assertThat(p.prendrePlace(ipv4(i), "x", "formulaire")).as("adresse neuve " + i).isPresent();
+		}
+		assertThat(p.nombreDeCles()).isEqualTo(adresses);
+		assertThat(p.nombreDeGlobaux()).isEqualTo(globaux);
+		assertThat(p.compteGlobal("x", "formulaire")).isEqualTo(5);
+	}
+
+	@Test
+	void le_compteur_global_d_un_autre_widget_n_est_jamais_evince_par_les_adresses() {
+		// Plafond global 20 : 999 widgets x 20 envois d'adresses distinctes depassent largement la table des adresses.
+		ProtectionWidgetPublic p = nouvelle(SECRET, 10, 20, 30);
+		for (int i = 0; i < 19; i++) {
+			assertThat(p.prendrePlace("10.9.0." + i, "x", "autre")).isEmpty();
+		}
+		int n = 0;
+		for (int w = 0; w < 999; w++) {
+			for (int i = 0; i < 20; i++) {
+				assertThat(p.prendrePlace(ipv4(n++), "x", "w" + w)).isEmpty();
+			}
+		}
+		assertThat(p.nombreDeCles()).isLessThanOrEqualTo(ProtectionWidgetPublic.ENTREES_MAX);
+		assertThat(p.compteGlobal("x", "autre")).isEqualTo(19);
+		assertThat(p.prendrePlace("10.9.1.1", "x", "autre")).isEmpty(); // 20e
+		assertThat(p.prendrePlace("10.9.1.2", "x", "autre")).isPresent(); // 21e : le plafond n'a pas ete oublie
+	}
+
+	@Test
+	void la_table_des_compteurs_globaux_est_bornee_et_refuse_ferme_au_dela() {
+		ProtectionWidgetPublic p = nouvelle(SECRET, 10, 200, 30);
+		for (int w = 0; w < 1000; w++) {
+			assertThat(p.prendrePlace("10.8.0.1", "x", "w" + w)).as("widget " + w).isEmpty();
+		}
+		assertThat(p.nombreDeGlobaux()).isEqualTo(1000);
+		Optional<Long> refus = p.prendrePlace("10.8.0.1", "x", "widget-de-trop");
+		assertThat(refus).isPresent();
+		assertThat(p.nombreDeGlobaux()).isEqualTo(1000);
+		assertThat(p.prendrePlace("10.8.0.2", "x", "w0")).isEmpty(); // un widget deja connu reste servi
+	}
+
+	@Test
+	void refus_global_ne_consomme_aucune_place_de_l_adresse() {
+		// Reste dans l'heure. Limite adresse 10, plafond global 12.
+		ProtectionWidgetPublic p = nouvelle(SECRET, 10, 12, 30);
+		for (int i = 0; i < 9; i++) {
+			assertThat(p.prendrePlace("10.5.0.1", "x", "formulaire")).isEmpty();
+		}
+		for (int i = 0; i < 3; i++) {
+			assertThat(p.prendrePlace("10.5.0." + (10 + i), "x", "formulaire")).isEmpty();
+		}
+		assertThat(p.compteGlobal("x", "formulaire")).isEqualTo(12);
+		assertThat(p.prendrePlace("10.5.0.1", "x", "formulaire")).isPresent(); // refus GLOBAL
+		assertThat(p.compteAdresse("10.5.0.1", "x", "formulaire")).as("il reste exactement 1 place").isEqualTo(9);
+		assertThat(p.compteGlobal("x", "formulaire")).isEqualTo(12);
+	}
+
+	@Test
+	void refus_par_adresse_ne_consomme_aucune_place_globale() {
+		ProtectionWidgetPublic p = nouvelle(SECRET, 10, 12, 30);
+		for (int i = 0; i < 10; i++) {
+			assertThat(p.prendrePlace("10.5.1.1", "x", "formulaire")).isEmpty();
+		}
+		assertThat(p.compteGlobal("x", "formulaire")).isEqualTo(10);
+		assertThat(p.prendrePlace("10.5.1.1", "x", "formulaire")).isPresent(); // refus PAR ADRESSE
+		assertThat(p.compteGlobal("x", "formulaire")).as("N-1 places restantes : 2 sur 12").isEqualTo(10);
+		assertThat(p.prendrePlace("10.5.1.2", "x", "formulaire")).isEmpty();
+		assertThat(p.prendrePlace("10.5.1.3", "x", "formulaire")).isEmpty();
+		assertThat(p.prendrePlace("10.5.1.4", "x", "formulaire")).isPresent();
+	}
+
+	@Test
+	void plafond_par_bloc_48_ipv6_applique_avec_les_autres_sans_toucher_l_ipv4() {
+		ProtectionWidgetPublic p = nouvelle(SECRET, 10, 200, 4);
+		for (int i = 0; i < 4; i++) { // quatre /64 differents du meme /48
+			assertThat(p.prendrePlace("2001:db8:1:" + i + "::1", "x", "formulaire")).as("envoi " + i).isEmpty();
+		}
+		assertThat(p.compteBloc("2001:db8:1:77::1", "x", "formulaire")).isEqualTo(4);
+		assertThat(p.prendrePlace("2001:db8:1:99::1", "x", "formulaire")).isPresent();
+		// Atomicite : le refus du bloc n'a consomme ni place globale ni place d'adresse, et n'a rien cree.
+		assertThat(p.compteGlobal("x", "formulaire")).isEqualTo(4);
+		assertThat(p.compteAdresse("2001:db8:1:99::1", "x", "formulaire")).isZero();
+		assertThat(p.nombreDeCles()).isEqualTo(4);
+		// Un autre /48, un autre widget, et l'IPv4 (pas de niveau intermediaire) ne sont pas touches.
+		assertThat(p.prendrePlace("2001:db8:2::1", "x", "formulaire")).isEmpty();
+		assertThat(p.prendrePlace("2001:db8:1:99::1", "x", "autre")).isEmpty();
+		for (int i = 0; i < 10; i++) {
+			assertThat(p.prendrePlace("192.0.2." + i, "x", "formulaire")).isEmpty();
+		}
+		assertThat(p.nombreDeBlocs()).isEqualTo(3);
+	}
+
+	@Test
+	void le_plafond_global_journalise_un_avertissement_au_plus_une_fois_par_minute_et_par_widget() {
+		ch.qos.logback.classic.Logger journal = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory
+			.getLogger(ProtectionWidgetPublic.class);
+		ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> capture = new ch.qos.logback.core.read.ListAppender<>();
+		capture.start();
+		journal.addAppender(capture);
+		try {
+			ProtectionWidgetPublic p = nouvelle(SECRET, 10, 2, 30);
+			p.prendrePlace("10.4.0.1", "x", "formulaire");
+			p.prendrePlace("10.4.0.2", "x", "formulaire");
+			for (int i = 0; i < 5; i++) {
+				p.prendrePlace("10.4.1." + i, "x", "formulaire");
+			}
+			assertThat(avertissements(capture)).hasSize(1);
+			assertThat(avertissements(capture).get(0)).contains("plafond global atteint pour x:formulaire")
+				.doesNotContain("10.4.");
+			apres(30);
+			p.prendrePlace("10.4.2.1", "x", "formulaire");
+			assertThat(avertissements(capture)).hasSize(1);
+			apres(31);
+			p.prendrePlace("10.4.2.2", "x", "formulaire");
+			assertThat(avertissements(capture)).hasSize(2);
+			p.prendrePlace("10.4.3.1", "x", "autre");
+			p.prendrePlace("10.4.3.2", "x", "autre");
+			p.prendrePlace("10.4.3.3", "x", "autre");
+			assertThat(avertissements(capture)).hasSize(3);
+		}
+		finally {
+			journal.detachAppender(capture);
+		}
+	}
+
+	private static List<String> avertissements(ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> capture) {
+		return capture.list.stream().filter(e -> e.getLevel() == ch.qos.logback.classic.Level.WARN)
+			.map(e -> e.getFormattedMessage()).filter(m -> m.contains("plafond global")).toList();
+	}
+
+	@Test
+	void formes_litterales_limites_et_noms_donnent_la_cle_fixe() {
+		// InetAddress.ofLiteral : jamais de resolution de nom. Avec getByName, "999.1.1.1" et ".:" partiraient au
+		// resolveur ; ici ils sont refuses comme litteraux invalides.
+		for (String illisible : new String[] { "999.1.1.1", ".:", "exemple.com", "a".repeat(200), "1:2:3:4:5:6:7:8:9",
+				"256.256.256.256", "::g" }) {
+			assertThat(ProtectionWidgetPublic.cleAdresse(illisible)).as(illisible).isEqualTo("inconnue");
+		}
+	}
+
+	@Test
+	void forme_hexadecimale_mappee_et_octets_hauts() {
+		assertThat(ProtectionWidgetPublic.cleAdresse("::ffff:0102:0304")).isEqualTo("1.2.3.4");
+		assertThat(ProtectionWidgetPublic.cleAdresse("fe80:ffff:ffff:ffff::1")).isEqualTo("v6/fe80:ffff:ffff:ffff");
+		assertThat(ProtectionWidgetPublic.cleAdresse("fe80:ffff:ffff:ffff:8000::2")).isEqualTo("v6/fe80:ffff:ffff:ffff");
+		assertThat(ProtectionWidgetPublic.cleAdresse("2001:db8:1:2::1")).isEqualTo("v6/2001:0db8:0001:0002");
+	}
+
+	// NOTE : la comparaison du HMAC se fait par MessageDigest.isEqual (temps constant) ; ce caractere n'est PAS teste
+	// directement (un test de temps serait fragile) : seul le resultat l'est (chaque_octet_de_la_signature_compte).
 
 }

@@ -234,6 +234,8 @@ app.lldap.service-password=${LLDAP_SERVICE_PASSWORD:}
 app.plateforme.widget-public.limite-par-heure=10
 # Plafond global par widget (toutes adresses confondues), envois acceptés par heure.
 app.plateforme.widget-public.limite-globale-par-heure=200
+# Plafond par bloc IPv6 /48 et par widget (niveau intermediaire ; pas de niveau equivalent pour l'IPv4).
+app.plateforme.widget-public.limite-par-bloc-48-par-heure=30
 # Durée de validité du jeton d'envoi (heures), âge minimal avant envoi (secondes), taille maximale du corps (octets).
 app.plateforme.widget-public.duree-vie-heures=2
 app.plateforme.widget-public.age-min-secondes=2
