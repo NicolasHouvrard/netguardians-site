@@ -76,6 +76,8 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 @ConditionalOnProperty(name = "app.plateforme.actif", havingValue = "true")
 public class RoutagePlugins implements HandlerMapping, Ordered {
 
+	private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(RoutagePlugins.class);
+
 	static final String PREFIXE = "/api/plugins/";
 
 	/** Pages HTML (et fragments HTMX) des plugins, servies sur la chaine web a session. */
@@ -307,8 +309,15 @@ public class RoutagePlugins implements HandlerMapping, Ordered {
 		try {
 			chaine = gen.mapping.getHandler(requete);
 		}
-		catch (Exception e) {
-			// 405/415/400 selon method/consumes/params du plugin : meme 404 neutre qu'un chemin non declare.
+		catch (jakarta.servlet.ServletException e) {
+			// 405/415/400/406 selon method/consumes/params/produces du plugin : meme 404 neutre qu'un chemin non declare.
+			log.debug("Widget public : requete refusee par le mapping du plugin '{}' ({})", nom,
+					e.getClass().getSimpleName());
+			return null;
+		}
+		catch (RuntimeException e) {
+			// Erreur de programmation (du plugin ou du coeur) : trace au journal (sans texte de requete), 404 neutre.
+			log.warn("Widget public : erreur inattendue du mapping du plugin '{}'", nom, e);
 			return null;
 		}
 		if (chaine == null) {

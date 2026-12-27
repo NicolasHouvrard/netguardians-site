@@ -384,6 +384,10 @@ class PasserelleWidgetsPublicsTest {
 		// Connecte mais SANS jeton CSRF : /p/** exige toujours le jeton (403), il n'est pas suspendu par /pub.
 		assertThat(jouer(post("/p/x/envoi").with(user("u").roles("USER"))).getResponse().getStatus()).isEqualTo(403);
 		assertThat(jouer(post("/p/x/envoi")).getResponse().getStatus()).isEqualTo(403);
+		// Pendant : avec le jeton CSRF, le meme utilisateur n'est plus refuse (le 403 ci-dessus vient bien du CSRF).
+		assertThat(jouer(post("/p/x/envoi").with(user("u").roles("USER")).with(
+				org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
+				.getResponse().getStatus()).isNotEqualTo(403);
 	}
 
 	@Test
@@ -460,6 +464,38 @@ class PasserelleWidgetsPublicsTest {
 		}
 		assertThat(jouer(post("/pub/x/strict").contentType("application/json").param("a", "1")).getResponse()
 				.getContentAsString()).isEqualTo("strict-servi");
+	}
+
+	@Test
+	void une_erreur_de_programmation_du_mapping_donne_404_neutre_et_une_trace_warn() throws Exception {
+		MvcResult neutre = jouer(get("/pub/x/absent"));
+		x.mapping = new org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping() {
+			@Override
+			protected org.springframework.web.method.HandlerMethod getHandlerInternal(
+					jakarta.servlet.http.HttpServletRequest requete) {
+				throw new IllegalStateException("bug-du-mapping");
+			}
+		};
+		ch.qos.logback.classic.Logger journal = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory
+				.getLogger(RoutagePlugins.class);
+		ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> capture = new ch.qos.logback.core.read.ListAppender<>();
+		capture.start();
+		journal.addAppender(capture);
+		try {
+			MvcResult r = jouer(get("/pub/x/formulaire"));
+			assertThat(r.getResponse().getStatus()).isEqualTo(404);
+			assertThat(r.getResponse().getContentAsString()).isEqualTo(neutre.getResponse().getContentAsString());
+			aucuneSession(r);
+			assertThat(capture.list).anySatisfy(e -> {
+				assertThat(e.getLevel()).isEqualTo(ch.qos.logback.classic.Level.WARN);
+				assertThat(e.getThrowableProxy()).isNotNull();
+				assertThat(e.getThrowableProxy().getMessage()).isEqualTo("bug-du-mapping");
+				assertThat(e.getFormattedMessage()).doesNotContain("formulaire");
+			});
+		}
+		finally {
+			journal.detachAppender(capture);
+		}
 	}
 
 	@Test
