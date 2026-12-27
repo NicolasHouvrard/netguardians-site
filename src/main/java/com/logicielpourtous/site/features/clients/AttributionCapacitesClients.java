@@ -10,8 +10,11 @@ class AttributionCapacitesClients implements AttributionCapacites {
 
     private final CapaciteSocieteRepository capacites;
 
-    AttributionCapacitesClients(CapaciteSocieteRepository capacites) {
+    private final DroitsParDefautClient droitsParDefaut;
+
+    AttributionCapacitesClients(CapaciteSocieteRepository capacites, DroitsParDefautClient droitsParDefaut) {
         this.capacites = capacites;
+        this.droitsParDefaut = droitsParDefaut;
     }
 
     @Override
@@ -25,6 +28,8 @@ class AttributionCapacitesClients implements AttributionCapacites {
             ligne.setSocieteId(societeId);
             ligne.setCapacite(TypeCapacite.CLIENT);
             capacites.save(ligne);
+            // Societe qui devient cliente : droits de depart d'un client (ajout seul, rien n'est retire).
+            droitsParDefaut.accorder(societeId);
         }
     }
 }

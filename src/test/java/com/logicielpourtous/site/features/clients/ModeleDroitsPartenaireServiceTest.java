@@ -14,9 +14,16 @@ import org.springframework.boot.test.context.SpringBootTest;
 @SpringBootTest
 class ModeleDroitsPartenaireServiceTest {
 
-    private static final Set<String> INITIAL = Set.of("clients.lire", "clients.creer", "clients.entrer");
+    private static final Set<String> INITIAL = Set.of("clients.lire", "clients.creer", "clients.entrer",
+            "demandes.lire", "demandes.creer", "demandes.traiter");
 
     @Autowired private ModeleDroitsPartenaireService modele;
+
+    /** Etat de depart connu, quel que soit ce qu'un test precedent a laisse dans la base partagee. */
+    @org.junit.jupiter.api.BeforeEach
+    void partirDuModeleInitial() {
+        modele.remplacer(INITIAL);
+    }
 
     @AfterEach
     void restaurer() {
@@ -24,7 +31,7 @@ class ModeleDroitsPartenaireServiceTest {
     }
 
     @Test
-    void droitsRenvoieLesTroisDroitsDeDepart() {
+    void droitsRenvoieLesDroitsDeDepart() {
         assertThat(modele.droits()).containsExactlyInAnyOrderElementsOf(INITIAL);
     }
 

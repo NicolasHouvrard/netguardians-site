@@ -33,6 +33,8 @@ public class PartenaireReferentService {
     private final String partenaireDefautConfigure;
     private final SocieteGlobaleService societeGlobale;
     private final AtomicLong dernierAvertissement = new AtomicLong(0);
+    /** Droits de depart d'un client ; absent quand le service est construit a la main (tests unitaires). */
+    private DroitsParDefautClient droitsParDefaut;
 
     /**
      * Usage hors Spring et tests : le role de serveur est celui par defaut (MASTER), donc une societe globale
@@ -55,6 +57,11 @@ public class PartenaireReferentService {
         this.registre = registre;
         this.reglages = reglages;
         this.partenaireDefautConfigure = partenaireDefautConfigure;
+    }
+
+    @Autowired(required = false)
+    void setDroitsParDefaut(DroitsParDefautClient droitsParDefaut) {
+        this.droitsParDefaut = droitsParDefaut;
     }
 
     /**
@@ -94,7 +101,12 @@ public class PartenaireReferentService {
         lien.setClientSocieteId(clientSocieteId);
         lien.setPartenaireSocieteId(partenaireSocieteId);
         lien.setOrigine(origine);
-        return liens.save(lien);
+        LienClient enregistre = liens.save(lien);
+        // Droits de depart d'un client (ajout seul, idempotent) : couvre creation par le partenaire et inscription.
+        if (droitsParDefaut != null) {
+            droitsParDefaut.accorder(clientSocieteId);
+        }
+        return enregistre;
     }
 
     /**

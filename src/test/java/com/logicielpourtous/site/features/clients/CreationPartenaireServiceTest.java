@@ -40,7 +40,8 @@ import com.logicielpourtous.site.support.TenantsDeTest;
 @SpringBootTest
 class CreationPartenaireServiceTest {
 
-    private static final Set<String> INITIAL = Set.of("clients.lire", "clients.creer", "clients.entrer");
+    private static final Set<String> INITIAL = Set.of("clients.lire", "clients.creer", "clients.entrer",
+            "demandes.lire", "demandes.creer", "demandes.traiter");
 
     @Autowired private CreationPartenaireService service;
     @Autowired private ModeleDroitsPartenaireService modele;

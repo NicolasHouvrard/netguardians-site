@@ -32,9 +32,10 @@ class V17MigrationIT {
     }
 
     @Test
-    void leModeleContientLesTroisDroitsDeDepart() {
+    void leModeleContientAuMoinsLesTroisDroitsDeDepart() {
         List<String> droits = jdbc.queryForList("SELECT droit FROM modele_droits_partenaire", String.class);
-        assertThat(droits).containsExactlyInAnyOrder("clients.lire", "clients.creer", "clients.entrer");
+        // V40 y ajoute demandes.* : on verifie l'inclusion, le modele etant modifiable par le maitre.
+        assertThat(droits).contains("clients.lire", "clients.creer", "clients.entrer");
     }
 
     @Test

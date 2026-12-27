@@ -56,6 +56,23 @@ public class DroitsService implements ControleDroits {
     }
 
     /**
+     * Ajoute des droits au plafond ET aux droits d'un role, sans rien retirer ni modifier de l'existant (contrairement a
+     * {@link #accorderAuRole}, qui remplace). Utilise pour les droits de depart d'un client.
+     */
+    @Transactional
+    public void ajouterAuPlafondEtAuRole(Long clientSocieteId, String roleNom, Set<String> droits) {
+        if (roleNom == null || roleNom.isBlank()) {
+            throw new IllegalArgumentException("Le role doit etre renseigne.");
+        }
+        ajouterAuPlafond(clientSocieteId, droits);
+        Set<String> existants = reglages.findByClientSocieteIdAndRoleNom(clientSocieteId, roleNom).stream()
+                .map(ReglageManager::getDroit).collect(Collectors.toSet());
+        reglages.saveAll(valider(droits).stream().filter(d -> !existants.contains(d))
+                .map(d -> new ReglageManager(clientSocieteId, roleNom, d)).toList());
+        reglages.flush();
+    }
+
+    /**
      * Remplace les droits accordes a un role dans la societe. Leve {@link DepassePlafondException} (sans rien
      * ecrire) si un droit depasse le plafond courant.
      */
