@@ -5,8 +5,11 @@ import java.util.List;
 import java.util.Locale;
 
 import com.logicielpourtous.site.features.commun.HtmxRequetes;
+import com.logicielpourtous.site.features.commun.PageAccueilCompte;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,18 +29,21 @@ import com.logicielpourtous.site.features.plateforme.AppsAdvice.TuileApp;
 @Controller
 public class AccueilController {
 
+	private static final Logger log = LoggerFactory.getLogger(AccueilController.class);
+
+	private final PageAccueilCompte pageAccueil;
+
+	public AccueilController(PageAccueilCompte pageAccueil) {
+		this.pageAccueil = pageAccueil;
+	}
+
 	@GetMapping("/accueil")
 	public String accueil(@RequestParam(name = "q", defaultValue = "") String q,
 			@RequestParam(name = "espace", required = false) String espace, HttpServletRequest requete,
 			@ModelAttribute(name = "apps", binding = false) Apps apps, Model model) {
-		String motif = normaliser(q);
 		// Seule la valeur exacte « client » filtre ; toute autre valeur est ignorée et n'est jamais renvoyée.
 		boolean espaceClient = "client".equals(espace);
-		List<TuileApp> grille = (espaceClient ? apps.tuilesClient() : apps.tuiles()).stream()
-				.filter(t -> motif.isEmpty() || normaliser(t.libelle()).contains(motif)).toList();
-		model.addAttribute("tuilesGrille", grille);
-		model.addAttribute("q", q);
-		model.addAttribute("espaceClient", espaceClient);
+		remplirGrille(model, apps, q, espaceClient, adresseChoisie());
 		if (HtmxRequetes.fragmentSeulement(requete)) {
 			return "socle/accueil :: grille";
 		}
@@ -45,6 +51,31 @@ public class AccueilController {
 		model.addAttribute("titre", titre);
 		model.addAttribute("moduleActif", titre);
 		return "socle/accueil";
+	}
+
+	/** Adresse choisie par le compte ; {@code null} si rien n'est choisi ou si la lecture échoue (jamais d'erreur). */
+	private String adresseChoisie() {
+		try {
+			return pageAccueil.pageDuCompteCourant();
+		}
+		catch (RuntimeException e) {
+			log.warn("Accueil : lecture de la page d'accueil choisie en échec", e);
+			return null;
+		}
+	}
+
+	/**
+	 * Renseigne le modèle de la grille (partagé avec {@link PageAccueilController}) : tuiles filtrées par la recherche,
+	 * espace, recherche et adresse choisie ({@code pageAccueil}, nulle si aucune).
+	 */
+	static void remplirGrille(Model model, Apps apps, String q, boolean espaceClient, String pageAccueil) {
+		String motif = normaliser(q);
+		List<TuileApp> grille = (espaceClient ? apps.tuilesClient() : apps.tuiles()).stream()
+				.filter(t -> motif.isEmpty() || normaliser(t.libelle()).contains(motif)).toList();
+		model.addAttribute("tuilesGrille", grille);
+		model.addAttribute("q", q);
+		model.addAttribute("espaceClient", espaceClient);
+		model.addAttribute("pageAccueil", pageAccueil);
 	}
 
 	/** Minuscules sans accents ni espaces de bord, pour comparer sans tenir compte de la casse ni des accents. */

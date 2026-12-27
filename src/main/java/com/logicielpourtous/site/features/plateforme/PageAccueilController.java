@@ -1,0 +1,100 @@
+package com.logicielpourtous.site.features.plateforme;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+
+import com.logicielpourtous.site.features.commun.PageAccueilCompte;
+import com.logicielpourtous.site.features.plateforme.AppsAdvice.Apps;
+import com.logicielpourtous.site.features.plateforme.AppsAdvice.TuileApp;
+import com.logicielpourtous.site.sdk.IdentiteContrat;
+
+/**
+ * Enregistre la tuile choisie par la personne connectée comme sa page d'accueil. L'identité vient de la session, jamais
+ * de la requête ; la route est sous {@code /mon-compte/**} (authentification et jeton CSRF exigés par la chaîne web).
+ * L'adresse n'est retenue que si elle est EXACTEMENT celle d'une tuile visible de la personne (grille partenaire ou
+ * grille client) et de forme sûre ({@link #adresseAutorisee}) ; sinon 400 et rien n'est enregistré.
+ */
+@Controller
+public class PageAccueilController {
+
+	private static final Logger log = LoggerFactory.getLogger(PageAccueilController.class);
+
+	private final PageAccueilCompte compte;
+
+	private final IdentiteContrat identite;
+
+	public PageAccueilController(PageAccueilCompte compte, IdentiteContrat identite) {
+		this.compte = compte;
+		this.identite = identite;
+	}
+
+	@PostMapping("/mon-compte/page-accueil")
+	public Object enregistrer(@RequestParam(name = "url", required = false) String url,
+			@RequestParam(name = "espace", required = false) String espace,
+			@ModelAttribute(name = "apps", binding = false) Apps apps, Model model) {
+		// Identité de la session (contrat d'identité du noyau, module-safe) : jamais un paramètre de la requête.
+		Long utilisateurId;
+		try {
+			utilisateurId = identite.courante().userId();
+		}
+		catch (IllegalStateException e) {
+			return ResponseEntity.status(403).build();
+		}
+		if (utilisateurId == null) {
+			return ResponseEntity.status(403).build();
+		}
+		String choix = url == null || url.isEmpty() ? null : url;
+		if (choix != null) {
+			boolean autorisee;
+			try {
+				autorisee = adresseAutorisee(choix, apps);
+			}
+			catch (RuntimeException e) {
+				log.warn("Page d'accueil : lecture des tuiles en échec, rien n'est enregistré", e);
+				autorisee = false;
+			}
+			if (!autorisee) {
+				return ResponseEntity.badRequest().build();
+			}
+		}
+		compte.enregistrer(utilisateurId, choix);
+		boolean espaceClient = "client".equals(espace);
+		AccueilController.remplirGrille(model, apps, "", espaceClient, choix);
+		return "socle/accueil :: grille";
+	}
+
+	/**
+	 * Vrai si l'adresse peut devenir une page d'accueil : exactement l'adresse d'une tuile de l'une des deux grilles de
+	 * la personne, de forme sûre (relative au site : {@code /} initial, ni {@code //}, ni antislash, ni blanc ou
+	 * caractère de contrôle, longueur bornée) et qui n'est pas l'accueil lui-même ({@code /accueil…}, pour éviter une
+	 * boucle de redirection). Réutilisée à chaque redirection : une tuile devenue invisible invalide le choix.
+	 */
+	static boolean adresseAutorisee(String url, Apps apps) {
+		if (!formeSure(url)) {
+			return false;
+		}
+		return apps.tuiles().stream().map(TuileApp::url).anyMatch(url::equals)
+				|| apps.tuilesClient().stream().map(TuileApp::url).anyMatch(url::equals);
+	}
+
+	private static boolean formeSure(String url) {
+		if (url == null || url.isEmpty() || url.length() > PageAccueilCompte.LONGUEUR_MAX || !url.startsWith("/")
+				|| url.startsWith("//") || url.startsWith("/accueil") || url.indexOf('\\') >= 0) {
+			return false;
+		}
+		for (int i = 0; i < url.length(); i++) {
+			char c = url.charAt(i);
+			if (Character.isWhitespace(c) || Character.isSpaceChar(c) || Character.isISOControl(c)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+}
