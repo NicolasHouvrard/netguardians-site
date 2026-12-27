@@ -96,6 +96,14 @@ class PasserelleWidgetsPublicsTest {
 			        return "tenant=" + com.logicielpourtous.site.features.commun.TenantContext.getCurrentTenant();
 			    }
 
+			    // Pose un tenant et le laisse sur le thread (un plugin negligent).
+			    @org.springframework.web.bind.annotation.PostMapping("/laisse-tenant")
+			    @org.springframework.web.bind.annotation.ResponseBody
+			    public String laisseTenant() {
+			        com.logicielpourtous.site.features.commun.TenantContext.setCurrentTenant("p_du_plugin");
+			        return "pose";
+			    }
+
 			    @org.springframework.web.bind.annotation.GetMapping("/non-declare")
 			    @org.springframework.web.bind.annotation.ResponseBody
 			    public String nonDeclare() { return "non-declare-servi"; }
@@ -150,7 +158,7 @@ class PasserelleWidgetsPublicsTest {
 				List.of(new WidgetPublicDeclare("formulaire", "Formulaire", "/formulaire", "/envoi"),
 						new WidgetPublicDeclare("casse", "Casse", "/casse", null),
 						new WidgetPublicDeclare("strict", "Strict", "/strict-vue", "/strict"),
-						new WidgetPublicDeclare("tenant", "Tenant", "/tenant", null),
+						new WidgetPublicDeclare("tenant", "Tenant", "/tenant", "/laisse-tenant"),
 						// Chemin déclaré mais porté par un contrôleur NON annoté : doit rester introuvable sous /pub.
 						new WidgetPublicDeclare("liste", "Liste", "/liste", null)));
 		y = monter("y", Map.of("y.Widget", CONTROLEUR_MAINTENANCE),
@@ -512,9 +520,38 @@ class PasserelleWidgetsPublicsTest {
 	}
 
 	@Test
-	void le_contexte_de_tenant_est_vide_dans_un_widget_public() throws Exception {
+	void le_contexte_de_tenant_laisse_sur_le_thread_n_est_jamais_vu_par_le_widget() throws Exception {
+		// (a) /pub n'a jamais de contexte de tenant, meme si une requete precedente a laisse une valeur sur le thread.
+		com.logicielpourtous.site.features.commun.TenantContext.setCurrentTenant("p_autre");
+		try {
+			MockHttpServletResponse r = jouer(get("/pub/x/tenant")).getResponse();
+			assertThat(r.getStatus()).isEqualTo(200);
+			assertThat(r.getContentAsString()).isEqualTo("tenant=null");
+		}
+		finally {
+			com.logicielpourtous.site.features.commun.TenantContext.clear();
+		}
+	}
+
+	@Test
+	void un_widget_qui_pose_un_tenant_ne_le_laisse_pas_sur_le_thread() throws Exception {
+		// (b)
 		com.logicielpourtous.site.features.commun.TenantContext.clear();
-		MockHttpServletResponse r = jouer(get("/pub/x/tenant")).getResponse();
+		assertThat(jouer(post("/pub/x/laisse-tenant")).getResponse().getContentAsString()).isEqualTo("pose");
+		assertThat(com.logicielpourtous.site.features.commun.TenantContext.getCurrentTenant()).isNull();
+	}
+
+	@Autowired
+	private com.logicielpourtous.site.config.JwtTokenProvider jetons;
+
+	@Test
+	void un_jeton_bearer_n_apporte_aucun_tenant_au_widget() throws Exception {
+		// (c) La chaine web (/pub) n'a pas le filtre JWT (reserve aux chaines /api) : un Bearer n'y pose rien, et le
+		// ThreadLocal est de toute facon vide avant le plugin (voir le test (a)). /pub n'a JAMAIS de contexte de tenant.
+		String jeton = jetons.generate(new org.springframework.security.core.userdetails.User("quelquun", "x",
+				List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER"))));
+		MockHttpServletResponse r = jouer(get("/pub/x/tenant").header("Authorization", "Bearer " + jeton))
+				.getResponse();
 		assertThat(r.getStatus()).isEqualTo(200);
 		assertThat(r.getContentAsString()).isEqualTo("tenant=null");
 	}

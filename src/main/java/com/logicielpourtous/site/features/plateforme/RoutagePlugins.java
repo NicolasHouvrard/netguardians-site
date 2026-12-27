@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.plateforme;
 
+import com.logicielpourtous.site.features.commun.TenantContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.LinkedHashMap;
@@ -324,13 +325,23 @@ public class RoutagePlugins implements HandlerMapping, Ordered {
 			return null;
 		}
 		String etiquette = gen.etiquette();
-		// AUCUNE garde de pages : ni tenant, ni mot de passe temporaire, ni session.
+		// AUCUNE garde de pages : ni tenant, ni mot de passe temporaire, ni session. /pub n'a JAMAIS de contexte de
+		// tenant : /pub/** est exclu du TenantInterceptor du coeur, donc c'est cet intercepteur (en premier) qui vide le
+		// ThreadLocal avant le plugin (valeur laissee par une requete precedente du thread, ou posee plus tot dans la
+		// chaine de filtres) et apres lui (un plugin ne laisse rien sur le thread).
 		chaine.addInterceptor(0, new HandlerInterceptor() {
 			@Override
 			public boolean preHandle(HttpServletRequest req, HttpServletResponse rep, Object handler) {
+				TenantContext.clear();
 				rep.setHeader("X-Plugin", etiquette);
 				rep.setHeader("Cache-Control", "no-store");
 				return true;
+			}
+
+			@Override
+			public void afterCompletion(HttpServletRequest req, HttpServletResponse rep, Object handler,
+					Exception ex) {
+				TenantContext.clear();
 			}
 		});
 		return chaine;
