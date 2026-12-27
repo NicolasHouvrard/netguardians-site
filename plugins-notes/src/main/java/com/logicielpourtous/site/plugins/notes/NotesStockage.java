@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Stockage de demonstration, en memoire de processus et borne : 50 notes par cle (partenaire, utilisateur, societe cliente),
- * 500 caracteres par note, 20 cles par utilisateur, 1000 cles au plus. Les donnees sont perdues a l'arret ou a la mise a jour a chaud du
+ * 500 caracteres par note (apres normalisation des fins de ligne), 20 cles par utilisateur, 1000 cles au plus. Les donnees sont perdues a l'arret ou a la mise a jour a chaud du
  * plugin. Les cles ne viennent jamais d'une valeur libre : l'appelant fournit un identifiant numerique deja valide.
  */
 @Component
@@ -39,7 +39,12 @@ public class NotesStockage {
 	 * 20 cles par utilisateur verifiees AVANT les 1000 cles globales, pour qu'un seul utilisateur ne puisse pas les epuiser).
 	 */
 	public synchronized boolean ajouter(long partenaire, long user, long client, String texte) {
-		if (texte == null || texte.isBlank() || texte.length() > LONGUEUR_MAX) {
+		if (texte == null) {
+			return false;
+		}
+		// Fins de ligne normalisees (CRLF -> LF) AVANT le controle de longueur : un navigateur envoie CRLF.
+		texte = texte.replace("\r\n", "\n");
+		if (texte.isBlank() || texte.length() > LONGUEUR_MAX) {
 			return false;
 		}
 		Cle cle = new Cle(partenaire, user, client);

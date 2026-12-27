@@ -19,10 +19,22 @@ aucun jar ni signature n'est versionné, et il n'est ajouté à aucune liste de 
 - Tout texte affiché passe par `th:text` (jamais `th:utext`) ; les fragments sont vérifiés par
   `ConformiteContribution.violations` (`GabaritsNotesTest`).
 
+## Accorder le droit `notes.lire` pour l'essayer
+
+Les droits se donnent par société, sans migration pour ce plugin (la V17 ne pose que `clients.lire`, `clients.creer`,
+`clients.entrer` dans `modele_droits_partenaire`) : le plafond du droit pour la société (`plafonds_client`) et le réglage du
+manager pour le rôle de l'utilisateur (`reglages_manager`), comme le fait `CreationPartenaireService` avec le modèle de départ
+(`DroitsService.fixerPlafond` puis `accorderAuRole`). Pour un partenaire existant : accorder `notes.lire` à sa société puis
+à son rôle par ces mêmes services (ou, en essai local seulement, par insertion directe dans ces deux tables). Pour que les
+**nouveaux** partenaires l'aient d'office : `ModeleDroitsPartenaireService.remplacer(...)` (ajouter `notes.lire` au modèle).
+
+Le droit `notes.lire` suffit aussi pour **ajouter** une note : c'est un plugin de démonstration. Un vrai plugin séparerait la
+lecture et l'écriture (par exemple `notes.ecrire`).
+
 ## Limites du stockage
 
 `NotesStockage` est une mémoire de processus bornée, pour démonstration, clé = (société du partenaire, utilisateur, société
-cliente) : 50 notes par clé, 500 caractères par note, **20 clés par utilisateur** (vérifié avant la limite globale, pour
+cliente) : 50 notes par clé, 500 caractères par note (comptés après normalisation des fins de ligne `\r\n` en `\n`, version normalisée stockée), **20 clés par utilisateur** (vérifié avant la limite globale, pour
 qu'un seul utilisateur ne l'épuise pas), 1000 clés au plus. Un refus répond **200 avec un message neutre dans le panneau**
 (htmx 1.9 ne remplace pas une réponse 4xx). **Les notes sont perdues à l'arrêt et à la mise à jour à chaud du plugin.**
 Aucune base ni migration.

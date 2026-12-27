@@ -74,11 +74,13 @@ class AccueilWidgetsTest {
 				new UiSlotsFactice(List.of(new ElementFactice("Ventes du jour", "/p/ventes/widget", "ventes", 1)))));
 		assertThat(html).contains("ext-widgets").contains("Ventes du jour").contains("/p/ventes/widget");
 		assertThat(html.indexOf("ext-widgets")).isGreaterThan(html.indexOf("id=\"grille-apps\""));
+		// Pas de titre fixe orphelin : il resterait visible si tous les widgets repondaient en erreur.
+		assertThat(html).doesNotContain(">Widgets<");
 	}
 
 	@Test
 	void sansWidget_aucuneTrace() {
-		assertThat(rendre(Map.of("uiSlots", new UiSlotsFactice(List.of())))).doesNotContain("ext-widgets");
+		assertThat(rendre(Map.of("uiSlots", new UiSlotsFactice(List.of())))).doesNotContain("ext-widgets").doesNotContain(">Widgets<");
 	}
 
 	@Test

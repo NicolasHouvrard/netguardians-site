@@ -41,4 +41,13 @@ class NotesStockageTest {
 		}
 		assertFalse(s.ajouter(5L, 51L, 1L, "n"));
 	}
+
+	@Test
+	void longueurComptee_apresNormalisationDesFinsDeLigne() {
+		NotesStockage s = new NotesStockage();
+		String crlf = "a\r\n".repeat(100) + "b".repeat(300); // 600 caracteres bruts, 500 apres normalisation
+		assertTrue(s.ajouter(5L, 11L, 9L, crlf));
+		assertEquals("a\n".repeat(100) + "b".repeat(300), s.lister(5L, 11L, 9L).get(0));
+		assertFalse(s.ajouter(5L, 11L, 9L, "a\r\n".repeat(100) + "b".repeat(301)));
+	}
 }

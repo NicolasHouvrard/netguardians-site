@@ -50,10 +50,12 @@ jobs:
           cp src/main/resources/application-local.properties.example src/main/resources/application-local.properties
 
       # PluginClientsCompatibiliteTest lit le vrai jar du plugin « clients » (plugins-clients/target), qui depend du SDK.
+      # Le plugin d'essai « notes » est construit (et teste) au meme endroit, apres l'installation du SDK.
       - name: Jar du plugin clients
         run: |
           mvn -B -f plugins-sdk/pom.xml install
           mvn -B -f plugins-clients/pom.xml package
+          mvn -B -f plugins-notes/pom.xml package
 
       # L'agent est un module Maven autonome et leger : aucune base de donnees necessaire.
       - name: Tests de l'agent

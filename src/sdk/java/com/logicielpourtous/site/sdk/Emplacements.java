@@ -11,17 +11,17 @@ import java.util.Optional;
  * (« client.fiche.bandeau » est de type {@link Type#BANDEAU}). Dans tous les
  * cas, la route du plugin appelée par le socle renvoie un fragment HTML, sans
  * document complet (ni {@code <html>}, ni {@code <body>}), construit avec les
- * composants du socle. Une réponse non 2xx retire ou neutralise l'élément
- * concerné. La route re-contrôle toujours elle-même le droit de l'utilisateur
+ * composants du socle. Une réponse non 2xx retire le bandeau ou le widget
+ * concerné, et affiche « Indisponible » à la place d'un onglet ou de boutons. La route re-contrôle toujours elle-même le droit de l'utilisateur
  * et l'appartenance de la ressource demandée : le socle ne s'en charge pas.
  *
  * <ul>
  * <li>{@link Type#BANDEAU} : la route renvoie un élément de bandeau d'alerte
  * ou d'information (composant {@code bandeau-element}).</li>
  * <li>{@link Type#ONGLETS} : la route renvoie le contenu de l'onglet ; une
- * réponse non 2xx neutralise l'onglet.</li>
+ * réponse non 2xx affiche « Indisponible » dans l'onglet.</li>
  * <li>{@link Type#BOUTONS} : la route renvoie le ou les boutons d'action
- * ajoutés à la page ; une réponse non 2xx retire les boutons.</li>
+ * ajoutés à la page ; une réponse non 2xx affiche « Indisponible » à la place des boutons.</li>
  * <li>{@link Type#WIDGETS} : la route renvoie une carte de tableau de bord
  * (composant {@code carte-widget}) ; une réponse non 2xx retire la carte.</li>
  * </ul>
