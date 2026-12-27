@@ -190,8 +190,10 @@ widget public.
   champ piège `site_web`, masqué, qui doit rester vide). `urlEnvoiPublic` est vide pour un widget sans chemin d'envoi.
 - Pour **réafficher le formulaire** après un envoi (message d'erreur de saisie, par exemple), répondre par la vue du
   formulaire : le cœur fournit alors un jeton neuf (`jetonPublic`) et `urlEnvoiPublic`, comme à l'affichage. L'âge
-  minimal court depuis l'émission de ce jeton : un renvoi immédiat est refusé (`trop-rapide`) ; le visiteur corrige puis
-  renvoie après quelques secondes (le message de refus du cœur l'indique déjà).
+  minimal court depuis l'émission de ce jeton : un renvoi dans les 2 secondes est refusé (`trop-rapide`) et le fragment de
+  refus du cœur (« Envoi refusé. Rechargez la page puis réessayez. ») remplace alors le formulaire (`hx-swap="outerHTML"`),
+  saisie comprise. Une erreur de saisie se corrige donc en plus de 2 secondes ; pour garder la saisie, le plugin peut
+  réafficher un formulaire dont le message d'erreur est séparé et ciblé par un `hx-target` distinct.
 - Ne produire que des **fragments** : pas de document complet, pas de `<script>` ni de `<style>`.
 - Ne pas compter sur `/p/` : ces routes exigent une session ouverte.
 - Même un visiteur qui a une session ouverte est vu **sans identité** par le plugin sur `/pub` (le cœur vide le
