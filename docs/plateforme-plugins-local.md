@@ -101,7 +101,7 @@ porte le type de contribution : `<page>.<type>`.
 | `widgets` | une carte de tableau de bord |
 
 Emplacements branchés aujourd'hui : `client.fiche.bandeau`, `client.fiche.onglets` et `client.fiche.boutons` sur la
-fiche du plugin `clients`, et `accueil.widgets`. L'emplacement `produit` viendra plus tard. Dans le chemin, `{id}` est
+fiche du plugin `clients`, et `accueil.widgets` sur la page d'accueil du cœur. L'emplacement `produit` viendra plus tard. Dans le chemin, `{id}` est
 remplacé par l'identifiant de l'entité de l'écran (numérique, sinon l'élément est omis) ; un chemin sans `{id}` ne
 dépend pas de l'entité (cas du widget d'accueil).
 
@@ -112,7 +112,7 @@ dépend pas de l'entité (cas du widget d'accueil).
   etat, lien)`, `carte-widget(titre, corps)` et `etat-vide(texte)`. Aucun CSS, script ni couleur en dur : le thème
   reste celui du cœur.
 - États d'un indicateur : `neutre`, `succes`, `attention`, `danger`.
-- Le lien d'un indicateur est une adresse du site : elle commence par `/` et ne contient ni `//`, ni antislash, ni
+- Le lien d'un indicateur est une adresse du site : elle commence par `/`, jamais par `//` ni `/\`, et ne contient ni antislash, ni
   espace ; sinon il est ignoré.
 - Elle ne répond qu'aux requêtes HTMX ordinaires : `HX-Request: true`, sans `HX-Boosted` ni
   `HX-History-Restore-Request`.
