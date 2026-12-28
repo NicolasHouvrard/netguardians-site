@@ -160,7 +160,7 @@ class GlobalePartenaireRegleTest {
         Long g = societe("823456717");
         service.designer(g);
 
-        assertThatThrownBy(() -> conversion.convertir(g, "racine@example.org", "Racine", "Racine SAS"))
+        assertThatThrownBy(() -> conversion.convertir(g, g, "racine@example.org", "Racine", "Racine SAS"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("ne peut pas le devenir");
         assertThat(capacites.existsBySocieteIdAndCapacite(g, TypeCapacite.PARTENAIRE)).isFalse();

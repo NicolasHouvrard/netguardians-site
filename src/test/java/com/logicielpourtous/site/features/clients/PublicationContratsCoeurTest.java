@@ -32,7 +32,8 @@ class PublicationContratsCoeurTest {
         ContratRegistre registre = new ContratRegistre();
         PartenairePrincipalContrat principal = mock(PartenairePrincipalContrat.class);
         when(principal.societeId()).thenReturn(java.util.Optional.of(9L));
-        new PublicationContratsCoeur(registre, identite, annuaire, gestion, principal);
+        new PublicationContratsCoeur(registre, identite, annuaire, gestion, principal,
+                mock(com.logicielpourtous.site.sdk.ConversionPartenaireContrat.class));
         assertThat(registre.obtenir(PartenairePrincipalContrat.class).societeId()).contains(9L);
 
         GenericApplicationContext parent = new GenericApplicationContext();

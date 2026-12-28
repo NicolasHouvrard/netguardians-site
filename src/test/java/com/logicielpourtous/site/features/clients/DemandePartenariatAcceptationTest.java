@@ -75,6 +75,9 @@ class DemandePartenariatAcceptationTest {
         principal = societe(siren());
         jdbc.update("UPDATE societes_identites SET proprietaire_tenant_id = ? WHERE id = ?", tenantPrincipal.getId(), principal);
         capacite(principal, TypeCapacite.PARTENAIRE);
+        // Un partenaire réel a toujours un plafond (modèle de départ) : le fils n'a jamais plus que son parent.
+        droitsService.fixerPlafond(principal, Set.of("clients.lire", "clients.creer", "clients.entrer", "demandes.lire",
+                "demandes.creer", "demandes.traiter"));
         sirenClient = siren();
         client = societe(sirenClient);
         capacite(client, TypeCapacite.CLIENT);

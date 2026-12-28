@@ -3,7 +3,10 @@ package com.logicielpourtous.site.features.clients;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TreeSet;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,12 +20,14 @@ import com.logicielpourtous.site.features.user.AppartenanceRepository;
 import com.logicielpourtous.site.features.user.User;
 
 /**
- * Conversion d'une société cliente du principal en partenaire : la société existante reçoit la capacité PARTENAIRE et
+ * Conversion d'une société cliente d'un partenaire (le référent attendu, principal ou non) en partenaire : la société existante reçoit la capacité PARTENAIRE et
  * un tenant (et son schéma) devient le sien. La société reste cliente du principal (capacité CLIENT, lien, plafond et
  * droits de client conservés) et ses membres gardent leur espace client : seul le contact désigné reçoit, EN PLUS de
  * son appartenance cliente, une seconde appartenance (même société, tenant du partenaire, rôles manager et manager
  * partenaire). Si l'adresse est inconnue, un compte est créé comme pour tout nouveau partenaire. Les droits de départ
- * du partenaire s'ajoutent au plafond sans le remplacer et ne vont qu'au rôle manager partenaire, donc au seul désigné.
+ * du partenaire sont le modèle des partenaires LIMITÉ au plafond du référent (jamais plus que le parent) et sans
+ * {@code partenaires.creer} ; ils s'ajoutent au plafond sans le remplacer et ne vont qu'au rôle manager partenaire, donc
+ * au seul désigné. Les droits omis sont journalisés (sans texte utilisateur).
  *
  * <p>Tout se passe dans la transaction de l'appelant : une erreur annule tout, schéma compris. Tous les refus métier
  * sont tranchés avant la première écriture. L'autorisation de l'appelant est à sa charge. Ni e-mail ni raison sociale
@@ -30,6 +35,11 @@ import com.logicielpourtous.site.features.user.User;
  */
 @Service
 class ConversionClientEnPartenaireService {
+
+	private static final Logger LOG = LoggerFactory.getLogger(ConversionClientEnPartenaireService.class);
+
+	/** Jamais donné par la conversion : il vient du Maître, et seulement si le parent l'a. */
+	static final String DROIT_CREER_PARTENAIRES = "partenaires.creer";
 
 	private static final int MAX = 255;
 
@@ -57,13 +67,15 @@ class ConversionClientEnPartenaireService {
 
 	private final ModeleDroitsPartenaireService modele;
 
+	private final PlafondClientRepository plafonds;
+
 	private final JdbcTemplate jdbc;
 
 	ConversionClientEnPartenaireService(SocieteIdentiteRepository registre, CapaciteSocieteRepository capacites,
 			LienClientRepository liens, PartenaireReferentService referent, TenantManagementService tenants,
 			PremierManagerService premierManager, ManagersService managers, AppartenanceRepository appartenances,
 			EmailsUtilises emailsUtilises, CreationPartenaireService creation, DroitsService droits,
-			ModeleDroitsPartenaireService modele, JdbcTemplate jdbc) {
+			ModeleDroitsPartenaireService modele, PlafondClientRepository plafonds, JdbcTemplate jdbc) {
 		this.registre = registre;
 		this.capacites = capacites;
 		this.liens = liens;
@@ -76,20 +88,25 @@ class ConversionClientEnPartenaireService {
 		this.creation = creation;
 		this.droits = droits;
 		this.modele = modele;
+		this.plafonds = plafonds;
 		this.jdbc = jdbc;
 	}
 
 	/**
-	 * @param societeId société cliente à convertir ; @param email adresse du premier manager ; @param nom son nom ;
+	 * @param societeId société cliente à convertir ; @param partenaireAppelantId son partenaire référent attendu
+	 *        (lien de client DIRECT exigé) ; @param email adresse du premier manager ; @param nom son nom ;
 	 * @param raisonSociale nom du tenant créé
 	 * @return l'identifiant de la société (inchangé)
 	 * @throws IllegalStateException si la société n'est plus convertible ou si l'adresse est utilisée par un compte
 	 *         étranger à la société (rien n'est écrit)
 	 */
 	@Transactional
-	Long convertir(Long societeId, String email, String nom, String raisonSociale) {
+	Long convertir(Long societeId, Long partenaireAppelantId, String email, String nom, String raisonSociale) {
 		if (societeId == null) {
 			throw new IllegalArgumentException("La société à convertir doit être renseignée.");
+		}
+		if (partenaireAppelantId == null) {
+			throw new IllegalArgumentException("Le partenaire appelant doit être renseigné.");
 		}
 		String mail = email == null ? "" : email.strip().toLowerCase(Locale.ROOT);
 		if (mail.length() < 3 || mail.length() > MAX || mail.indexOf('@') < 1 || mail.indexOf('@') == mail.length() - 1
@@ -117,11 +134,11 @@ class ConversionClientEnPartenaireService {
 				|| capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.GLOBALE)) {
 			throw new IllegalStateException("Cette société est déjà partenaire ou ne peut pas le devenir.");
 		}
-		Long principal = referent.partenaireDefaut();
-		boolean clientDuPrincipal = liens.findByClientSocieteId(societeId)
-				.map(l -> principal.equals(l.getPartenaireSocieteId())).orElse(false);
-		if (!clientDuPrincipal || !capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.CLIENT)) {
-			throw new IllegalStateException("Cette société n'est plus cliente du partenaire principal de ce serveur.");
+		boolean clientDuReferent = liens.findByClientSocieteId(societeId)
+				.map(l -> partenaireAppelantId.equals(l.getPartenaireSocieteId())).orElse(false);
+		if (!clientDuReferent || !capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.CLIENT)
+				|| !capacites.existsBySocieteIdAndCapacite(partenaireAppelantId, TypeCapacite.PARTENAIRE)) {
+			throw new IllegalStateException("Cette société n'est plus cliente du partenaire appelant.");
 		}
 		User existant = null;
 		if (emailsUtilises.estUtilise(mail)) {
@@ -140,7 +157,21 @@ class ConversionClientEnPartenaireService {
 		creation.ajouterCapacitePartenaire(societeId);
 		User manager = existant != null ? existant : premierManager.creer(mail, contact, tenant.getId());
 		managers.ajouterAppartenancePartenaire(manager.getId(), societeId);
-		Set<String> depart = modele.droits();
+		// Le fils n'a jamais plus que son parent : modèle ∩ plafond du parent, sans partenaires.creer.
+		Set<String> plafondParent = plafonds.findByClientSocieteId(partenaireAppelantId).stream()
+				.map(PlafondClient::getDroit).collect(java.util.stream.Collectors.toSet());
+		Set<String> depart = new TreeSet<>();
+		Set<String> omis = new TreeSet<>();
+		for (String d : modele.droits()) {
+			if (DROIT_CREER_PARTENAIRES.equals(d)) {
+				continue;
+			}
+			(plafondParent.contains(d) ? depart : omis).add(d);
+		}
+		if (!omis.isEmpty()) {
+			LOG.info("Conversion de la société {} : droits de départ omis car absents du plafond du partenaire {} : {}",
+					societeId, partenaireAppelantId, omis);
+		}
 		droits.ajouterAuPlafond(societeId, depart);
 		droits.accorderAuRole(societeId, ManagersService.ROLE_MANAGER_PARTENAIRE, depart);
 		creation.initialiserEtat(societeId);

@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 
 import com.logicielpourtous.site.features.plateforme.ContratRegistre;
 import com.logicielpourtous.site.sdk.AnnuaireClientsContrat;
+import com.logicielpourtous.site.sdk.ConversionPartenaireContrat;
 import com.logicielpourtous.site.sdk.GestionPartenairesContrat;
 import com.logicielpourtous.site.sdk.IdentiteContrat;
 import com.logicielpourtous.site.sdk.PartenairePrincipalContrat;
@@ -18,11 +19,13 @@ import com.logicielpourtous.site.sdk.PartenairePrincipalContrat;
 class PublicationContratsCoeur {
 
 	PublicationContratsCoeur(ContratRegistre registre, IdentiteContrat identite, AnnuaireClientsContrat annuaire,
-			GestionPartenairesContrat gestionPartenaires, PartenairePrincipalContrat partenairePrincipal) {
+			GestionPartenairesContrat gestionPartenaires, PartenairePrincipalContrat partenairePrincipal,
+			ConversionPartenaireContrat conversionPartenaire) {
 		registre.publierCoeur(IdentiteContrat.class, identite);
 		registre.publierCoeur(AnnuaireClientsContrat.class, annuaire);
 		registre.publierCoeur(GestionPartenairesContrat.class, gestionPartenaires);
 		registre.publierCoeur(PartenairePrincipalContrat.class, partenairePrincipal);
+		registre.publierCoeur(ConversionPartenaireContrat.class, conversionPartenaire);
 	}
 
 }

@@ -1,0 +1,70 @@
+package com.logicielpourtous.site.features.clients;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+import com.logicielpourtous.site.sdk.ConversionPartenaireContrat;
+import com.logicielpourtous.site.sdk.IdentiteContrat;
+import com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante;
+
+/**
+ * Conversion d'un client en partenaire par un partenaire autorisé. L'identité vient UNIQUEMENT de
+ * {@link IdentiteContrat#courante()} ; la société de session est le référent attendu. Échec fermé : toute cause de
+ * refus (sans identité, sans droit, société de session non partenaire, cible inconnue ou d'un autre, déjà partenaire,
+ * adresse étrangère, erreur) donne le même {@code REFUSE} ; le détail n'est écrit que dans le journal du serveur
+ * (jamais d'adresse ni de raison sociale). La transaction du service garantit qu'un refus n'écrit rien.
+ */
+@Component
+class ConversionPartenaireContratImpl implements ConversionPartenaireContrat {
+
+	private static final Logger LOG = LoggerFactory.getLogger(ConversionPartenaireContratImpl.class);
+
+	static final String DROIT = "partenaires.creer";
+
+	private static final ResultatConversion REFUSE = new ResultatConversion(Issue.REFUSE);
+
+	private final IdentiteContrat identite;
+
+	private final DroitsService droits;
+
+	private final CapaciteSocieteRepository capacites;
+
+	private final ConversionClientEnPartenaireService conversion;
+
+	ConversionPartenaireContratImpl(IdentiteContrat identite, DroitsService droits, CapaciteSocieteRepository capacites,
+			ConversionClientEnPartenaireService conversion) {
+		this.identite = identite;
+		this.droits = droits;
+		this.capacites = capacites;
+		this.conversion = conversion;
+	}
+
+	@Override
+	public ResultatConversion convertir(long clientSocieteId, String email, String nom, String raisonSociale) {
+		try {
+			IdentiteCourante moi = identite.courante();
+			if (moi == null || moi.userId() == null || moi.societeId() == null) {
+				LOG.info("Conversion refusée : identité absente ou sans société de session.");
+				return REFUSE;
+			}
+			Long session = moi.societeId();
+			if (!capacites.existsBySocieteIdAndCapacite(session, TypeCapacite.PARTENAIRE)) {
+				LOG.info("Conversion refusée : la société de session {} n'est pas partenaire.", session);
+				return REFUSE;
+			}
+			if (!droits.autorise(moi.userId(), session, DROIT)) {
+				LOG.info("Conversion refusée : l'utilisateur {} n'a pas le droit sur la société {}.", moi.userId(),
+						session);
+				return REFUSE;
+			}
+			conversion.convertir(clientSocieteId, session, email, nom, raisonSociale);
+			return new ResultatConversion(Issue.CONVERTI);
+		}
+		catch (Exception e) {
+			LOG.info("Conversion refusée pour la société {} : {}", clientSocieteId, e.toString());
+			return REFUSE;
+		}
+	}
+
+}
