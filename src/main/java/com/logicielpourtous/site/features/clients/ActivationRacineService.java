@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -22,6 +23,8 @@ import com.logicielpourtous.site.features.identite.SocieteIdentite;
 import com.logicielpourtous.site.features.identite.SocieteIdentiteRepository;
 import com.logicielpourtous.site.features.identite.TypeSociete;
 import com.logicielpourtous.site.features.role.AdminServeur;
+import com.logicielpourtous.site.features.role.RoleRepository;
+import com.logicielpourtous.site.features.user.Appartenance;
 import com.logicielpourtous.site.features.user.AppartenanceRepository;
 import com.logicielpourtous.site.sdk.IdentiteContrat;
 import com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante;
@@ -92,13 +95,20 @@ public class ActivationRacineService {
 
 	private final EtatPartenaireRepository etats;
 
+	private final RoleRepository roles;
+
+	private final PlafondClientRepository plafonds;
+
+	private final ReglageManagerRepository reglages;
+
 	private final JdbcTemplate jdbc;
 
 	ActivationRacineService(IdentiteContrat identite, ServerRoleProperties role, TenantRepository tenants,
 			RegistreSocietes registre, SocieteIdentiteRepository societes, CapaciteSocieteRepository capacites,
 			LienClientRepository liens, SocieteGlobaleService globale, CreationPartenaireService creation,
 			ManagersService managers, AppartenanceRepository appartenances, DroitsService droits,
-			ModeleDroitsPartenaireService modele, EtatPartenaireRepository etats, JdbcTemplate jdbc) {
+			ModeleDroitsPartenaireService modele, EtatPartenaireRepository etats, RoleRepository roles, PlafondClientRepository plafonds,
+			ReglageManagerRepository reglages, JdbcTemplate jdbc) {
 		this.identite = identite;
 		this.role = role;
 		this.tenants = tenants;
@@ -113,6 +123,9 @@ public class ActivationRacineService {
 		this.droits = droits;
 		this.modele = modele;
 		this.etats = etats;
+		this.roles = roles;
+		this.plafonds = plafonds;
+		this.reglages = reglages;
 		this.jdbc = jdbc;
 	}
 
@@ -241,9 +254,14 @@ public class ActivationRacineService {
 		Set<String> depart = new HashSet<>(modele.droits());
 		depart.add(DROIT_CREER_PARTENAIRES);
 		boolean droitsPoses = droitsComplets(societeId, depart);
-		boolean manager = estManagerPartenaire(userId, societeId, tenantPublic);
+		List<Appartenance> siennes = appartenances.findByUserIdAndSocieteId(userId, societeId)
+			.stream()
+			.filter(a -> a.getTenant() != null && tenantPublic.equals(a.getTenant().getId()))
+			.toList();
+		boolean manager = siennes.stream().anyMatch(ActivationRacineService::porteLeRoleManagerPartenaire);
 		boolean etatPose = etats.existsById(societeId);
-		if (estGlobale && estPartenaire && tenantPublic.equals(proprietaire) && droitsPoses && manager && etatPose) {
+		if (estGlobale && estPartenaire && tenantPublic.equals(proprietaire) && droitsPoses && manager && etatPose
+				&& droits.autorise(userId, societeId, DROIT_CREER_PARTENAIRES)) {
 			return new ResultatRacine(Issue.DEJA_ACTIVE, societeId);
 		}
 
@@ -260,7 +278,17 @@ public class ActivationRacineService {
 			societes.saveAndFlush(societe);
 		}
 		if (!manager) {
-			managers.ajouterAppartenancePartenaire(userId, societeId);
+			if (siennes.isEmpty()) {
+				managers.ajouterAppartenancePartenaire(userId, societeId);
+			}
+			else {
+				// Déjà membre du tenant public : on ajoute le rôle à l'appartenance existante, sans la dupliquer.
+				Appartenance a = siennes.get(0);
+				a.getRoles().add(roles.findByName(ManagersService.ROLE_MANAGER_PARTENAIRE).orElseThrow(
+						() -> new IllegalStateException("Le rôle " + ManagersService.ROLE_MANAGER_PARTENAIRE
+								+ " n'existe pas : migration V33 non appliquée.")));
+				appartenances.saveAndFlush(a);
+			}
 		}
 		if (!droitsPoses) {
 			droits.ajouterAuPlafondEtAuRole(societeId, ManagersService.ROLE_MANAGER_PARTENAIRE, depart);
@@ -271,21 +299,19 @@ public class ActivationRacineService {
 		return new ResultatRacine(Issue.ACTIVEE, societeId);
 	}
 
-	private boolean estManagerPartenaire(Long userId, Long societeId, Long tenantPublic) {
-		return appartenances.findByUserIdAndSocieteId(userId, societeId)
-			.stream()
-			.anyMatch(a -> a.getTenant() != null && tenantPublic.equals(a.getTenant().getId()));
+	private static boolean porteLeRoleManagerPartenaire(Appartenance a) {
+		return a.getRoles().stream().anyMatch(r -> ManagersService.ROLE_MANAGER_PARTENAIRE.equals(r.getName()));
 	}
 
 	/** Chaque droit de départ est au plafond ET accordé au rôle manager partenaire. */
 	private boolean droitsComplets(Long societeId, Set<String> depart) {
-		return depart.stream()
-			.allMatch(d -> jdbc.queryForObject(
-					"SELECT count(*) FROM plafonds_client WHERE client_societe_id = ? AND droit = ?", Long.class,
-					societeId, d) > 0
-					&& jdbc.queryForObject(
-							"SELECT count(*) FROM reglages_manager WHERE client_societe_id = ? AND role_nom = ? AND droit = ?",
-							Long.class, societeId, ManagersService.ROLE_MANAGER_PARTENAIRE, d) > 0);
+		Set<String> plafond = plafonds.findByClientSocieteId(societeId).stream().map(PlafondClient::getDroit)
+			.collect(Collectors.toSet());
+		Set<String> accordes = reglages.findByClientSocieteIdAndRoleNom(societeId, ManagersService.ROLE_MANAGER_PARTENAIRE)
+			.stream()
+			.map(ReglageManager::getDroit)
+			.collect(Collectors.toSet());
+		return plafond.containsAll(depart) && accordes.containsAll(depart);
 	}
 
 }

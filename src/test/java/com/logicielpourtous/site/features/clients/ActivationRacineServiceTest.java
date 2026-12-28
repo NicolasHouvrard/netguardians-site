@@ -50,6 +50,7 @@ class ActivationRacineServiceTest {
     @Autowired CapaciteSocieteRepository capacites;
     @Autowired AppartenanceRepository appartenances;
     @Autowired DroitsService droits;
+    @Autowired ManagersService managers;
     @Autowired ModeleDroitsPartenaireService modele;
     @Autowired TenantRepository tenants;
     @Autowired UserRepository users;
@@ -303,6 +304,55 @@ class ActivationRacineServiceTest {
 
         assertThat(droits.autorise(autre.getId(), id, ActivationRacineService.DROIT_CREER_PARTENAIRES)).isFalse();
         assertThat(modele.droits()).doesNotContain(ActivationRacineService.DROIT_CREER_PARTENAIRES);
+    }
+
+    @Test
+    void unAdminDejaMembreSimpleDeLaGlobaleRecoitLeRoleEtLeDroitSansDoublon() {
+        Long g = societe();
+        globale.designer(g);
+        jdbc.update("UPDATE societes_identites SET proprietaire_tenant_id = ? WHERE id = ?", tenantPublic.getId(), g);
+        User premier = utilisateur(tenantPublic);
+        managers.ajouterUtilisateur(premier.getId(), g, Set.of());
+        managers.ajouterUtilisateur(admin.getId(), g, Set.of());
+        capacite(g, TypeCapacite.PARTENAIRE);
+        assertThat(droits.autorise(admin.getId(), g, ActivationRacineService.DROIT_CREER_PARTENAIRES)).isFalse();
+
+        ResultatRacine r = service.activerRacineExistante();
+
+        assertThat(r).isEqualTo(new ResultatRacine(Issue.ACTIVEE, g));
+        List<Appartenance> siennes = appartenances.findByUserIdAndSocieteId(admin.getId(), g);
+        assertThat(siennes).hasSize(1);
+        assertThat(siennes.get(0).getRoles()).extracting(ro -> ro.getName())
+                .contains(ManagersService.ROLE_MANAGER_PARTENAIRE);
+        assertThat(droits.autorise(admin.getId(), g, ActivationRacineService.DROIT_CREER_PARTENAIRES)).isTrue();
+        List<Long> apres = empreinte();
+        assertThat(service.activerRacineExistante()).isEqualTo(new ResultatRacine(Issue.DEJA_ACTIVE, g));
+        assertThat(empreinte()).isEqualTo(apres);
+    }
+
+    @Test
+    void unPartenaireOrdinaireRefuse() {
+        Long p = societe();
+        capacite(p, TypeCapacite.PARTENAIRE);
+        String siren = jdbc.queryForObject("SELECT siren FROM societes_identites WHERE id = ?", String.class, p);
+        List<Long> avant = empreinte();
+
+        assertRefuseSansEcriture(service.declarerEtActiver(new DeclarationRacine(siren, null, "Racine SAS")), avant);
+        assertThat(capacites.existsBySocieteIdAndCapacite(p, TypeCapacite.GLOBALE)).isFalse();
+    }
+
+    @Test
+    void uneSocieteAvecUnLienClientSansCapaciteClientRefuse() {
+        Long c = societe();
+        Long p = societe();
+        capacite(p, TypeCapacite.PARTENAIRE);
+        jdbc.update("INSERT INTO liens_clients (client_societe_id, partenaire_societe_id, origine) VALUES (?, ?, 'PARTENAIRE')",
+                c, p);
+        String siren = jdbc.queryForObject("SELECT siren FROM societes_identites WHERE id = ?", String.class, c);
+        List<Long> avant = empreinte();
+
+        assertRefuseSansEcriture(service.declarerEtActiver(new DeclarationRacine(siren, null, "Racine SAS")), avant);
+        assertThat(capacites.existsBySocieteIdAndCapacite(c, TypeCapacite.GLOBALE)).isFalse();
     }
 
     @Test
