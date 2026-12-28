@@ -346,6 +346,13 @@ d'erreur, pas du widget.
 
 ## Points d'attention
 
+- **Transactions : pas de transaction commune entre le cœur et un plugin.** Chaque plugin JPA a son propre
+  gestionnaire de transaction et sa propre connexion ; une transaction du cœur et une transaction du plugin sont
+  indépendantes (deux connexions du pool peuvent être tenues pendant une imbrication : surveiller la taille du pool).
+  Conséquences : un contrat fourni par un plugin doit être appelé **hors de toute transaction du cœur** (annuler la
+  transaction du cœur n'annule pas l'écriture du plugin) ; quand le plugin rappelle un contrat du cœur, celui-ci
+  ouvre sa propre transaction du cœur (ou rejoint celle du cœur déjà ouverte), jamais celle du plugin ; un accès JDBC direct d'un plugin ne rejoint pas sa
+  transaction JPA (passer par l'`EntityManager`, y compris pour les requêtes natives).
 - **Migrations** : seules les migrations `db/plugin/<nom>/V<n>__*.sql` au premier niveau sont acceptées ; tout
   autre `.sql` (sous-dossier, `R__`, `U__`, `B__`) fait **refuser** le jar (règle R14). Elles vont dans le schéma
   `plugin_<nom>`, avec un historique Flyway propre au plugin (jamais celui du cœur).
