@@ -55,6 +55,23 @@ class PluginDemandesIT {
 			return new RoutagePlugins();
 		}
 
+		// Contrats du cœur dont dépend le domaine du plugin (le cœur réel les fournit par son contexte parent) : doublures
+		// inertes, ce test n'exerce que la persistance.
+		@Bean
+		com.logicielpourtous.site.sdk.IdentiteContrat identiteContrat() {
+			return org.mockito.Mockito.mock(com.logicielpourtous.site.sdk.IdentiteContrat.class);
+		}
+
+		@Bean
+		com.logicielpourtous.site.sdk.AnnuaireClientsContrat annuaireClientsContrat() {
+			return org.mockito.Mockito.mock(com.logicielpourtous.site.sdk.AnnuaireClientsContrat.class);
+		}
+
+		@Bean
+		com.logicielpourtous.site.sdk.PartenairePrincipalContrat partenairePrincipalContrat() {
+			return java.util.Optional::empty;
+		}
+
 	}
 
 	private Path dossier;
@@ -377,6 +394,158 @@ class PluginDemandesIT {
 		Plugin p2 = plugin();
 		assertThat(((java.util.Optional<?>) p2.appeler(p2.depot("DemandeRepository"), "findByIdAndPartenaireSocieteId", id,
 				7L)).orElseThrow()).isNotNull();
+	}
+
+	// ---- requêtes réelles de la liste, comptages, verrou optimiste, séquence (jamais exécutées sur une base avant)
+
+	private Object demande(Plugin p, String reference, long partenaire, String titre, String statut, Long client,
+			Long assigne) throws Exception {
+		Object d = p.nouvelleDemande(reference, partenaire, titre);
+		p.appeler(d, "setStatut", p.valeur("StatutDemande", statut));
+		p.appeler(d, "setClientSocieteId", client);
+		p.appeler(d, "setAssigneUserId", assigne);
+		return p.appeler(p.depot("DemandeRepository"), "save", d);
+	}
+
+	private org.springframework.data.domain.Page<?> rechercher(Plugin p, long partenaire, Set<Object> statuts,
+			long assigne, long client, String motif, int page, int taille) throws Exception {
+		return (org.springframework.data.domain.Page<?>) p.appeler(p.depot("DemandeRepository"),
+				"rechercherPourPartenaireSocieteId", partenaire, statuts, assigne, client, motif,
+				org.springframework.data.domain.PageRequest.of(page, taille));
+	}
+
+	private List<String> titres(Plugin p, org.springframework.data.domain.Page<?> page) throws Exception {
+		List<String> t = new java.util.ArrayList<>();
+		for (Object d : page.getContent()) {
+			t.add((String) p.appeler(d, "getTitre"));
+		}
+		return t;
+	}
+
+	@Test
+	void la_recherche_de_liste_s_execute_sur_la_vraie_base() throws Exception {
+		installerOk();
+		Plugin p = plugin();
+		Set<Object> tous = new java.util.HashSet<>();
+		for (String st : List.of("NOUVELLE", "EN_COURS", "TERMINEE", "ANNULEE")) {
+			tous.add(p.valeur("StatutDemande", st));
+		}
+		demande(p, "D-IT-100001", 7L, "Imprimante", "NOUVELLE", 70L, 11L);
+		demande(p, "D-IT-100002", 7L, "Réseau lent", "EN_COURS", 71L, null);
+		demande(p, "D-IT-100003", 7L, "Reste 100% sûr", "TERMINEE", 70L, null);
+		demande(p, "D-IT-100004", 7L, "Autre_chose", "NOUVELLE", null, 12L);
+		demande(p, "D-IT-100005", 7L, "Urgent!", "NOUVELLE", null, null);
+		demande(p, "D-IT-100006", 7L, "Autre chose banale", "ANNULEE", 71L, null);
+		demande(p, "D-IT-100007", 8L, "Imprimante étrangère", "NOUVELLE", 80L, 11L);
+
+		// filtres neutres : tout le partenaire 7, jamais l'autre partenaire, du plus récent au plus ancien
+		var neutre = rechercher(p, 7L, tous, 0L, 0L, "%", 0, 50);
+		assertThat(neutre.getTotalElements()).isEqualTo(6);
+		assertThat(titres(p, neutre)).containsExactly("Autre chose banale", "Urgent!", "Autre_chose", "Reste 100% sûr",
+				"Réseau lent", "Imprimante");
+		assertThat(titres(p, rechercher(p, 8L, tous, 0L, 0L, "%", 0, 50))).containsExactly("Imprimante étrangère");
+
+		// filtre client, « à moi », statuts
+		assertThat(titres(p, rechercher(p, 7L, tous, 0L, 70L, "%", 0, 50))).containsExactly("Reste 100% sûr",
+				"Imprimante");
+		assertThat(titres(p, rechercher(p, 7L, tous, 11L, 0L, "%", 0, 50))).containsExactly("Imprimante");
+		assertThat(titres(p, rechercher(p, 7L, Set.of(p.valeur("StatutDemande", "NOUVELLE")), 0L, 0L, "%", 0, 50)))
+			.containsExactly("Urgent!", "Autre_chose", "Imprimante");
+		assertThat(titres(p, rechercher(p, 7L, Set.of(p.valeur("StatutDemande", "NOUVELLE"),
+				p.valeur("StatutDemande", "EN_COURS")), 0L, 71L, "%", 0, 50))).containsExactly("Réseau lent");
+
+		// texte : minuscules, référence ou titre ; « % », « _ » et « ! » saisis (échappés par « ! ») ne sont pas des jokers
+		assertThat(titres(p, rechercher(p, 7L, tous, 0L, 0L, "%réseau%", 0, 50))).containsExactly("Réseau lent");
+		assertThat(titres(p, rechercher(p, 7L, tous, 0L, 0L, "%d-it-100005%", 0, 50))).containsExactly("Urgent!");
+		assertThat(titres(p, rechercher(p, 7L, tous, 0L, 0L, "%!%%", 0, 50))).containsExactly("Reste 100% sûr");
+		assertThat(titres(p, rechercher(p, 7L, tous, 0L, 0L, "%!_%", 0, 50))).containsExactly("Autre_chose");
+		assertThat(titres(p, rechercher(p, 7L, tous, 0L, 0L, "%!!%", 0, 50))).containsExactly("Urgent!");
+		assertThat(rechercher(p, 7L, tous, 0L, 0L, "%chose%", 0, 50).getTotalElements()).isEqualTo(2);
+
+		// pagination avec total (la requête de comptage dérivée s'exécute aussi)
+		var page0 = rechercher(p, 7L, tous, 0L, 0L, "%", 0, 4);
+		var page1 = rechercher(p, 7L, tous, 0L, 0L, "%", 1, 4);
+		assertThat(page0.getTotalElements()).isEqualTo(6);
+		assertThat(page0.getTotalPages()).isEqualTo(2);
+		assertThat(titres(p, page0)).hasSize(4);
+		assertThat(titres(p, page1)).containsExactly("Réseau lent", "Imprimante");
+	}
+
+	@Test
+	void les_comptages_de_messages_et_le_vidage_du_contexte_s_executent_sur_la_vraie_base() throws Exception {
+		installerOk();
+		Plugin p = plugin();
+		Object d = demande(p, "D-IT-110001", 7L, "Comptes", "EN_COURS", 70L, null);
+		Object autre = demande(p, "D-IT-110002", 7L, "Autre", "EN_COURS", 70L, null);
+		Object messages = p.depot("MessageRepository");
+		for (String contenu : List.of("a", "b")) {
+			p.appeler(messages, "save", p.nouveauMessage(d, "PUBLIC", contenu));
+		}
+		Object note = p.nouveauMessage(d, "PRIVE", "note");
+		p.appeler(note, "setAuteurNom", "Système");
+		p.appeler(messages, "save", note);
+		p.appeler(messages, "save", p.nouveauMessage(autre, "PUBLIC", "ailleurs"));
+		Long id = (Long) p.appeler(d, "getId");
+		assertThat(p.appeler(messages, "compterMessagesDeLaDemande", id)).isEqualTo(3L);
+		assertThat(p.appeler(messages, "compterMessagesHorsJournal", id)).isEqualTo(2L);
+		p.appeler(p.depot("DemandeRepository"), "flush");
+	}
+
+	@Test
+	void la_mise_a_jour_perimee_est_refusee_par_le_verrou_optimiste() throws Exception {
+		installerOk();
+		Plugin p = plugin();
+		Object depot = p.depot("DemandeRepository");
+		Object d = demande(p, "D-IT-120001", 7L, "Concurrence", "TERMINEE", 70L, null);
+		Long id = (Long) p.appeler(d, "getId");
+		// Deux lectures du même état (deux transactions : chaque appel de dépôt est la sienne).
+		Object lecture1 = ((java.util.Optional<?>) p.appeler(depot, "findByIdAndPartenaireSocieteId", id, 7L)).orElseThrow();
+		Object lecture2 = ((java.util.Optional<?>) p.appeler(depot, "findByIdAndPartenaireSocieteId", id, 7L)).orElseThrow();
+		// Le partenaire annule...
+		p.appeler(lecture1, "setStatut", p.valeur("StatutDemande", "ANNULEE"));
+		p.appeler(depot, "save", lecture1);
+		// ... puis la réponse du client, partie du même état périmé, tente de rouvrir la demande.
+		p.appeler(lecture2, "setStatut", p.valeur("StatutDemande", "EN_COURS"));
+		assertThatThrownBy(() -> p.appeler(depot, "save", lecture2))
+			.isInstanceOf(org.springframework.dao.OptimisticLockingFailureException.class);
+		assertThat(jdbc.queryForObject("SELECT statut FROM plugin_demandes.demande WHERE id = ?", String.class, id))
+			.isEqualTo("ANNULEE");
+		assertThat(jdbc.queryForObject("SELECT version FROM plugin_demandes.demande WHERE id = ?", Long.class, id))
+			.isGreaterThan(0L);
+	}
+
+	@Test
+	void des_creations_concurrentes_ont_des_references_distinctes_par_la_vraie_sequence() throws Exception {
+		installerOk();
+		Plugin p = plugin();
+		Object references = p.depot("ReferenceDemande");
+		java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+		try {
+			List<java.util.concurrent.Future<String>> taches = new java.util.ArrayList<>();
+			java.util.concurrent.CountDownLatch depart = new java.util.concurrent.CountDownLatch(1);
+			for (int i = 0; i < 40; i++) {
+				taches.add(pool.submit(() -> {
+					depart.await();
+					return (String) p.appeler(references, "suivante");
+				}));
+			}
+			depart.countDown();
+			Set<String> vues = new java.util.HashSet<>();
+			for (java.util.concurrent.Future<String> f : taches) {
+				String ref = f.get(30, java.util.concurrent.TimeUnit.SECONDS);
+				assertThat(ref).matches("D-\\d{4}-\\d{6}");
+				assertThat(vues.add(ref)).as("référence en double " + ref).isTrue();
+			}
+			assertThat(vues).hasSize(40);
+			// Les enregistrer toutes passe la contrainte d'unicité (les références du test portent le préfixe D-IT-).
+			int n = 0;
+			for (String ref : vues) {
+				demande(p, "D-IT-%06d".formatted(200000 + n++), 7L, "Concurrente " + ref, "NOUVELLE", null, null);
+			}
+		}
+		finally {
+			pool.shutdownNow();
+		}
 	}
 
 	@Test

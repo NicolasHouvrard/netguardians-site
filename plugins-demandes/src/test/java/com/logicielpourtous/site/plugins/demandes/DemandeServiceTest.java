@@ -144,7 +144,7 @@ class DemandeServiceTest {
 		assertThatThrownBy(() -> service.detailPartenaire(101L)).isInstanceOf(AccesRefuse.class);
 		assertThatThrownBy(() -> service.detailClient(101L)).isInstanceOf(AccesRefuse.class);
 		assertThatThrownBy(() -> service.listerPourClient(0, 10)).isInstanceOf(AccesRefuse.class);
-		assertThatThrownBy(() -> service.ajouterMessage(101L, VisibiliteMessage.PUBLIC, "x"))
+		assertThatThrownBy(() -> service.ajouterMessagePartenaire(101L, VisibiliteMessage.PUBLIC, "x"))
 			.isInstanceOf(AccesRefuse.class);
 		assertThatThrownBy(() -> service.changerStatut(101L, StatutDemande.TERMINEE)).isInstanceOf(AccesRefuse.class);
 		assertThatThrownBy(() -> service.compterEnCours(CLIENT_A)).isInstanceOf(AccesRefuse.class);
@@ -203,7 +203,7 @@ class DemandeServiceTest {
 			messagesErreur.add(catchIntrouvable(() -> service.rattacherClient(id, CLIENT_A)));
 			messagesErreur.add(catchIntrouvable(() -> service.sePrendreEnCharge(id)));
 			messagesErreur.add(catchIntrouvable(() -> service.seLiberer(id)));
-			messagesErreur.add(catchIntrouvable(() -> service.ajouterMessage(id, VisibiliteMessage.PUBLIC, "x")));
+			messagesErreur.add(catchIntrouvable(() -> service.ajouterMessagePartenaire(id, VisibiliteMessage.PUBLIC, "x")));
 		}
 		assertThat(new HashSet<>(messagesErreur)).hasSize(1);
 		assertThat(demandes.ecritures.get()).isZero();
@@ -226,7 +226,7 @@ class DemandeServiceTest {
 		Demande dA = demandes.poser(MOI, CLIENT_A, "De A", StatutDemande.EN_COURS);
 		enClient(30L, CLIENT_B, MOI);
 		String m1 = catchIntrouvable(() -> service.detailClient(dA.getId()));
-		String m2 = catchIntrouvable(() -> service.ajouterMessage(dA.getId(), VisibiliteMessage.PUBLIC, "intrus"));
+		String m2 = catchIntrouvable(() -> service.ajouterMessageClient(dA.getId(), "intrus"));
 		String m3 = catchIntrouvable(() -> service.detailClient(777L));
 		assertThat(m1).isEqualTo(m2).isEqualTo(m3);
 		assertThat(messages.ecritures.get()).isZero();
@@ -574,13 +574,13 @@ class DemandeServiceTest {
 	void lePartenaireEcritEnPublicAvecLireEtEnPriveSeulementAvecTraiter() {
 		long id = creerDemande(CLIENT_A);
 		enPartenaire("demandes.lire");
-		service.ajouterMessage(id, VisibiliteMessage.PUBLIC, "Bonjour");
+		service.ajouterMessagePartenaire(id, VisibiliteMessage.PUBLIC, "Bonjour");
 		int avant = messages.ecritures.get();
-		assertThatThrownBy(() -> service.ajouterMessage(id, VisibiliteMessage.PRIVE, "Note interne"))
+		assertThatThrownBy(() -> service.ajouterMessagePartenaire(id, VisibiliteMessage.PRIVE, "Note interne"))
 			.isInstanceOf(AccesRefuse.class);
 		assertThat(messages.ecritures.get()).isEqualTo(avant);
 		enPartenaire("demandes.lire", "demandes.traiter");
-		service.ajouterMessage(id, VisibiliteMessage.PRIVE, "Note interne");
+		service.ajouterMessagePartenaire(id, VisibiliteMessage.PRIVE, "Note interne");
 		assertThat(messages.lignes).extracting(Message::getContenu).contains("Bonjour", "Note interne");
 	}
 
@@ -588,7 +588,7 @@ class DemandeServiceTest {
 	void unClientNePeutPasEcrireEnPriveSansAucuneLecture() {
 		Demande d = demandes.poser(MOI, CLIENT_A, "Sienne", StatutDemande.EN_COURS);
 		enClient(21L, CLIENT_A, MOI);
-		assertThatThrownBy(() -> service.ajouterMessage(d.getId(), VisibiliteMessage.PRIVE, "secret"))
+		assertThatThrownBy(() -> service.ajouterMessagePartenaire(d.getId(), VisibiliteMessage.PRIVE, "secret"))
 			.isInstanceOf(AccesRefuse.class);
 		assertThat(messages.ecritures.get()).isZero();
 		assertThat(demandes.lectures.get()).isZero();
@@ -598,7 +598,7 @@ class DemandeServiceTest {
 	void unClientEcritEnPublicSurSaDemande() {
 		Demande d = demandes.poser(MOI, CLIENT_A, "Sienne", StatutDemande.EN_COURS);
 		enClient(21L, CLIENT_A, MOI);
-		service.ajouterMessage(d.getId(), VisibiliteMessage.PUBLIC, "Merci");
+		service.ajouterMessageClient(d.getId(), "Merci");
 		assertThat(messages.lignes).hasSize(1);
 		assertThat(messages.lignes.get(0).getVisibilite()).isEqualTo(VisibiliteMessage.PUBLIC);
 		assertThat(messages.lignes.get(0).getAuteurUserId()).isEqualTo(21L);
@@ -609,7 +609,7 @@ class DemandeServiceTest {
 	void uneReponseDuClientSurTermineeLaRemetEnCours() {
 		Demande d = demandes.poser(MOI, CLIENT_A, "Sienne", StatutDemande.TERMINEE);
 		enClient(21L, CLIENT_A, MOI);
-		service.ajouterMessage(d.getId(), VisibiliteMessage.PUBLIC, "Ce n'est pas résolu");
+		service.ajouterMessageClient(d.getId(), "Ce n'est pas résolu");
 		assertThat(d.getStatut()).isEqualTo(StatutDemande.EN_COURS);
 		// la réouverture est tracée par un message système PRIVE
 		assertThat(messages.lignes).hasSize(2);
@@ -620,19 +620,19 @@ class DemandeServiceTest {
 	@Test
 	void uneReponseDuPartenaireSurTermineeNeChangePasLeStatut() {
 		Demande d = demandes.poser(MOI, CLIENT_A, "X", StatutDemande.TERMINEE);
-		service.ajouterMessage(d.getId(), VisibiliteMessage.PUBLIC, "Pour info");
+		service.ajouterMessagePartenaire(d.getId(), VisibiliteMessage.PUBLIC, "Pour info");
 		assertThat(d.getStatut()).isEqualTo(StatutDemande.TERMINEE);
 	}
 
 	@Test
 	void aucunMessageSurUneDemandeAnnulee() {
 		Demande d = demandes.poser(MOI, CLIENT_A, "X", StatutDemande.ANNULEE);
-		assertThatThrownBy(() -> service.ajouterMessage(d.getId(), VisibiliteMessage.PUBLIC, "x"))
+		assertThatThrownBy(() -> service.ajouterMessagePartenaire(d.getId(), VisibiliteMessage.PUBLIC, "x"))
 			.isInstanceOf(DonneeInvalide.class);
-		assertThatThrownBy(() -> service.ajouterMessage(d.getId(), VisibiliteMessage.PRIVE, "x"))
+		assertThatThrownBy(() -> service.ajouterMessagePartenaire(d.getId(), VisibiliteMessage.PRIVE, "x"))
 			.isInstanceOf(DonneeInvalide.class);
 		enClient(21L, CLIENT_A, MOI);
-		assertThatThrownBy(() -> service.ajouterMessage(d.getId(), VisibiliteMessage.PUBLIC, "x"))
+		assertThatThrownBy(() -> service.ajouterMessageClient(d.getId(), "x"))
 			.isInstanceOf(DonneeInvalide.class);
 		assertThat(messages.ecritures.get()).isZero();
 		assertThat(d.getStatut()).isEqualTo(StatutDemande.ANNULEE);
@@ -642,20 +642,20 @@ class DemandeServiceTest {
 	void bornesDesMessages() {
 		long id = creerDemande(CLIENT_A);
 		int avant = messages.lignes.size();
-		service.ajouterMessage(id, VisibiliteMessage.PUBLIC, "m".repeat(5000));
+		service.ajouterMessagePartenaire(id, VisibiliteMessage.PUBLIC, "m".repeat(5000));
 		assertThat(messages.lignes).hasSize(avant + 1);
 		for (String mauvais : new String[] { "", "   ", null, "m".repeat(5001), "a\u0000b", "a\u001Bb" }) {
-			assertThatThrownBy(() -> service.ajouterMessage(id, VisibiliteMessage.PUBLIC, mauvais))
+			assertThatThrownBy(() -> service.ajouterMessagePartenaire(id, VisibiliteMessage.PUBLIC, mauvais))
 				.isInstanceOf(DonneeInvalide.class);
 		}
-		assertThatThrownBy(() -> service.ajouterMessage(id, null, "x")).isInstanceOf(DonneeInvalide.class);
+		assertThatThrownBy(() -> service.ajouterMessagePartenaire(id, null, "x")).isInstanceOf(DonneeInvalide.class);
 		assertThat(messages.lignes).hasSize(avant + 1);
 	}
 
 	@Test
 	void leMessageEstRogneEtLesFinsDeLigneNormalisees() {
 		long id = creerDemande(CLIENT_A);
-		service.ajouterMessage(id, VisibiliteMessage.PUBLIC, "  a\r\nb  ");
+		service.ajouterMessagePartenaire(id, VisibiliteMessage.PUBLIC, "  a\r\nb  ");
 		assertThat(messages.lignes.get(messages.lignes.size() - 1).getContenu()).isEqualTo("a\nb");
 	}
 
@@ -665,12 +665,12 @@ class DemandeServiceTest {
 		for (int i = 0; i < 499; i++) {
 			messages.poser(d.getId(), VisibiliteMessage.PUBLIC, "m" + i);
 		}
-		service.ajouterMessage(d.getId(), VisibiliteMessage.PUBLIC, "le 500e");
+		service.ajouterMessagePartenaire(d.getId(), VisibiliteMessage.PUBLIC, "le 500e");
 		assertThat(messages.lignes).hasSize(500);
-		assertThatThrownBy(() -> service.ajouterMessage(d.getId(), VisibiliteMessage.PUBLIC, "le 501e"))
+		assertThatThrownBy(() -> service.ajouterMessagePartenaire(d.getId(), VisibiliteMessage.PUBLIC, "le 501e"))
 			.isInstanceOf(DonneeInvalide.class);
 		enClient(21L, CLIENT_A, MOI);
-		assertThatThrownBy(() -> service.ajouterMessage(d.getId(), VisibiliteMessage.PUBLIC, "le 501e"))
+		assertThatThrownBy(() -> service.ajouterMessageClient(d.getId(), "le 501e"))
 			.isInstanceOf(DonneeInvalide.class);
 		assertThat(messages.lignes).hasSize(500);
 	}
@@ -682,8 +682,216 @@ class DemandeServiceTest {
 		for (int i = 0; i < 500; i++) {
 			messages.poser(pleine.getId(), VisibiliteMessage.PUBLIC, "m" + i);
 		}
-		service.ajouterMessage(autre.getId(), VisibiliteMessage.PUBLIC, "ok");
+		service.ajouterMessagePartenaire(autre.getId(), VisibiliteMessage.PUBLIC, "ok");
 		assertThat(messages.lignes).hasSize(501);
+	}
+
+	// ---- deux capacités : société à la fois cliente d'un partenaire parent et partenaire de ses propres clients
+
+	private static final long DOUBLE_USER = 40L;
+
+	private static final long DOUBLE_SOCIETE = 50L;
+
+	private static final long SOUS_CLIENT = 60L;
+
+	private void enDoubleCapacite(String... droitsPartenaire) {
+		droits.clear();
+		droits.add(DOUBLE_USER + ":" + DOUBLE_SOCIETE + ":demandes.client");
+		for (String d : droitsPartenaire) {
+			droits.add(DOUBLE_USER + ":" + DOUBLE_SOCIETE + ":" + d);
+		}
+		// Elle est cliente du partenaire MOI (5) et partenaire de SOUS_CLIENT.
+		when(annuaire.fiche(DOUBLE_SOCIETE)).thenReturn(Optional.of(fiche(DOUBLE_SOCIETE, MOI)));
+		when(annuaire.fiche(SOUS_CLIENT)).thenReturn(Optional.of(fiche(SOUS_CLIENT, DOUBLE_SOCIETE)));
+		when(identite.courante())
+			.thenReturn(new IdentiteCourante(DOUBLE_USER, Set.of("PARTENAIRE"), DOUBLE_SOCIETE, 1L, null));
+	}
+
+	@Test
+	void uneSocieteADeuxCapacitesRepondEnClientPuisEnPartenaireChacuneSurSaDemande() {
+		Demande chezLeParent = demandes.poser(MOI, DOUBLE_SOCIETE, "Chez mon partenaire", StatutDemande.EN_COURS);
+		Demande chezMesClients = demandes.poser(DOUBLE_SOCIETE, SOUS_CLIENT, "Chez moi", StatutDemande.EN_COURS);
+		enDoubleCapacite("demandes.lire");
+
+		// Chemin client : réponse sur SA demande auprès du partenaire parent.
+		service.ajouterMessageClient(chezLeParent.getId(), "Je suis cliente");
+		// Chemin partenaire : réponse publique sur la demande de l'un de SES clients.
+		service.ajouterMessagePartenaire(chezMesClients.getId(), VisibiliteMessage.PUBLIC, "Je suis partenaire");
+
+		assertThat(messages.lignes).extracting(Message::getContenu).containsExactly("Je suis cliente",
+				"Je suis partenaire");
+		assertThat(messages.lignes).extracting(Message::getDemandeId).containsExactly(chezLeParent.getId(),
+				chezMesClients.getId());
+	}
+
+	@Test
+	void chaqueCheminResteBorneASaPortee() {
+		Demande chezLeParent = demandes.poser(MOI, DOUBLE_SOCIETE, "Chez mon partenaire", StatutDemande.EN_COURS);
+		Demande chezMesClients = demandes.poser(DOUBLE_SOCIETE, SOUS_CLIENT, "Chez moi", StatutDemande.EN_COURS);
+		enDoubleCapacite("demandes.lire");
+		// Le chemin partenaire ne voit pas la demande où elle est cliente ; le chemin client ne voit pas la sienne en tant que partenaire.
+		assertThatThrownBy(() -> service.ajouterMessagePartenaire(chezLeParent.getId(), VisibiliteMessage.PUBLIC, "x"))
+			.isInstanceOf(Introuvable.class);
+		assertThatThrownBy(() -> service.ajouterMessageClient(chezMesClients.getId(), "x"))
+			.isInstanceOf(Introuvable.class);
+		// Le privé reste réservé au droit traiter, même pour ce partenaire.
+		assertThatThrownBy(
+				() -> service.ajouterMessagePartenaire(chezMesClients.getId(), VisibiliteMessage.PRIVE, "note"))
+			.isInstanceOf(AccesRefuse.class);
+		assertThat(messages.ecritures.get()).isZero();
+	}
+
+	@Test
+	void leCheminClientExigeLeDroitClientEtLeCheminPartenaireLeDroitPartenaire() {
+		Demande d = demandes.poser(MOI, CLIENT_A, "X", StatutDemande.EN_COURS);
+		enPartenaire("demandes.lire", "demandes.traiter");
+		assertThatThrownBy(() -> service.ajouterMessageClient(d.getId(), "x")).isInstanceOf(AccesRefuse.class);
+		enClient(21L, CLIENT_A, MOI);
+		assertThatThrownBy(() -> service.ajouterMessagePartenaire(d.getId(), VisibiliteMessage.PUBLIC, "x"))
+			.isInstanceOf(AccesRefuse.class);
+		assertThat(messages.ecritures.get()).isZero();
+	}
+
+	@Test
+	void leCheminClientNAUneAucuneVisibiliteEtEcritToujoursEnPublic() throws Exception {
+		assertThat(Arrays.asList(DemandeService.class.getMethod("ajouterMessageClient", Long.class, String.class)
+			.getParameterTypes())).doesNotContain(VisibiliteMessage.class);
+		Demande d = demandes.poser(MOI, CLIENT_A, "Sienne", StatutDemande.EN_COURS);
+		enClient(21L, CLIENT_A, MOI);
+		service.ajouterMessageClient(d.getId(), "Merci");
+		assertThat(messages.lignes.get(0).getVisibilite()).isEqualTo(VisibiliteMessage.PUBLIC);
+	}
+
+	// ---- discussion : décision 5 (demande sans client) et libellés d'auteur
+
+	@Test
+	void lePartenaireNePeutPasRepondreEnPublicTantQueLaDemandeNAPasDeClient() {
+		long id = creerDemande(null);
+		int avant = messages.lignes.size();
+		assertThatThrownBy(() -> service.ajouterMessagePartenaire(id, VisibiliteMessage.PUBLIC, "Bonjour ?"))
+			.isInstanceOf(DonneeInvalide.class);
+		assertThat(messages.lignes).hasSize(avant);
+		// Seul le privé est proposé ; une fois la demande rattachée, le public l'est aussi.
+		service.ajouterMessagePartenaire(id, VisibiliteMessage.PRIVE, "Note");
+		service.rattacherClient(id, CLIENT_A);
+		service.ajouterMessagePartenaire(id, VisibiliteMessage.PUBLIC, "Bonjour");
+		assertThat(messages.lignes).extracting(Message::getContenu).contains("Note", "Bonjour");
+	}
+
+	@Test
+	void lAuteurEstUnLibelleConstantDeRoleJamaisUneDonneeDIdentite() {
+		long id = creerDemande(CLIENT_A);
+		service.ajouterMessagePartenaire(id, VisibiliteMessage.PUBLIC, "du partenaire");
+		enClient(21L, CLIENT_A, MOI);
+		service.ajouterMessageClient(id, "du client");
+		assertThat(messages.lignes).filteredOn(m -> m.getContenu().equals("du partenaire"))
+			.extracting(Message::getAuteurNom).containsExactly("Partenaire");
+		assertThat(messages.lignes).filteredOn(m -> m.getContenu().equals("du client"))
+			.extracting(Message::getAuteurNom).containsExactly("Client");
+		assertThat(messages.lignes).filteredOn(m -> !m.getContenu().equals("du client")
+				&& m.getVisibilite() == VisibiliteMessage.PRIVE).extracting(Message::getAuteurNom)
+			.containsOnly("Système");
+		// Le client voit le libellé du rôle, pas un nom.
+		assertThat(service.detailClient(id).messages()).extracting(MessageClientVue::auteurNom)
+			.containsExactly("Partenaire", "Client");
+	}
+
+	// ---- plafonds de messages (comptage par requête, jamais par chargement)
+
+	@Test
+	void lePlafondDe500NeCompteQueLesMessagesHorsJournalEtNeLitAucunMessage() {
+		Demande d = demandes.poser(MOI, CLIENT_A, "X", StatutDemande.EN_COURS);
+		for (int i = 0; i < 499; i++) {
+			messages.poser(d.getId(), VisibiliteMessage.PUBLIC, "m" + i);
+		}
+		for (int i = 0; i < 300; i++) {
+			messages.poserSysteme(d.getId()); // le journal ne compte pas dans les 500
+		}
+		service.ajouterMessagePartenaire(d.getId(), VisibiliteMessage.PUBLIC, "le 500e");
+		assertThatThrownBy(() -> service.ajouterMessagePartenaire(d.getId(), VisibiliteMessage.PUBLIC, "le 501e"))
+			.isInstanceOf(DonneeInvalide.class);
+		assertThat(messages.lecturesPartenaire.get()).as("aucun chargement de messages").isZero();
+		assertThat(messages.lecturesPubliques.get()).isZero();
+	}
+
+	@Test
+	void leCheminClientNeLitJamaisLesMessagesPrivesMemePourLePlafond() {
+		Demande d = demandes.poser(MOI, CLIENT_A, "X", StatutDemande.TERMINEE);
+		messages.poser(d.getId(), VisibiliteMessage.PRIVE, "NOTE");
+		enClient(21L, CLIENT_A, MOI);
+		service.ajouterMessageClient(d.getId(), "Réponse");
+		assertThat(messages.lecturesPartenaire.get()).isZero();
+		assertThat(messages.lecturesPubliques.get()).isZero();
+	}
+
+	@Test
+	void plafondDurDe2000MessagesLeJournalSArreteMaisLActionMetierReussit() {
+		Demande d = demandes.poser(MOI, CLIENT_A, "X", StatutDemande.NOUVELLE);
+		for (int i = 0; i < 1990; i++) {
+			messages.poserSysteme(d.getId());
+		}
+		for (int i = 0; i < 9; i++) {
+			messages.poser(d.getId(), VisibiliteMessage.PUBLIC, "m" + i);
+		}
+		// 1999 messages : le journal écrit le 2000e
+		service.changerStatut(d.getId(), StatutDemande.EN_COURS);
+		assertThat(messages.lignes).hasSize(2000);
+		// au plafond : l'action réussit, le journal n'écrit plus
+		assertThat(service.changerStatut(d.getId(), StatutDemande.TERMINEE).statut()).isEqualTo(StatutDemande.TERMINEE);
+		assertThat(service.sePrendreEnCharge(d.getId()).assigneUserId()).isEqualTo(USER);
+		assertThat(messages.lignes).hasSize(2000);
+		// et plus aucun message de discussion
+		assertThatThrownBy(() -> service.ajouterMessagePartenaire(d.getId(), VisibiliteMessage.PRIVE, "n"))
+			.isInstanceOf(DonneeInvalide.class);
+		assertThat(messages.lignes).hasSize(2000);
+	}
+
+	// ---- mise à jour concurrente (verrou optimiste)
+
+	@Test
+	void uneReponseClientConcurrenteAUneAnnulationNeRessusciteJamaisLaDemande() {
+		Demande d = demandes.poser(MOI, CLIENT_A, "X", StatutDemande.TERMINEE);
+		enClient(21L, CLIENT_A, MOI);
+		// Pendant la réponse, le partenaire annule : la base garde ANNULEE et notre écriture périmée est refusée.
+		demandes.conflitAuFlush = () -> d.setStatut(StatutDemande.ANNULEE);
+		assertThatThrownBy(() -> service.ajouterMessageClient(d.getId(), "Ce n'est pas résolu"))
+			.isInstanceOf(DonneeInvalide.class)
+			.hasMessageContaining("vient d'être modifiée")
+			.hasMessageContaining("réessayez");
+		assertThat(d.getStatut()).isEqualTo(StatutDemande.ANNULEE);
+	}
+
+	@Test
+	void unConflitSurUneActionDeTraitementDonneUneErreurNeutreSansPropagerLExceptionTechnique() {
+		Demande d = demandes.poser(MOI, CLIENT_A, "X", StatutDemande.EN_COURS);
+		List<Runnable> actions = List.of(() -> service.changerStatut(d.getId(), StatutDemande.TERMINEE),
+				() -> service.changerPriorite(d.getId(), PrioriteDemande.URGENTE),
+				() -> service.changerType(d.getId(), "DEVIS"), () -> service.rattacherClient(d.getId(), CLIENT_B),
+				() -> service.sePrendreEnCharge(d.getId()));
+		for (Runnable a : actions) {
+			demandes.conflitAuFlush = () -> {
+			};
+			assertThatThrownBy(a::run).isInstanceOf(DonneeInvalide.class).hasMessageContaining("réessayez");
+		}
+	}
+
+	@Test
+	void chaqueMiseAJourVideLeContexteALaFinDeLaMethodePourDetecterUnConflitDansLaTransaction() {
+		Demande d = demandes.poser(MOI, CLIENT_A, "X", StatutDemande.EN_COURS);
+		int avant = demandes.flushs.get();
+		service.changerStatut(d.getId(), StatutDemande.TERMINEE);
+		service.changerPriorite(d.getId(), PrioriteDemande.URGENTE);
+		service.changerType(d.getId(), "DEVIS");
+		service.sePrendreEnCharge(d.getId());
+		service.seLiberer(d.getId());
+		service.rattacherClient(d.getId(), CLIENT_B);
+		assertThat(demandes.flushs.get() - avant).isEqualTo(6);
+	}
+
+	@Test
+	void lEntiteDemandePorteUnVerrouOptimiste() throws Exception {
+		java.lang.reflect.Field f = Demande.class.getDeclaredField("version");
+		assertThat(f.isAnnotationPresent(jakarta.persistence.Version.class)).isTrue();
 	}
 
 	// ---- lectures
@@ -707,7 +915,7 @@ class DemandeServiceTest {
 		service.changerStatut(id, StatutDemande.EN_COURS);
 		service.sePrendreEnCharge(id);
 		service.rattacherClient(id, CLIENT_A);
-		service.ajouterMessage(id, VisibiliteMessage.PUBLIC, "Réponse publique");
+		service.ajouterMessagePartenaire(id, VisibiliteMessage.PUBLIC, "Réponse publique");
 		assertThat(service.detailPartenaire(id).messages().size()).isGreaterThan(4);
 		enClient(21L, CLIENT_A, MOI);
 		assertThat(service.detailClient(id).messages()).extracting(MessageClientVue::contenu)
@@ -731,9 +939,9 @@ class DemandeServiceTest {
 	void detailClientIndiqueLesMessagesDuClientLuiMeme() {
 		Demande d = demandes.poser(MOI, CLIENT_A, "Sienne", StatutDemande.EN_COURS);
 		enClient(21L, CLIENT_A, MOI);
-		service.ajouterMessage(d.getId(), VisibiliteMessage.PUBLIC, "de moi");
+		service.ajouterMessageClient(d.getId(), "de moi");
 		enPartenaire("demandes.lire");
-		service.ajouterMessage(d.getId(), VisibiliteMessage.PUBLIC, "du support");
+		service.ajouterMessagePartenaire(d.getId(), VisibiliteMessage.PUBLIC, "du support");
 		enClient(21L, CLIENT_A, MOI);
 		List<MessageClientVue> vue = service.detailClient(d.getId()).messages();
 		assertThat(vue).extracting(MessageClientVue::moi).containsExactly(true, false);
@@ -805,9 +1013,17 @@ class DemandeServiceTest {
 		assertThatThrownBy(() -> service.lister(new FiltreListe(null, false, null, "x".repeat(101), 0, 10)))
 			.isInstanceOf(DonneeInvalide.class);
 		demandes.poser(MOI, CLIENT_A, "Reste 100% sûr", StatutDemande.NOUVELLE);
-		demandes.poser(MOI, CLIENT_A, "Autre chose", StatutDemande.NOUVELLE);
-		// un « % » saisi n'est pas un joker : il ne ramène pas tout
-		assertThat(service.lister(new FiltreListe(null, false, null, "%", 0, 10)).total()).isLessThanOrEqualTo(1);
+		demandes.poser(MOI, CLIENT_A, "Autre_chose", StatutDemande.NOUVELLE);
+		demandes.poser(MOI, CLIENT_A, "Urgent!", StatutDemande.NOUVELLE);
+		demandes.poser(MOI, CLIENT_A, "Autre chose banale", StatutDemande.NOUVELLE);
+		// « % », « _ » et « ! » saisis ne sont jamais des jokers : chacun ne ramène que le titre qui le contient.
+		assertThat(service.lister(new FiltreListe(null, false, null, "%", 0, 10)).elements())
+			.extracting(DemandeVue::titre).containsExactly("Reste 100% sûr");
+		assertThat(service.lister(new FiltreListe(null, false, null, "_", 0, 10)).elements())
+			.extracting(DemandeVue::titre).containsExactly("Autre_chose");
+		assertThat(service.lister(new FiltreListe(null, false, null, "!", 0, 10)).elements())
+			.extracting(DemandeVue::titre).containsExactly("Urgent!");
+		assertThat(service.lister(new FiltreListe(null, false, null, "chose", 0, 10)).total()).isEqualTo(2);
 	}
 
 	@Test

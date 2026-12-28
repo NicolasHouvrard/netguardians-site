@@ -28,4 +28,16 @@ public interface MessageRepository extends DepotSansSuppression<Message, Long> {
 	List<Message> messagesDeLaDemandePourLePartenaire(
 			@org.springframework.data.repository.query.Param("demandeId") Long demandeId);
 
+	/**
+	 * Nombre TOTAL de messages de la demande (journal système compris), par requête de comptage : aucun contenu n'est
+	 * chargé (plafond dur).
+	 */
+	@Query("select count(m) from Message m where m.demandeId = :demandeId")
+	long compterMessagesDeLaDemande(@org.springframework.data.repository.query.Param("demandeId") Long demandeId);
+
+	/** Nombre de messages de la demande HORS journal système (plafond de discussion), par requête de comptage. */
+	@Query("select count(m) from Message m where m.demandeId = :demandeId "
+			+ "and (m.auteurNom is null or m.auteurNom <> '" + Message.AUTEUR_SYSTEME + "')")
+	long compterMessagesHorsJournal(@org.springframework.data.repository.query.Param("demandeId") Long demandeId);
+
 }

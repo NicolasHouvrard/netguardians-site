@@ -57,8 +57,9 @@ class DepotsSansSuppressionTest {
 	@Test
 	void toutAccesAuxDemandesPorteLePartenaire() {
 		for (Method m : DemandeRepository.class.getMethods()) {
-			if (m.getName().equals("save") || m.getName().equals("prochainNumeroReference")) {
-				continue; // enregistrement ; séquence (aucune donnée de demande lue)
+			if (m.getName().equals("save") || m.getName().equals("flush")
+					|| m.getName().equals("prochainNumeroReference")) {
+				continue; // enregistrement, vidage du contexte ; séquence (aucune donnée de demande lue)
 			}
 			assertThat(m.getName()).as("méthode lisant des demandes").contains("PartenaireSocieteId");
 			assertThat(m.getParameterCount()).as(m.getName()).isGreaterThanOrEqualTo(2);
@@ -66,16 +67,20 @@ class DepotsSansSuppressionTest {
 	}
 
 	@Test
-	void lesMessagesN_ontQueDeuxLecturesNommeesParLeurPortee() {
+	void lesMessagesN_ontQueDeuxLecturesNommeesParLeurPorteeEtDeuxComptages() {
 		List<String> lectures = Arrays.stream(MessageRepository.class.getMethods())
 			.map(Method::getName)
 			.filter(n -> !n.equals("save"))
 			.sorted()
 			.toList();
-		assertThat(lectures).containsExactly("messagesDeLaDemandePourLePartenaire", "messagesPublicsDeLaDemande");
+		assertThat(lectures).containsExactly("compterMessagesDeLaDemande", "compterMessagesHorsJournal",
+				"messagesDeLaDemandePourLePartenaire", "messagesPublicsDeLaDemande");
 		for (Method m : MessageRepository.class.getMethods()) {
 			if (!m.getName().equals("save")) {
 				assertThat(m.getParameterTypes()).as(m.getName()).containsExactly(Long.class);
+			}
+			if (m.getName().startsWith("compter")) {
+				assertThat(m.getReturnType()).as(m.getName()).isEqualTo(long.class); // aucun contenu lu
 			}
 		}
 	}

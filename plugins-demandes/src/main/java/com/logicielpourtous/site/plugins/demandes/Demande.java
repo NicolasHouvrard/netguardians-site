@@ -9,6 +9,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
+import jakarta.persistence.Version;
 import jakarta.persistence.Table;
 import java.time.Instant;
 
@@ -73,6 +74,11 @@ public class Demande {
 
 	@Column(name = "assigne_user_id")
 	private Long assigneUserId;
+
+	/** Verrou optimiste : une mise à jour faite sur un état périmé échoue au lieu d'écraser une modification concurrente. */
+	@Version
+	@Column(nullable = false)
+	private long version;
 
 	@Column(name = "cree_le", nullable = false)
 	private Instant creeLe;

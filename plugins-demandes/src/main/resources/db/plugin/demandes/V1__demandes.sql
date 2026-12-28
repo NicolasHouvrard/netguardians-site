@@ -25,6 +25,8 @@ CREATE TABLE plugin_demandes.demande (
     assigne_user_id BIGINT,
     cree_le TIMESTAMPTZ NOT NULL,
     maj_le TIMESTAMPTZ NOT NULL,
+    -- verrou optimiste (@Version) : une mise à jour périmée échoue au lieu d'écraser une modification concurrente.
+    version BIGINT NOT NULL DEFAULT 0,
     -- type : texte extensible validé par le service ; la base ne contrôle que la forme.
     CONSTRAINT demande_type_ck CHECK (type ~ '^[A-Z][A-Z0-9_]{0,49}$'),
     CONSTRAINT demande_canal_ck CHECK (canal IN ('TELEPHONE', 'SITE_WEB', 'ESPACE_CLIENT', 'COURRIEL')),

@@ -19,6 +19,13 @@ import java.time.Instant;
 @Table(name = "message")
 public class Message {
 
+	/** Libellés constants d'auteur (rôle) : jamais un nom saisi ni une donnée d'identité. {@code SYSTEME} = journal d'audit. */
+	public static final String AUTEUR_SYSTEME = "Système";
+
+	public static final String AUTEUR_PARTENAIRE = "Partenaire";
+
+	public static final String AUTEUR_CLIENT = "Client";
+
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;

@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -26,8 +27,18 @@ import org.springframework.transaction.annotation.Transactional;
  * atteindre un message privé ni un champ interne par accident. Les types côté client ({@link DemandeClientVue},
  * {@link MessageClientVue}, {@link DetailClient}) ne portent ni visibilité, ni auteur interne, ni coordonnées.</p>
  *
+ * <p>Règle des droits partenaire (sur la société de l'identité) : {@code demandes.lire} = lecture (liste, détail
+ * public, comptages) + message PUBLIC ; {@code demandes.creer} = création ; {@code demandes.traiter} = actions
+ * (statut, priorité, type, rattachement, prise en charge) + notes PRIVEES + lecture des notes internes. Les droits sont
+ * indépendants : un traitant sans {@code lire} peut agir (par identifiant) mais ne peut pas lire le détail ni la liste. La
+ * migration du cœur accorde les trois ensemble ; exiger {@code lire} pour traiter serait une ligne dans
+ * {@code GardeAcces.partenaire}, non faite car non demandée. Côté client : {@code demandes.client} seul, par les méthodes
+ * {@code ...Client} (jamais de visibilité choisie par le client).</p>
+ *
  * <p>Limites connues : le plafond de 500 messages se vérifie avant l'écriture sans verrou (deux réponses simultanées
- * pourraient le dépasser de peu) ; les messages système (journal d'audit) ne comptent pas dans le plafond.</p>
+ * pourraient le dépasser de peu) ; les messages système (journal d'audit) ne comptent pas dans les 500 mais un plafond dur
+ * de 2000 messages arrête le journal ; une réponse client sur une demande non terminée n'écrit pas la demande, donc ne
+ * déclenche pas le verrou optimiste (un message peut alors arriver sur une demande annulée entre-temps).</p>
  */
 @Service
 public class DemandeService {
@@ -39,6 +50,9 @@ public class DemandeService {
 	static final int MESSAGE_MAX = 5_000;
 
 	static final int MESSAGES_MAX = 500;
+
+	/** Plafond dur, journal système compris : au-delà le journal n'écrit plus. */
+	static final int MESSAGES_TOTAL_MAX = 2000;
 
 	static final int NOM_MAX = 200;
 
@@ -255,7 +269,7 @@ public class DemandeService {
 		if (d.getStatut() != statut) {
 			StatutDemande ancien = d.getStatut();
 			d.setStatut(statut);
-			demandes.save(d);
+			enregistrer(d);
 			journal(d.getId(), p.userId(), "Statut : " + ancien + " → " + statut + ".");
 		}
 		return vue(d);
@@ -269,7 +283,7 @@ public class DemandeService {
 		}
 		Demande d = charger(p, id);
 		d.setPriorite(priorite);
-		demandes.save(d);
+		enregistrer(d);
 		return vue(d);
 	}
 
@@ -282,7 +296,7 @@ public class DemandeService {
 		String valeur = type(type);
 		Demande d = charger(p, id);
 		d.setType(valeur);
-		demandes.save(d);
+		enregistrer(d);
 		return vue(d);
 	}
 
@@ -292,7 +306,7 @@ public class DemandeService {
 		long client = garde.clientRattache(p, clientSocieteId);
 		Demande d = charger(p, id);
 		d.setClientSocieteId(client);
-		demandes.save(d);
+		enregistrer(d);
 		journal(d.getId(), p.userId(), "Rattachée au client (société n° " + client + ").");
 		return vue(d);
 	}
@@ -302,7 +316,7 @@ public class DemandeService {
 		Partenaire p = garde.partenaire(GardeAcces.TRAITER);
 		Demande d = charger(p, id);
 		d.setAssigneUserId(p.userId());
-		demandes.save(d);
+		enregistrer(d);
 		journal(d.getId(), p.userId(), "Prise en charge par l'utilisateur n° " + p.userId() + ".");
 		return vue(d);
 	}
@@ -316,7 +330,7 @@ public class DemandeService {
 			throw new DonneeInvalide("Cette demande n'est pas prise en charge par vous.");
 		}
 		d.setAssigneUserId(null);
-		demandes.save(d);
+		enregistrer(d);
 		journal(d.getId(), p.userId(), "Libérée par l'utilisateur n° " + p.userId() + ".");
 		return vue(d);
 	}
@@ -324,50 +338,57 @@ public class DemandeService {
 	// ---- discussion
 
 	/**
-	 * Ajoute un message. Public : partenaire {@code demandes.lire} (ou traiter) ou client propriétaire ; privé :
-	 * {@code demandes.traiter} seulement. Refusé sur une demande annulée ou pleine (500 messages). Une réponse du client sur
-	 * une demande terminée la remet en cours.
+	 * Message du PARTENAIRE : public avec {@code demandes.lire} (ou traiter), privé avec {@code demandes.traiter}
+	 * seulement. N'utilise QUE le chemin partenaire (société de l'identité = partenaire propriétaire) : un utilisateur
+	 * qui est aussi client d'un autre partenaire répond en client par {@link #ajouterMessageClient}.
 	 */
 	@Transactional
-	public void ajouterMessage(Long demandeId, VisibiliteMessage visibilite, String contenu) {
-		Optional<Partenaire> partenaire = garde.partenaireAvecUnDroit(GardeAcces.LIRE, GardeAcces.TRAITER);
-		if (partenaire.isPresent()) {
-			Partenaire p = partenaire.get();
-			if (visibilite == null) {
-				throw new DonneeInvalide("Visibilité invalide.");
-			}
-			if (visibilite == VisibiliteMessage.PRIVE) {
-				garde.partenaire(GardeAcces.TRAITER);
-			}
-			String texte = texte(contenu, MESSAGE_MAX, "Message");
-			ecrire(charger(p, demandeId), visibilite, texte, p.userId(), false);
-			return;
-		}
-		Client c = garde.client();
+	public void ajouterMessagePartenaire(Long demandeId, VisibiliteMessage visibilite, String contenu) {
+		Partenaire p = garde.partenaireAvecUnDroit(GardeAcces.LIRE, GardeAcces.TRAITER).orElseThrow(AccesRefuse::new);
 		if (visibilite == null) {
 			throw new DonneeInvalide("Visibilité invalide.");
 		}
-		if (visibilite != VisibiliteMessage.PUBLIC) {
-			throw new AccesRefuse();
+		if (visibilite == VisibiliteMessage.PRIVE) {
+			garde.partenaire(GardeAcces.TRAITER);
 		}
 		String texte = texte(contenu, MESSAGE_MAX, "Message");
-		ecrire(chargerClient(c, demandeId), VisibiliteMessage.PUBLIC, texte, c.userId(), true);
+		Demande d = charger(p, demandeId);
+		if (visibilite == VisibiliteMessage.PUBLIC && d.getClientSocieteId() == null) {
+			// Décision 5 : sans client il n'y a personne à qui répondre ; seule une note interne est possible.
+			throw new DonneeInvalide("Cette demande n'a pas de client : seule une note interne est possible.");
+		}
+		ecrire(d, visibilite, texte, p.userId(), Message.AUTEUR_PARTENAIRE, false);
 	}
 
-	private void ecrire(Demande d, VisibiliteMessage visibilite, String texte, long auteur, boolean parLeClient) {
+	/**
+	 * Réponse du CLIENT propriétaire : toujours publique (aucun paramètre de visibilité : un client ne peut pas écrire
+	 * en privé par construction). Une réponse sur une demande terminée la remet en cours.
+	 */
+	@Transactional
+	public void ajouterMessageClient(Long demandeId, String contenu) {
+		Client c = garde.client();
+		String texte = texte(contenu, MESSAGE_MAX, "Message");
+		ecrire(chargerClient(c, demandeId), VisibiliteMessage.PUBLIC, texte, c.userId(), Message.AUTEUR_CLIENT, true);
+	}
+
+	private void ecrire(Demande d, VisibiliteMessage visibilite, String texte, long auteur, String auteurNom,
+			boolean parLeClient) {
 		if (d.getStatut() == StatutDemande.ANNULEE) {
 			throw new DonneeInvalide("Cette demande est annulée : aucun message ne peut y être ajouté.");
 		}
-		// Comptage interne (jamais exposé) : toutes les notes comprises, pour que le plafond couvre la demande entière.
-		if (messages.messagesDeLaDemandePourLePartenaire(d.getId()).size() >= MESSAGES_MAX) {
+		// Comptages par requête (aucun message chargé, aucune lecture de contenu privé) : 500 messages de discussion
+		// (journal système exclu) et plafond dur de 2000 messages au total.
+		if (messages.compterMessagesHorsJournal(d.getId()) >= MESSAGES_MAX
+				|| messages.compterMessagesDeLaDemande(d.getId()) >= MESSAGES_TOTAL_MAX) {
 			throw new DonneeInvalide("Cette demande a atteint le nombre maximal de messages.");
 		}
 		Message m = new Message(d.getId(), visibilite, texte);
 		m.setAuteurUserId(auteur);
+		m.setAuteurNom(auteurNom);
 		messages.save(m);
 		if (parLeClient && d.getStatut() == StatutDemande.TERMINEE) {
 			d.setStatut(StatutDemande.EN_COURS);
-			demandes.save(d);
+			enregistrer(d);
 			journal(d.getId(), auteur, "Statut : " + StatutDemande.TERMINEE + " → " + StatutDemande.EN_COURS
 					+ " (réponse du client).");
 		}
@@ -455,12 +476,33 @@ public class DemandeService {
 			.orElseThrow(Introuvable::new);
 	}
 
-	/** Message système PRIVE (journal d'audit : qui, quand, quoi) ; jamais visible d'un client. */
+	/**
+	 * Message système PRIVE (journal d'audit : qui, quand, quoi) ; jamais visible d'un client. Au plafond dur de
+	 * {@value #MESSAGES_TOTAL_MAX} messages le journal n'écrit plus, mais l'action métier a déjà réussi.
+	 */
 	private void journal(Long demandeId, Long auteurUserId, String texte) {
+		if (messages.compterMessagesDeLaDemande(demandeId) >= MESSAGES_TOTAL_MAX) {
+			return;
+		}
 		Message m = new Message(demandeId, VisibiliteMessage.PRIVE, texte);
 		m.setAuteurUserId(auteurUserId);
-		m.setAuteurNom("Système");
+		m.setAuteurNom(Message.AUTEUR_SYSTEME);
 		messages.save(m);
+	}
+
+	/**
+	 * Enregistre une MISE À JOUR et vide le contexte tout de suite : un conflit de version (la demande a changé
+	 * entre-temps) devient une erreur neutre au lieu d'écraser la modification concurrente (par exemple ressusciter une
+	 * demande annulée). La transaction est alors annulée.
+	 */
+	private void enregistrer(Demande d) {
+		try {
+			demandes.save(d);
+			demandes.flush();
+		}
+		catch (OptimisticLockingFailureException e) {
+			throw new DonneeInvalide("La demande vient d'être modifiée : réessayez.");
+		}
 	}
 
 	private void compter(long userId) {

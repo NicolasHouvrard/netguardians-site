@@ -13,6 +13,12 @@ import org.springframework.data.repository.query.Param;
  */
 public interface DemandeRepository extends DepotSansSuppression<Demande, Long> {
 
+	/**
+	 * Vide le contexte de persistance : les conflits de version (verrou optimiste) se détectent ICI, dans la méthode du
+	 * service, et non au commit après son retour.
+	 */
+	void flush();
+
 	/** Une demande du partenaire ; vide si elle est inconnue ou appartient à un autre partenaire. */
 	Optional<Demande> findByIdAndPartenaireSocieteId(Long id, Long partenaireSocieteId);
 

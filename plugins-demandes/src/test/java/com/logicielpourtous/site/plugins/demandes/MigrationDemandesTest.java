@@ -65,6 +65,8 @@ class MigrationDemandesTest {
 		assertThat(d).contains("assigne_user_id bigint,");
 		assertThat(d).contains("cree_le timestamptz not null");
 		assertThat(d).contains("maj_le timestamptz not null");
+		// verrou optimiste : une mise à jour concurrente périmée échoue au lieu d'écraser
+		assertThat(d).contains("version bigint not null default 0");
 	}
 
 	@Test

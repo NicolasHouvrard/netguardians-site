@@ -42,6 +42,11 @@ final class DoublesDemandes {
 
 		private final AtomicLong sequence = new AtomicLong(0);
 
+		final AtomicInteger flushs = new AtomicInteger();
+
+		/** Simule une modification concurrente : exécuté au prochain flush, qui échoue ensuite (verrou optimiste). */
+		volatile Runnable conflitAuFlush;
+
 		/** Dernier jeu de filtres de recherche reçu (vérification de la borne de pagination). */
 		volatile Pageable dernierePage;
 
@@ -65,6 +70,17 @@ final class DoublesDemandes {
 			int de = (int) Math.min(pageable.getOffset(), l.size());
 			int a = (int) Math.min(de + pageable.getPageSize(), l.size());
 			return new PageImpl<>(l.subList(de, a), pageable, l.size());
+		}
+
+		@Override
+		public void flush() {
+			flushs.incrementAndGet();
+			Runnable conflit = conflitAuFlush;
+			if (conflit != null) {
+				conflitAuFlush = null;
+				conflit.run();
+				throw new org.springframework.orm.ObjectOptimisticLockingFailureException(Demande.class, 0L);
+			}
 		}
 
 		@Override
@@ -214,6 +230,24 @@ final class DoublesDemandes {
 		public synchronized List<Message> messagesDeLaDemandePourLePartenaire(Long demandeId) {
 			lecturesPartenaire.incrementAndGet();
 			return lignes.stream().filter(m -> m.getDemandeId().equals(demandeId)).toList();
+		}
+
+		@Override
+		public synchronized long compterMessagesDeLaDemande(Long demandeId) {
+			return lignes.stream().filter(m -> m.getDemandeId().equals(demandeId)).count();
+		}
+
+		@Override
+		public synchronized long compterMessagesHorsJournal(Long demandeId) {
+			return lignes.stream()
+				.filter(m -> m.getDemandeId().equals(demandeId) && !Message.AUTEUR_SYSTEME.equals(m.getAuteurNom()))
+				.count();
+		}
+
+		synchronized Message poserSysteme(long demandeId) {
+			Message m = poser(demandeId, VisibiliteMessage.PRIVE, "journal");
+			m.setAuteurNom(Message.AUTEUR_SYSTEME);
+			return m;
 		}
 
 		synchronized Message poser(long demandeId, VisibiliteMessage v, String contenu) {
