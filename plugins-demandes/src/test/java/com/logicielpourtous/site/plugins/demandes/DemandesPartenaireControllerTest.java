@@ -125,7 +125,7 @@ class DemandesPartenaireControllerTest {
 	// ---- 404 identique
 
 	@Test
-	void inconnueAutrePartenaireIdMalFormeEtPointVirguleDonnentLaMemeReponse404() throws Exception {
+	void introuvableSimuleEtIdentifiantsMalFormesDonnentLaMemeReponse404SansRegleProprePourLePartenaire() throws Exception {
 		when(service.detailPartenaire(7L)).thenThrow(new Introuvable());
 		when(service.detailPartenaire(8L)).thenThrow(new Introuvable());
 		MvcResult inconnue = mvc.perform(get("/7")).andExpect(status().isNotFound()).andReturn();
@@ -517,5 +517,28 @@ class DemandesPartenaireControllerTest {
 		assertThat(m.get("pageAffichee")).isEqualTo(3);
 		assertThat(m.get("urlSuivante")).isNull();
 		assertThat(m.get("urlPrecedente")).isEqualTo("/p/demandes/liste?page=2");
+	}
+
+	@Test
+	void fragmentDErreurPartenairePorteUnTexteFixeEtUneAdresseDeRechargement() throws Exception {
+		doThrow(new ServiceIndisponible()).when(service).ajouterMessagePartenaire(any(), any(), any());
+		MvcResult r = mvc.perform(post("/42/message").header("HX-Request", "true").param("contenu", "x")).andReturn();
+		assertThat(r.getModelAndView().getModel().get("texteErreur")).isEqualTo(RequetesDemandes.ENVOI_ECHOUE);
+		assertThat(r.getModelAndView().getModel().get("urlRecharger")).isEqualTo("/p/demandes/42");
+		MvcResult mal = mvc.perform(post("/abc/message").header("HX-Request", "true").param("contenu", "x")).andReturn();
+		assertThat(mal.getModelAndView().getModel()).doesNotContainKey("urlRecharger");
+		MvcResult pv = mvc.perform(post("/42;x=1/message").header("HX-Request", "true").param("contenu", "x")).andReturn();
+		assertThat(pv.getModelAndView().getModel()).doesNotContainKey("urlRecharger");
+	}
+
+	@Test
+	void messageEnregistreMaisDiscussionIllisibleDitQueLaDiscussionNEstPasActualisee() throws Exception {
+		when(service.detailPartenaire(42L)).thenThrow(new ServiceIndisponible());
+		MvcResult r = mvc.perform(post("/42/message").header("HX-Request", "true").param("contenu", "x"))
+			.andExpect(status().isOk())
+			.andExpect(view().name(V + "discussion :: erreur"))
+			.andReturn();
+		verify(service).ajouterMessagePartenaire(42L, VisibiliteMessage.PUBLIC, "x");
+		assertThat(r.getModelAndView().getModel().get("texteErreur")).isEqualTo(RequetesDemandes.ACTUALISATION_ECHOUEE);
 	}
 }

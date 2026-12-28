@@ -174,6 +174,14 @@ public class DemandeService {
 		garde.partenaire(GardeAcces.CREER);
 	}
 
+	/**
+	 * Contrôle seul du droit client (écran de saisie du client) : {@link AccesRefuse} sans identité de client rattaché à
+	 * un partenaire. N'ouvre aucun dépôt ; chaque lecture ou écriture re-contrôle le droit elle-même.
+	 */
+	public void exigerDroitClient() {
+		garde.client();
+	}
+
 	@Transactional
 	public DemandeVue creerParPartenaire(CreationPartenaire saisie) {
 		Partenaire p = garde.partenaire(GardeAcces.CREER);

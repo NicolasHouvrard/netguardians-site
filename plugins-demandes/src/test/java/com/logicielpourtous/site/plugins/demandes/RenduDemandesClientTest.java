@@ -275,6 +275,32 @@ class RenduDemandesClientTest {
 			.doesNotContain("secret interne").doesNotContain("<body");
 	}
 
+	@Test
+	void fragmentDErreurAUnTexteFixeEtUnLienDeRechargementSurLIdentifiantValide() throws Exception {
+		doThrow(new ServiceIndisponible()).when(SERVICE).ajouterMessageClient(any(), any());
+		String html = page(post(BASE + "/42/message").header("HX-Request", "true").param("contenu", "x"));
+		assertThat(html).contains("Votre message n&#39;a pas pu être envoyé.").contains("href=\"/p/demandes/mes-demandes/42\"")
+			.contains("Recharger la page");
+		String mal = page(post(BASE + "/abc/message").header("HX-Request", "true").param("contenu", "x"));
+		assertThat(mal).contains("Votre message n&#39;a pas pu être envoyé.").doesNotContain("Recharger la page");
+	}
+
+	@Test
+	void messageEnregistreMaisDiscussionIllisibleAfficheLeTexteDActualisation() throws Exception {
+		doThrow(new ServiceIndisponible()).when(SERVICE).detailClient(any());
+		String html = page(post(BASE + "/42/message").header("HX-Request", "true").param("contenu", "x"));
+		assertThat(html).contains("La discussion n&#39;a pas pu être actualisée. Rechargez la page.")
+			.doesNotContain("pas pu être envoyé");
+	}
+
+	@Test
+	void laZoneAnnonceeParLeLecteurDEcranEstDansLaPageEtPasDansLeFragment() throws Exception {
+		when(SERVICE.detailClient(42L)).thenReturn(detail(StatutDemande.EN_COURS));
+		assertThat(page(get(BASE + "/42"))).contains("<div aria-live=\"polite\">");
+		assertThat(page(post(BASE + "/42/message").header("HX-Request", "true").param("contenu", "x")))
+			.doesNotContain("aria-live");
+	}
+
 	// ---- création
 
 	@Test
@@ -319,7 +345,7 @@ class RenduDemandesClientTest {
 		var r403 = mvc.perform(get(BASE)).andReturn().getResponse();
 		assertThat(r403.getStatus()).isEqualTo(403);
 		String h403 = r403.getContentAsString(StandardCharsets.UTF_8);
-		assertThat(h403).contains("Accès refusé");
+		assertThat(h403).contains("Cette page n'est pas disponible avec votre accès.").doesNotContain("Accès refusé").doesNotContain("<a ").doesNotContain("href=\"/p/demandes");
 		rienDInterne(h403);
 		doThrow(new ServiceIndisponible()).when(SERVICE).detailClient(any());
 		var r503 = mvc.perform(get(BASE + "/9")).andReturn().getResponse();

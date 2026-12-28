@@ -15,7 +15,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.springframework.http.HttpStatus;
@@ -52,7 +52,6 @@ public class DemandesPartenaireController {
 	private static final String V = "plugins/demandes/";
 	private static final String BASE = "/p/demandes";
 	private static final String MODULE = "demandes";
-	private static final Pattern IDENTIFIANT = Pattern.compile("^[0-9]{1,15}$");
 	private static final int TAILLE_DEFAUT = 20;
 	private static final int TAILLE_MAX = 50;
 	private static final String PUBLIC = VisibiliteMessage.PUBLIC.name();
@@ -83,8 +82,8 @@ public class DemandesPartenaireController {
 			@RequestParam(name = "q", required = false) String q,
 			@RequestParam(name = "page", required = false) String page,
 			@RequestParam(name = "taille", required = false) String taille) {
-		FiltreListe filtre = new FiltreListe(statut(statut), coche(moi), identifiantOuNull(client),
-				q == null || q.isBlank() ? null : q, entier(page, 0, 0, 10_000), entier(taille, TAILLE_DEFAUT, 1, TAILLE_MAX));
+		FiltreListe filtre = new FiltreListe(statut(statut), coche(moi), RequetesDemandes.identifiantOuNull(client),
+				q == null || q.isBlank() ? null : q, RequetesDemandes.entier(page, 0, 0, 10_000), RequetesDemandes.entier(taille, TAILLE_DEFAUT, 1, TAILLE_MAX));
 		String erreur = null;
 		PageResultat<DemandeVue> resultat;
 		try {
@@ -103,19 +102,16 @@ public class DemandesPartenaireController {
 		mav.addObject("statuts", LibellesDemandes.statuts());
 		mav.addObject("filtre", filtreAffiche(statut(statut), filtre));
 		mav.addObject("total", resultat.total());
-		int taillePage = Math.max(resultat.taille(), 1);
-		long nbPages = (resultat.total() + taillePage - 1) / taillePage;
-		int dernier = (int) Math.max(nbPages - 1, 0);
-		int courante = Math.min(resultat.page(), dernier);
+		RequetesDemandes.Pagination pg = RequetesDemandes.Pagination.de(resultat.page(), resultat.taille(), resultat.total());
 		mav.addObject("page", resultat.page());
-		mav.addObject("nbPages", nbPages);
+		mav.addObject("nbPages", pg.nbPages());
 		// « page N sur M » : N ne dépasse jamais M, même pour une page demandée hors bornes
-		mav.addObject("pageAffichee", courante + 1);
-		if (courante < dernier) {
-			mav.addObject("urlSuivante", urlListe(filtre, courante + 1));
+		mav.addObject("pageAffichee", pg.pageAffichee());
+		if (pg.suivante() != null) {
+			mav.addObject("urlSuivante", urlListe(filtre, pg.suivante()));
 		}
-		if (resultat.page() > 0) {
-			mav.addObject("urlPrecedente", urlListe(filtre, Math.min(resultat.page() - 1, dernier)));
+		if (pg.precedente() != null) {
+			mav.addObject("urlPrecedente", urlListe(filtre, pg.precedente()));
 		}
 		if (erreur != null) {
 			mav.addObject("erreur", erreur);
@@ -128,7 +124,7 @@ public class DemandesPartenaireController {
 	@GetMapping("/{id}")
 	public ModelAndView detail(@PathVariable("id") String id, @RequestParam(name = "ok", required = false) String ok,
 			HttpServletRequest requete) {
-		if (!valide(id, requete)) {
+		if (!RequetesDemandes.identifiantValide(id, requete)) {
 			return introuvable();
 		}
 		ModelAndView mav = detailPage(Long.parseLong(id), PUBLIC);
@@ -159,7 +155,7 @@ public class DemandesPartenaireController {
 		Long clientId = null;
 		if (client != null && !client.isBlank()) {
 			// identifiant mal forme : 0 (jamais rattache) => meme 404 qu'un client inconnu
-			clientId = identifiantOuNull(client.strip());
+			clientId = RequetesDemandes.identifiantOuNull(client.strip());
 			if (clientId == null) {
 				clientId = 0L;
 			}
@@ -191,36 +187,35 @@ public class DemandesPartenaireController {
 	public ModelAndView message(@PathVariable("id") String id,
 			@RequestParam(name = "visibilite", required = false) String visibilite,
 			@RequestParam(name = "contenu", required = false) String contenu, HttpServletRequest requete) {
-		boolean fragment = htmxOrdinaire(requete);
+		boolean fragment = RequetesDemandes.htmxOrdinaire(requete);
+		AtomicBoolean enregistre = new AtomicBoolean(false);
+		boolean valide = RequetesDemandes.identifiantValide(id, requete);
 		try {
-			return envoyerMessage(id, visibilite, contenu, requete, fragment);
+			if (!valide) {
+				if (fragment) {
+					throw new Introuvable();
+				}
+				return introuvable();
+			}
+			return envoyerMessage(Long.parseLong(id), visibilite, contenu, fragment, enregistre);
 		}
 		catch (RuntimeException e) {
-			// htmx ne remplace pas une réponse 4xx/5xx : une requête htmx ordinaire reçoit un fragment neutre en 200
-			if (!fragment) {
-				throw e;
-			}
-			if (!(e instanceof AccesRefuse || e instanceof Introuvable || e instanceof ServiceIndisponible)) {
-				JOURNAL.log(Level.SEVERE, "Erreur inattendue dans l'envoi d'un message", e);
-			}
-			return new ModelAndView(V + "discussion :: erreur");
+			// htmx ne remplace pas une réponse 4xx/5xx : une requête htmx ordinaire reçoit un fragment neutre en 200 ;
+			// adresse de rechargement construite à partir de l'identifiant VALIDÉ seulement
+			String recharger = valide ? BASE + "/" + Long.parseLong(id) : null;
+			return RequetesDemandes.reponseNeutreHtmx(e, fragment, enregistre.get(), V + "discussion :: erreur", recharger,
+					JOURNAL, "Erreur inattendue dans l'envoi d'un message");
 		}
 	}
 
-	private ModelAndView envoyerMessage(String id, String visibilite, String contenu, HttpServletRequest requete,
-			boolean fragment) {
-		if (!valide(id, requete)) {
-			if (fragment) {
-				throw new Introuvable();
-			}
-			return introuvable();
-		}
-		long demande = Long.parseLong(id);
+	private ModelAndView envoyerMessage(long demande, String visibilite, String contenu, boolean fragment,
+			AtomicBoolean enregistre) {
 		VisibiliteMessage v = visibilite == null || visibilite.isEmpty() ? VisibiliteMessage.PUBLIC
 				: visibilite(visibilite);
 		String onglet = v == VisibiliteMessage.PRIVE ? PRIVE : PUBLIC;
 		try {
 			service.ajouterMessagePartenaire(demande, v, contenu);
+			enregistre.set(true);
 		}
 		catch (DonneeInvalide e) {
 			ModelAndView mav = detailPage(demande, onglet);
@@ -274,7 +269,7 @@ public class DemandesPartenaireController {
 	@PostMapping("/{id}/client")
 	public ModelAndView client(@PathVariable("id") String id,
 			@RequestParam(name = "client", required = false) String client, HttpServletRequest requete) {
-		Long c = client == null ? null : identifiantOuNull(client.strip());
+		Long c = client == null ? null : RequetesDemandes.identifiantOuNull(client.strip());
 		return action(id, requete, "client", n -> service.rattacherClient(n, c));
 	}
 
@@ -313,7 +308,7 @@ public class DemandesPartenaireController {
 	// ---- construction des pages
 
 	private ModelAndView action(String id, HttpServletRequest requete, String ok, java.util.function.LongConsumer travail) {
-		if (!valide(id, requete)) {
+		if (!RequetesDemandes.identifiantValide(id, requete)) {
 			return introuvable();
 		}
 		long demande = Long.parseLong(id);
@@ -340,7 +335,7 @@ public class DemandesPartenaireController {
 		Map<String, String> noms = nomsDesClients(clients);
 		ModelAndView mav = vue("detail", "Demande " + demande.reference());
 		mav.addObject("demande", demande);
-		mav.addObject("descriptionLignes", lignesDe(demande.description()));
+		mav.addObject("descriptionLignes", RequetesDemandes.lignesDe(demande.description()));
 		mav.addObject("peutTraiter", d.peutTraiter());
 		mav.addObject("messages", messages(d.messages()));
 		mav.addObject("ongletActif", d.peutTraiter() && PRIVE.equals(ongletActif) ? PRIVE : PUBLIC);
@@ -423,17 +418,13 @@ public class DemandesPartenaireController {
 			e.put("systeme", Message.AUTEUR_SYSTEME.equals(m.auteurNom()));
 			e.put("auteur", m.auteurNom());
 			e.put("contenu", m.contenu());
-			e.put("lignes", lignesDe(m.contenu()));
+			e.put("lignes", RequetesDemandes.lignesDe(m.contenu()));
 			e.put("date", LibellesDemandes.date(m.creeLe()));
 			l.add(e);
 		}
 		return l;
 	}
 
-	/** Lignes d'un texte brut : chaque ligne est rendue dans son paragraphe (th:text), sans HTML ni style. */
-	private static List<String> lignesDe(String texte) {
-		return texte == null ? List.of() : List.of(texte.split("\\R", -1));
-	}
 
 	private static Map<String, Object> filtreAffiche(StatutDemande statut, FiltreListe f) {
 		Map<String, Object> m = new LinkedHashMap<>();
@@ -522,26 +513,11 @@ public class DemandesPartenaireController {
 
 	// ---- analyse des paramètres (jamais d'exception : une valeur inconnue devient nulle)
 
-	/** Identifiant numérique, et aucun paramètre de chemin (;) dans l'adresse brute (Spring les retire avant la liaison). */
-	private static boolean valide(String identifiant, HttpServletRequest requete) {
-		return identifiant != null && !requete.getRequestURI().contains(";") && IDENTIFIANT.matcher(identifiant).matches();
-	}
-
-	private static Long identifiantOuNull(String valeur) {
-		return valeur != null && IDENTIFIANT.matcher(valeur).matches() ? Long.valueOf(valeur) : null;
-	}
 
 	private static boolean coche(String valeur) {
 		return "true".equalsIgnoreCase(valeur) || "on".equalsIgnoreCase(valeur) || "1".equals(valeur);
 	}
 
-	private static int entier(String valeur, int defaut, int min, int max) {
-		if (valeur == null || !valeur.matches("-?[0-9]{1,9}")) {
-			return defaut;
-		}
-		int n = Integer.parseInt(valeur);
-		return n < min ? defaut : Math.min(n, max);
-	}
 
 	private static StatutDemande statut(String valeur) {
 		return valeur == null ? null : enumeration(StatutDemande.class, valeur);
@@ -566,12 +542,6 @@ public class DemandesPartenaireController {
 			}
 		}
 		return null;
-	}
-
-	/** Requête HTMX ordinaire : HX-Request à true, ni HX-Boosted ni HX-History-Restore-Request. */
-	private static boolean htmxOrdinaire(HttpServletRequest requete) {
-		return "true".equals(requete.getHeader("HX-Request")) && requete.getHeader("HX-Boosted") == null
-				&& requete.getHeader("HX-History-Restore-Request") == null;
 	}
 
 }

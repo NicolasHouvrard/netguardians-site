@@ -95,7 +95,9 @@ class GabaritsDemandesTest {
 	@Test
 	void discussionDuPartenaireOngletsAccessiblesEtAntiDoubleSoumission() throws Exception {
 		String html = lire("discussion");
-		assertTrue(html.contains("aria-live=\"polite\""), "zone de discussion annoncee");
+		assertFalse(html.contains("aria-live"), "la zone annoncee ne doit pas etre remplacee par le swap : elle est dans la page");
+		assertTrue(lire("detail").contains("<div aria-live=\"polite\">"), "zone de discussion annoncee par la page");
+		assertTrue(html.contains("Recharger la page") && html.contains("th:text=\"${texteErreur}\""), "fragment d erreur : texte fixe et lien");
 		assertTrue(html.contains("id=\"discussion-onglet-public\"") && html.contains("id=\"discussion-onglet-prive\""));
 		assertTrue(html.contains("aria-labelledby"), "panneaux relies a leur onglet");
 		assertEquals(2, Pattern.compile("hx-disabled-elt").matcher(html).results().count(), "un par formulaire");
@@ -132,7 +134,9 @@ class GabaritsDemandesTest {
 		assertTrue(html.contains("hx-post") && html.contains("th:action"), "hx-post pour le fragment, th:action en secours");
 		assertTrue(html.contains("maxlength=\"5000\""));
 		assertTrue(html.contains("hx-disabled-elt"));
-		assertTrue(html.contains("aria-live=\"polite\""));
+		assertFalse(html.contains("aria-live=\""), "la zone annoncee est dans la page, pas dans le fragment remplace");
+		assertTrue(lire("mon-detail").contains("<div aria-live=\"polite\">"));
+		assertTrue(html.contains("Recharger la page") && html.contains("th:text=\"${texteErreur}\""));
 		assertTrue(html.contains("<label"), "etiquette du champ");
 		assertFalse(html.contains("name=\"visibilite\""));
 		assertFalse(html.contains("tablist") || html.contains("role=\"tab"), "pas d'onglets cote client");

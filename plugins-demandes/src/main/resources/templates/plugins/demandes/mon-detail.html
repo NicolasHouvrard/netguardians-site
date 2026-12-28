@@ -26,7 +26,9 @@
             <p class="mb-1 text-break" th:each="l : ${descriptionLignes}" th:text="${l}">Description</p>
         </div>
     </section>
-    <th:block th:replace="~{plugins/demandes/mon-discussion :: contenu}"></th:block>
+    <div aria-live="polite">
+        <th:block th:replace="~{plugins/demandes/mon-discussion :: contenu}"></th:block>
+    </div>
 </div>
 </body>
 </html>

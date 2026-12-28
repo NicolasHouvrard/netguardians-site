@@ -102,7 +102,9 @@
         </div>
     </section>
     <th:block th:replace="~{socle/fragments/slots :: onglets('demande.fiche.onglets', ${demande.id()})}"></th:block>
-    <th:block th:replace="~{plugins/demandes/discussion :: contenu}"></th:block>
+    <div aria-live="polite">
+        <th:block th:replace="~{plugins/demandes/discussion :: contenu}"></th:block>
+    </div>
 </div>
 </body>
 </html>

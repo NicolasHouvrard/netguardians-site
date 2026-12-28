@@ -1,9 +1,9 @@
-<!-- Discussion d'une demande vue par le CLIENT (fragment « contenu », remplacé tel quel par htmx apres un envoi) : seuls
+<!-- La zone « aria-live » est dans la page (mon-detail), hors de ce qui est remplace par le swap.
+     Discussion d une demande vue par le CLIENT (fragment « contenu », remplacé tel quel par htmx apres un envoi) : seuls
      les messages publics existent dans le modele ; messages en texte brut echappe (th:text) ; un seul formulaire, sans
      autre champ que le texte (la reponse est toujours publique) ; jeton CSRF ajoute par Thymeleaf (th:action) ou joint par le
      socle (hx-post). Le fragment « erreur » est la reponse neutre d'un envoi htmx en echec (reponse 200). -->
-<section xmlns:th="http://www.thymeleaf.org" id="discussion" th:fragment="contenu" aria-labelledby="discussion-titre"
-         aria-live="polite">
+<section xmlns:th="http://www.thymeleaf.org" id="discussion" th:fragment="contenu" aria-labelledby="discussion-titre">
     <h2 class="h5" id="discussion-titre">Discussion</h2>
     <p class="text-muted" th:if="${#lists.isEmpty(messages)}">Aucun message pour le moment.</p>
     <ul class="list-group mb-3" th:unless="${#lists.isEmpty(messages)}">
@@ -33,8 +33,9 @@
         </form>
     </th:block>
 </section>
-<section xmlns:th="http://www.thymeleaf.org" id="discussion" th:fragment="erreur" aria-live="polite">
+<section xmlns:th="http://www.thymeleaf.org" id="discussion" th:fragment="erreur">
     <div class="alert alert-danger" role="alert">
-        Votre message n'a pas pu être envoyé. Rechargez la page puis réessayez.
+        <span th:text="${texteErreur}">Votre message n'a pas pu être envoyé.</span>
+        <a class="alert-link" th:if="${urlRecharger != null}" th:href="@{${urlRecharger}}">Recharger la page</a>
     </div>
 </section>

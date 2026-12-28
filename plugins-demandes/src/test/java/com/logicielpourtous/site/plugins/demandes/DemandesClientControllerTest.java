@@ -75,6 +75,7 @@ class DemandesClientControllerTest {
 		when(service.listerPourClient(anyInt(), anyInt())).thenThrow(refus);
 		when(service.detailClient(any())).thenThrow(refus);
 		when(service.creerParClient(any())).thenThrow(refus);
+		doThrow(refus).when(service).exigerDroitClient();
 		doThrow(refus).when(service).ajouterMessageClient(any(), any());
 	}
 
@@ -94,7 +95,7 @@ class DemandesClientControllerTest {
 	// ---- 404 identique
 
 	@Test
-	void inconnueAutreClientIdMalFormeEtPointVirguleDonnentLaMemeReponse404() throws Exception {
+	void introuvableSimuleEtIdentifiantsMalFormesDonnentLaMemeReponse404SansRegleProprePourLeClient() throws Exception {
 		when(service.detailClient(7L)).thenThrow(new Introuvable());
 		when(service.detailClient(8L)).thenThrow(new Introuvable());
 		MvcResult inconnue = mvc.perform(get("/mes-demandes/7")).andExpect(status().isNotFound()).andReturn();
@@ -219,7 +220,7 @@ class DemandesClientControllerTest {
 			.andExpect(status().isOk())
 			.andExpect(view().name(V + "nouvelle-client"))
 			.andExpect(model().attributeExists("saisie", "types"));
-		verify(service).listerPourClient(0, 1);
+		verify(service).exigerDroitClient();
 		verifyNoMoreInteractions(service);
 	}
 
@@ -356,6 +357,43 @@ class DemandesClientControllerTest {
 			.param("contenu", "x"))
 			.andExpect(status().isForbidden())
 			.andExpect(view().name(V + "mon-refuse"));
+	}
+
+	@Test
+	void fragmentDErreurPorteUnTexteFixeEtUneAdresseDeRechargementBatieSurLIdentifiantValide() throws Exception {
+		doThrow(new ServiceIndisponible()).when(service).ajouterMessageClient(any(), any());
+		MvcResult r = mvc.perform(post("/mes-demandes/42/message").header("HX-Request", "true").param("contenu", "x"))
+			.andReturn();
+		assertThat(r.getModelAndView().getModel().get("texteErreur")).isEqualTo(RequetesDemandes.ENVOI_ECHOUE);
+		assertThat(r.getModelAndView().getModel().get("urlRecharger")).isEqualTo(BASE + "/42");
+		MvcResult mal = mvc.perform(post("/mes-demandes/abc/message").header("HX-Request", "true").param("contenu", "x"))
+			.andReturn();
+		assertThat(mal.getModelAndView().getModel().get("texteErreur")).isEqualTo(RequetesDemandes.ENVOI_ECHOUE);
+		assertThat(mal.getModelAndView().getModel()).doesNotContainKey("urlRecharger");
+		MvcResult pv = mvc.perform(post("/mes-demandes/42;x=1/message").header("HX-Request", "true").param("contenu", "x"))
+			.andReturn();
+		assertThat(pv.getModelAndView().getModel()).doesNotContainKey("urlRecharger");
+	}
+
+	@Test
+	void messageEnregistreMaisDiscussionIllisibleDitQueLaDiscussionNEstPasActualiseeEtNonQueLEnvoiEchoue() throws Exception {
+		when(service.detailClient(42L)).thenThrow(new ServiceIndisponible());
+		MvcResult r = mvc.perform(post("/mes-demandes/42/message").header("HX-Request", "true").param("contenu", "x"))
+			.andExpect(status().isOk())
+			.andExpect(view().name(V + "mon-discussion :: erreur"))
+			.andReturn();
+		verify(service).ajouterMessageClient(42L, "x");
+		assertThat(r.getModelAndView().getModel().get("texteErreur")).isEqualTo(RequetesDemandes.ACTUALISATION_ECHOUEE);
+		assertThat(RequetesDemandes.ACTUALISATION_ECHOUEE).isEqualTo("La discussion n'a pas pu être actualisée. Rechargez la page.");
+	}
+
+	@Test
+	void messageRefuseParValidationPuisDiscussionIllisibleResteUnEchecDEnvoi() throws Exception {
+		doThrow(new DonneeInvalide("Message obligatoire.")).when(service).ajouterMessageClient(42L, "");
+		when(service.detailClient(42L)).thenThrow(new ServiceIndisponible());
+		MvcResult r = mvc.perform(post("/mes-demandes/42/message").header("HX-Request", "true").param("contenu", ""))
+			.andReturn();
+		assertThat(r.getModelAndView().getModel().get("texteErreur")).isEqualTo(RequetesDemandes.ENVOI_ECHOUE);
 	}
 
 	// ---- erreurs

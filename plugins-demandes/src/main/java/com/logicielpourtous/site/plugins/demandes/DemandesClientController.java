@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.springframework.http.HttpStatus;
@@ -48,7 +48,6 @@ public class DemandesClientController {
 	private static final String V = "plugins/demandes/";
 	private static final String BASE = "/p/demandes/mes-demandes";
 	private static final String MODULE = "demandes";
-	private static final Pattern IDENTIFIANT = Pattern.compile("^[0-9]{1,15}$");
 	private static final int TAILLE_DEFAUT = 20;
 	private static final int TAILLE_MAX = 50;
 
@@ -66,24 +65,21 @@ public class DemandesClientController {
 	@GetMapping("/mes-demandes")
 	public ModelAndView liste(@RequestParam(name = "page", required = false) String page,
 			@RequestParam(name = "taille", required = false) String taille) {
-		int p = entier(page, 0, 0, 10_000);
-		int t = entier(taille, TAILLE_DEFAUT, 1, TAILLE_MAX);
+		int p = RequetesDemandes.entier(page, 0, 0, 10_000);
+		int t = RequetesDemandes.entier(taille, TAILLE_DEFAUT, 1, TAILLE_MAX);
 		PageResultat<DemandeClientVue> resultat = service.listerPourClient(p, t);
 		ModelAndView mav = vue("mes-demandes", "Mes demandes");
 		mav.addObject("colonnes", colonnes());
 		mav.addObject("lignes", lignes(resultat.elements()));
 		mav.addObject("total", resultat.total());
-		int taillePage = Math.max(resultat.taille(), 1);
-		long nbPages = (resultat.total() + taillePage - 1) / taillePage;
-		int dernier = (int) Math.max(nbPages - 1, 0);
-		int courante = Math.min(resultat.page(), dernier);
-		mav.addObject("nbPages", nbPages);
-		mav.addObject("pageAffichee", courante + 1);
-		if (courante < dernier) {
-			mav.addObject("urlSuivante", urlListe(courante + 1, t));
+		RequetesDemandes.Pagination pg = RequetesDemandes.Pagination.de(resultat.page(), resultat.taille(), resultat.total());
+		mav.addObject("nbPages", pg.nbPages());
+		mav.addObject("pageAffichee", pg.pageAffichee());
+		if (pg.suivante() != null) {
+			mav.addObject("urlSuivante", urlListe(pg.suivante(), t));
 		}
-		if (resultat.page() > 0) {
-			mav.addObject("urlPrecedente", urlListe(Math.min(resultat.page() - 1, dernier), t));
+		if (pg.precedente() != null) {
+			mav.addObject("urlPrecedente", urlListe(pg.precedente(), t));
 		}
 		return mav;
 	}
@@ -93,7 +89,7 @@ public class DemandesClientController {
 	@GetMapping("/mes-demandes/{id}")
 	public ModelAndView detail(@PathVariable("id") String id, @RequestParam(name = "ok", required = false) String ok,
 			HttpServletRequest requete) {
-		if (!valide(id, requete)) {
+		if (!RequetesDemandes.identifiantValide(id, requete)) {
 			return introuvable();
 		}
 		ModelAndView mav = detailPage(Long.parseLong(id));
@@ -108,8 +104,7 @@ public class DemandesClientController {
 
 	@GetMapping("/mes-demandes/nouvelle")
 	public ModelAndView nouvelle() {
-		// le service n'a pas de contrôle de droit seul pour le client : une lecture d'une ligne (même garde) refuse tôt
-		service.listerPourClient(0, 1);
+		service.exigerDroitClient();
 		return formulaire(new LinkedHashMap<>(), null);
 	}
 
@@ -136,43 +131,46 @@ public class DemandesClientController {
 	@PostMapping("/mes-demandes/{id}/message")
 	public ModelAndView message(@PathVariable("id") String id,
 			@RequestParam(name = "contenu", required = false) String contenu, HttpServletRequest requete) {
-		boolean fragment = htmxOrdinaire(requete);
+		boolean fragment = RequetesDemandes.htmxOrdinaire(requete);
+		AtomicBoolean enregistre = new AtomicBoolean(false);
+		boolean valide = RequetesDemandes.identifiantValide(id, requete);
 		try {
-			if (!valide(id, requete)) {
+			if (!valide) {
 				if (fragment) {
-					return erreurFragment();
+					throw new Introuvable();
 				}
 				return introuvable();
 			}
-			long demande = Long.parseLong(id);
-			try {
-				service.ajouterMessageClient(demande, contenu);
-			}
-			catch (DonneeInvalide e) {
-				ModelAndView mav = detailPage(demande);
-				mav.addObject("erreurMessage", e.getMessage());
-				mav.addObject("brouillon", contenu == null ? "" : contenu);
-				if (fragment) {
-					mav.setViewName(V + "mon-discussion :: contenu");
-				}
-				return mav;
-			}
-			if (fragment) {
-				ModelAndView mav = detailPage(demande);
-				mav.setViewName(V + "mon-discussion :: contenu");
-				return mav;
-			}
-			return redirection(demande, "message");
+			return envoyerMessage(Long.parseLong(id), contenu, fragment, enregistre);
 		}
 		catch (RuntimeException e) {
-			if (!fragment) {
-				throw e;
-			}
-			if (!(e instanceof AccesRefuse || e instanceof Introuvable || e instanceof ServiceIndisponible)) {
-				JOURNAL.log(Level.SEVERE, "Erreur inattendue dans l'envoi d'un message du client", e);
-			}
-			return erreurFragment();
+			// adresse de rechargement construite à partir de l'identifiant VALIDÉ seulement
+			String recharger = valide ? BASE + "/" + Long.parseLong(id) : null;
+			return RequetesDemandes.reponseNeutreHtmx(e, fragment, enregistre.get(), V + "mon-discussion :: erreur",
+					recharger, JOURNAL, "Erreur inattendue dans l'envoi d'un message du client");
 		}
+	}
+
+	private ModelAndView envoyerMessage(long demande, String contenu, boolean fragment, AtomicBoolean enregistre) {
+		try {
+			service.ajouterMessageClient(demande, contenu);
+			enregistre.set(true);
+		}
+		catch (DonneeInvalide e) {
+			ModelAndView mav = detailPage(demande);
+			mav.addObject("erreurMessage", e.getMessage());
+			mav.addObject("brouillon", contenu == null ? "" : contenu);
+			if (fragment) {
+				mav.setViewName(V + "mon-discussion :: contenu");
+			}
+			return mav;
+		}
+		if (fragment) {
+			ModelAndView mav = detailPage(demande);
+			mav.setViewName(V + "mon-discussion :: contenu");
+			return mav;
+		}
+		return redirection(demande, "message");
 	}
 
 	// ---- erreurs : textes fixes, jamais le message de l'exception
@@ -209,10 +207,6 @@ public class DemandesClientController {
 
 	// ---- construction des pages
 
-	private static ModelAndView erreurFragment() {
-		return new ModelAndView(V + "mon-discussion :: erreur");
-	}
-
 	private static ModelAndView redirection(long id, String ok) {
 		return new ModelAndView("redirect:" + BASE + "/" + id + "?ok=" + ok);
 	}
@@ -223,7 +217,7 @@ public class DemandesClientController {
 		DemandeClientVue demande = d.demande();
 		ModelAndView mav = vue("mon-detail", "Demande " + demande.reference());
 		mav.addObject("demande", demande);
-		mav.addObject("descriptionLignes", lignesDe(demande.description()));
+		mav.addObject("descriptionLignes", RequetesDemandes.lignesDe(demande.description()));
 		mav.addObject("messages", messages(d.messages()));
 		mav.addObject("libType", LibellesDemandes.type(demande.type()));
 		mav.addObject("dateCreation", LibellesDemandes.date(demande.creeLe()));
@@ -285,16 +279,11 @@ public class DemandesClientController {
 			Map<String, Object> e = new LinkedHashMap<>();
 			e.put("auteur", m.moi() ? "Vous" : m.auteurNom() == null || m.auteurNom().isBlank() ? "Partenaire" : m.auteurNom());
 			e.put("moi", m.moi());
-			e.put("lignes", lignesDe(m.contenu()));
+			e.put("lignes", RequetesDemandes.lignesDe(m.contenu()));
 			e.put("date", LibellesDemandes.date(m.creeLe()));
 			l.add(e);
 		}
 		return l;
-	}
-
-	/** Lignes d'un texte brut : chaque ligne est rendue dans son paragraphe (th:text), sans HTML ni style. */
-	private static List<String> lignesDe(String texte) {
-		return texte == null ? List.of() : List.of(texte.split("\\R", -1));
 	}
 
 	private static String urlListe(int page, int taille) {
@@ -307,26 +296,4 @@ public class DemandesClientController {
 		}
 		return b.build().toUriString();
 	}
-
-	// ---- analyse des paramètres (jamais d'exception : une valeur inconnue devient la valeur par défaut)
-
-	/** Identifiant numérique, et aucun paramètre de chemin (;) dans l'adresse brute (Spring les retire avant la liaison). */
-	private static boolean valide(String identifiant, HttpServletRequest requete) {
-		return identifiant != null && !requete.getRequestURI().contains(";") && IDENTIFIANT.matcher(identifiant).matches();
-	}
-
-	private static int entier(String valeur, int defaut, int min, int max) {
-		if (valeur == null || !valeur.matches("-?[0-9]{1,9}")) {
-			return defaut;
-		}
-		int n = Integer.parseInt(valeur);
-		return n < min ? defaut : Math.min(n, max);
-	}
-
-	/** Requête HTMX ordinaire : HX-Request à true, ni HX-Boosted ni HX-History-Restore-Request. */
-	private static boolean htmxOrdinaire(HttpServletRequest requete) {
-		return "true".equals(requete.getHeader("HX-Request")) && requete.getHeader("HX-Boosted") == null
-				&& requete.getHeader("HX-History-Restore-Request") == null;
-	}
-
 }
