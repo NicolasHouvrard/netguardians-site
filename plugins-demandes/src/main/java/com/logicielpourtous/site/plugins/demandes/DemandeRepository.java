@@ -5,6 +5,7 @@ import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 /**
  * Dépôt des demandes. Toute lecture est bornée au partenaire propriétaire (isolement : le partenaire vient de
@@ -36,6 +37,22 @@ public interface DemandeRepository extends DepotSansSuppression<Demande, Long> {
 	/** Demandes saisies par un utilisateur donné. */
 	Page<Demande> findByPartenaireSocieteIdAndCreeParUserIdOrderByCreeLeDescIdDesc(Long partenaireSocieteId,
 			Long creeParUserId, Pageable page);
+
+	/**
+	 * Recherche de la liste partenaire : tous les filtres sont NON NULS (valeurs neutres : tous les statuts, {@code 0}
+	 * pour « pas de filtre » sur l'assigné et le client, {@code %} pour le texte), ce qui évite tout paramètre nul typé de
+	 * façon ambiguë par la base. {@code motif} est déjà en minuscules, ses joker échappés par {@code !} (voir le service).
+	 */
+	@Query("select d from Demande d where d.partenaireSocieteId = :partenaireSocieteId "
+			+ "and d.statut in :statuts "
+			+ "and (:assigneUserId = 0L or d.assigneUserId = :assigneUserId) "
+			+ "and (:clientSocieteId = 0L or d.clientSocieteId = :clientSocieteId) "
+			+ "and (lower(d.titre) like :motif escape '!' or lower(d.reference) like :motif escape '!') "
+			+ "order by d.creeLe desc, d.id desc")
+	Page<Demande> rechercherPourPartenaireSocieteId(
+			@Param("partenaireSocieteId") Long partenaireSocieteId, @Param("statuts") Collection<StatutDemande> statuts,
+			@Param("assigneUserId") long assigneUserId, @Param("clientSocieteId") long clientSocieteId,
+			@Param("motif") String motif, Pageable page);
 
 	/** Comptage par statuts (bandeau, widget : {@code NOUVELLE} + {@code EN_COURS}). */
 	long countByPartenaireSocieteIdAndStatutIn(Long partenaireSocieteId, Collection<StatutDemande> statuts);
