@@ -166,6 +166,31 @@ class AutorisationCreationPartenairesTest {
     }
 
     @Test
+    void reglageDemandesClientSurRoleGestionnaireNeFaitPasClasserNatif() {
+        racineAvecDroit();
+        // Société convertie dont les marqueurs de conversion ont disparu : seul demandes.client (ancien client) reste.
+        Long p = societe(TypeCapacite.PARTENAIRE);
+        droits.fixerPlafond(p, Set.of("demandes.client"));
+        droits.ajouterAuPlafondEtAuRole(p, NATIF, Set.of("demandes.client"));
+
+        contrat.autoriserCreationPartenaires(p, true);
+
+        assertThat(plafond(p)).contains(DROIT);
+        assertThat(reglage(p, NATIF)).containsExactly("demandes.client");
+        assertThat(reglage(p, CONVERTI)).isEmpty();
+        assertThat(resume(p).peutCreerPartenaires()).isFalse();
+    }
+
+    @Test
+    void peutCreerPartenairesNAccepteLeRoleGestionnaireQuePourUneSocieteNative() {
+        racineAvecDroit();
+        Long p = partenaire(NATIF, CONVERTI);
+        // Droit posé à la main sur le seul rôle client d'une société convertie : sans effet.
+        droits.ajouterAuPlafondEtAuRole(p, NATIF, Set.of(DROIT));
+        assertThat(resume(p).peutCreerPartenaires()).isFalse();
+    }
+
+    @Test
     void retirerNEnleveQueCeDroitEtNeSupprimeAucunPartenaire() {
         racineAvecDroit();
         Long p = partenaire(NATIF);

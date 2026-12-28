@@ -70,7 +70,7 @@ class AutorisationCreationPartenairesService {
 				throw new IllegalStateException("Cette opération n'est pas possible pour cette société.");
 			}
 			boolean present = plafonds.existsByClientSocieteIdAndDroit(societeId, DROIT)
-					|| !reglages.findByDroit(DROIT).stream().noneMatch(r -> societeId.equals(r.getClientSocieteId()));
+					|| reglages.existsByClientSocieteIdAndDroit(societeId, DROIT);
 			if (present) {
 				droits.retirerDroit(societeId, DROIT);
 			}
@@ -120,9 +120,28 @@ class AutorisationCreationPartenairesService {
 		return Optional.empty();
 	}
 
-	/** Réglage de départ déjà posé pour le rôle (hors le droit géré ici, qui ne doit pas se confirmer lui-même). */
+	/**
+	 * Réglage de départ déjà posé pour le rôle, comme V40 : hors {@code demandes.*} (droits d'un ancien client) et hors
+	 * le droit géré ici, qui ne doit pas se confirmer lui-même.
+	 */
 	private boolean reglageExiste(Long societeId, String roleNom) {
-		return reglages.findByClientSocieteIdAndRoleNom(societeId, roleNom).stream().anyMatch(r -> !DROIT.equals(r.getDroit()));
+		return reglages.findByClientSocieteIdAndRoleNom(societeId, roleNom)
+			.stream()
+			.anyMatch(r -> !DROIT.equals(r.getDroit()) && !r.getDroit().startsWith("demandes."));
+	}
+
+	/**
+	 * Vrai seulement si le droit est au plafond ET accordé au rôle qui porte les droits partenaire de la société (même
+	 * choix de rôle que {@link #autoriser}) : un réglage sur ROLE_GESTIONNAIRE d'une société convertie ne compte pas.
+	 */
+	@Transactional(readOnly = true)
+	boolean creationAutorisee(Long societeId) {
+		if (societeId == null || !plafonds.existsByClientSocieteIdAndDroit(societeId, DROIT)) {
+			return false;
+		}
+		return roleManager(societeId)
+			.map(r -> reglages.findByClientSocieteIdAndRoleNom(societeId, r).stream().anyMatch(g -> DROIT.equals(g.getDroit())))
+			.orElse(false);
 	}
 
 	private boolean membreAvecRole(Long societeId) {

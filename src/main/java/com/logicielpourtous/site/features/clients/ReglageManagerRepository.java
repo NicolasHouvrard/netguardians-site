@@ -13,6 +13,8 @@ public interface ReglageManagerRepository extends JpaRepository<ReglageManager, 
 
     void deleteByClientSocieteIdAndRoleNom(Long clientSocieteId, String roleNom);
 
+    boolean existsByClientSocieteIdAndDroit(Long clientSocieteId, String droit);
+
     List<ReglageManager> findByDroit(String droit);
 
     void deleteByClientSocieteIdAndDroit(Long clientSocieteId, String droit);

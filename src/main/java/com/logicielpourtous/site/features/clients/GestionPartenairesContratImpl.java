@@ -60,17 +60,13 @@ class GestionPartenairesContratImpl implements GestionPartenairesContrat {
 
 	private final PlafondClientRepository plafonds;
 
-	private final ReglageManagerRepository reglages;
-
 	GestionPartenairesContratImpl(IdentiteContrat identite, CreationPartenaireService creation,
 			JournalActionsMaitre journal, ModeleDroitsPartenaireService modele, AnnuaireClientsContratImpl annuaire,
 			SocieteIdentiteRepository societes, CapaciteSocieteRepository capacites, TenantRepository tenants,
 			EtatPartenaireRepository etats, LienClientRepository liens,
-			AutorisationCreationPartenairesService autorisation, PlafondClientRepository plafonds,
-			ReglageManagerRepository reglages) {
+			AutorisationCreationPartenairesService autorisation, PlafondClientRepository plafonds) {
 		this.autorisation = autorisation;
 		this.plafonds = plafonds;
-		this.reglages = reglages;
 		this.identite = identite;
 		this.creation = creation;
 		this.journal = journal;
@@ -166,18 +162,12 @@ class GestionPartenairesContratImpl implements GestionPartenairesContrat {
 			.stream()
 			.map(PlafondClient::getClientSocieteId)
 			.collect(Collectors.toSet());
-		Set<Long> auRole = reglages.findByDroit(droitCreer)
-			.stream()
-			.filter(r -> ManagersService.ROLE_MANAGER.equals(r.getRoleNom())
-					|| ManagersService.ROLE_MANAGER_PARTENAIRE.equals(r.getRoleNom()))
-			.map(ReglageManager::getClientSocieteId)
-			.collect(Collectors.toSet());
 		return liste.stream().map(s -> {
 			Tenant t = s.getProprietaireTenantId() == null ? null : tenantParId.get(s.getProprietaireTenantId());
 			EtatPartenaire etat = etatParId.get(s.getId());
 			return new PartenaireResume(s.getId(), s.getSiren(), t == null ? null : t.getName(),
 					etat == null ? "ACTIF" : etat.getEtat(),
-					auPlafond.contains(s.getId()) && auRole.contains(s.getId()));
+					auPlafond.contains(s.getId()) && autorisation.creationAutorisee(s.getId()));
 		}).toList();
 	}
 
