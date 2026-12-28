@@ -20,6 +20,7 @@ public class IntraCompanyController {
 
 
     private final FicheAcces ficheAcces;
+    private final ServerRoleProperties serverRole;
 
     /** Reglages du serveur : reserves a l'ADMIN du partenaire principal ; tout autre appelant recoit un 404. */
     @ModelAttribute
@@ -36,7 +37,9 @@ public class IntraCompanyController {
 
     public IntraCompanyController(TenantRepository tenantRepository,
                                   CustomerRepository customerRepository,
-                                  FicheAcces ficheAcces) {
+                                  FicheAcces ficheAcces,
+                                  ServerRoleProperties serverRole) {
+        this.serverRole = serverRole;
         this.ficheAcces = ficheAcces;
         this.tenantRepository = tenantRepository;
         this.customerRepository = customerRepository;
@@ -46,6 +49,8 @@ public class IntraCompanyController {
     public String form(@AuthenticationPrincipal CustomUserDetails principal, Model model) {
         Tenant tenant = tenantRepository.findById(principal.getTenant().getId()).orElseThrow();
         model.addAttribute("tenant", tenant);
+        // Sur le Maitre, le rattachement du tenant a une fiche client n'a pas de sens : bloc masque, valeur conservee.
+        model.addAttribute("masquerRattachementClient", serverRole.getRole() == ServerRole.MASTER);
         model.addAttribute("allCustomers", customerRepository.findAll(
                 org.springframework.data.domain.Sort.by("companyName")));
         return "intra/settings/company";
