@@ -11,6 +11,8 @@ public class JournalActionsMaitre {
     public static final String PARTENAIRE_CREE = "PARTENAIRE_CREE";
     public static final String CLIENT_CREE_POUR_PARTENAIRE = "CLIENT_CREE_POUR_PARTENAIRE";
     public static final String MODELE_DROITS_MODIFIE = "MODELE_DROITS_MODIFIE";
+    public static final String CREATION_PARTENAIRES_ACCORDEE = "CREATION_PARTENAIRES_ACCORDEE";
+    public static final String CREATION_PARTENAIRES_RETIREE = "CREATION_PARTENAIRES_RETIREE";
 
     private final JournalActionMaitreRepository journal;
 

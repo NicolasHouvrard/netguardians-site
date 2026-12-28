@@ -57,6 +57,18 @@ public interface GestionPartenairesContrat {
 	 */
 	void remplacerModeleDroits(Set<String> droits);
 
+	/**
+	 * Accorde ({@code true}) ou retire ({@code false}) a un partenaire le droit {@code partenaires.creer} (creer des
+	 * partenaires depuis la fiche de ses clients). Accorder exige que le parent du partenaire (son partenaire referent,
+	 * sinon la racine) ait lui-meme ce droit : un fils n'a jamais plus que son parent. Retirer ne touche que ce droit et
+	 * ne supprime aucun partenaire deja cree. Idempotent. La racine ne peut jamais etre privee de ce droit.
+	 *
+	 * @throws SecurityException si l'appelant n'est pas l'admin du serveur maitre (verifie par le noyau)
+	 * @throws IllegalArgumentException si la societe est inconnue ou n'a pas la capacite partenaire
+	 * @throws IllegalStateException si l'operation est refusee (parent sans le droit, parent introuvable, racine)
+	 */
+	void autoriserCreationPartenaires(Long partenaireSocieteId, boolean autoriser);
+
 	/** Demande de creation d'un partenaire ; la validation des valeurs (y compris nulles) est faite par le noyau. */
 	record CreationPartenaire(String siren, String tva, String raisonSociale, String email, String nom,
 			boolean rattacherCompteExistant) {
@@ -81,8 +93,17 @@ public interface GestionPartenairesContrat {
 	record ClientResume(long societeId, String siren, String raisonSociale, java.time.Instant depuis, String origine) {
 	}
 
-	/** Resume d'un partenaire ; {@code etat} est l'etat courant du partenaire. */
-	record PartenaireResume(Long societeId, String siren, String raisonSociale, String etat) {
+	/**
+	 * Resume d'un partenaire ; {@code etat} est l'etat courant du partenaire, {@code peutCreerPartenaires} vaut vrai
+	 * quand {@code partenaires.creer} est au plafond ET accorde au role manager du partenaire.
+	 */
+	record PartenaireResume(Long societeId, String siren, String raisonSociale, String etat,
+			boolean peutCreerPartenaires) {
+
+		/** Constructeur historique (sans le droit de creer des partenaires) : {@code peutCreerPartenaires} vaut false. */
+		public PartenaireResume(Long societeId, String siren, String raisonSociale, String etat) {
+			this(societeId, siren, raisonSociale, etat, false);
+		}
 	}
 
 }

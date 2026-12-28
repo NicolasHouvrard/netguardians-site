@@ -73,6 +73,24 @@ public class DroitsService implements ControleDroits {
     }
 
     /**
+     * Retire UN SEUL droit de la societe : du plafond et de tous les reglages de roles (un reglage ne depasse jamais le
+     * plafond). Ne touche a aucun autre droit. Sans effet si le droit est deja absent.
+     */
+    @Transactional
+    public void retirerDroit(Long clientSocieteId, String droit) {
+        if (clientSocieteId == null) {
+            throw new IllegalArgumentException("La societe cliente doit etre renseignee.");
+        }
+        if (droit == null || droit.isBlank()) {
+            throw new IllegalArgumentException("Un droit ne peut pas etre vide.");
+        }
+        reglages.deleteByClientSocieteIdAndDroit(clientSocieteId, droit);
+        reglages.flush();
+        plafonds.deleteByClientSocieteIdAndDroit(clientSocieteId, droit);
+        plafonds.flush();
+    }
+
+    /**
      * Remplace les droits accordes a un role dans la societe. Leve {@link DepassePlafondException} (sans rien
      * ecrire) si un droit depasse le plafond courant.
      */

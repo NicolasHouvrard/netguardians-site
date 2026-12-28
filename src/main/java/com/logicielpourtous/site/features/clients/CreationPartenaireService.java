@@ -171,7 +171,12 @@ class CreationPartenaireService {
 	/** Droits de départ (copie du modèle) et état ACTIF d'un nouveau partenaire, dans la transaction de l'appelant. */
 	void initialiserDroitsEtEtat(Long societeId) {
 		// Copie du modèle À CET INSTANT : une modification ultérieure du modèle ne touche pas ce partenaire.
-		Set<String> droitsDeDepart = modele.droits();
+		// Jamais partenaires.creer : ce droit n'est accorde que par le Maitre (interrupteur), meme s'il entrait un jour
+		// dans le modele.
+		Set<String> droitsDeDepart = modele.droits()
+			.stream()
+			.filter(d -> !ActivationRacineService.DROIT_CREER_PARTENAIRES.equals(d))
+			.collect(java.util.stream.Collectors.toUnmodifiableSet());
 		droits.fixerPlafond(societeId, droitsDeDepart);
 		droits.accorderAuRole(societeId, ManagersService.ROLE_MANAGER, droitsDeDepart);
 		initialiserEtat(societeId);

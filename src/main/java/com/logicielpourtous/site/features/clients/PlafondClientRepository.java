@@ -11,4 +11,8 @@ public interface PlafondClientRepository extends JpaRepository<PlafondClient, Pl
     boolean existsByClientSocieteIdAndDroit(Long clientSocieteId, String droit);
 
     void deleteByClientSocieteId(Long clientSocieteId);
+
+    List<PlafondClient> findByDroit(String droit);
+
+    void deleteByClientSocieteIdAndDroit(Long clientSocieteId, String droit);
 }

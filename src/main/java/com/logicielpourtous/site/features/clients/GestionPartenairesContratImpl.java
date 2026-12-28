@@ -56,10 +56,21 @@ class GestionPartenairesContratImpl implements GestionPartenairesContrat {
 
 	private final LienClientRepository liens;
 
+	private final AutorisationCreationPartenairesService autorisation;
+
+	private final PlafondClientRepository plafonds;
+
+	private final ReglageManagerRepository reglages;
+
 	GestionPartenairesContratImpl(IdentiteContrat identite, CreationPartenaireService creation,
 			JournalActionsMaitre journal, ModeleDroitsPartenaireService modele, AnnuaireClientsContratImpl annuaire,
 			SocieteIdentiteRepository societes, CapaciteSocieteRepository capacites, TenantRepository tenants,
-			EtatPartenaireRepository etats, LienClientRepository liens) {
+			EtatPartenaireRepository etats, LienClientRepository liens,
+			AutorisationCreationPartenairesService autorisation, PlafondClientRepository plafonds,
+			ReglageManagerRepository reglages) {
+		this.autorisation = autorisation;
+		this.plafonds = plafonds;
+		this.reglages = reglages;
 		this.identite = identite;
 		this.creation = creation;
 		this.journal = journal;
@@ -150,11 +161,23 @@ class GestionPartenairesContratImpl implements GestionPartenairesContrat {
 		Map<Long, Tenant> tenantParId = tenants.findAllById(tenantIds)
 			.stream()
 			.collect(Collectors.toMap(Tenant::getId, Function.identity()));
+		String droitCreer = ActivationRacineService.DROIT_CREER_PARTENAIRES;
+		Set<Long> auPlafond = plafonds.findByDroit(droitCreer)
+			.stream()
+			.map(PlafondClient::getClientSocieteId)
+			.collect(Collectors.toSet());
+		Set<Long> auRole = reglages.findByDroit(droitCreer)
+			.stream()
+			.filter(r -> ManagersService.ROLE_MANAGER.equals(r.getRoleNom())
+					|| ManagersService.ROLE_MANAGER_PARTENAIRE.equals(r.getRoleNom()))
+			.map(ReglageManager::getClientSocieteId)
+			.collect(Collectors.toSet());
 		return liste.stream().map(s -> {
 			Tenant t = s.getProprietaireTenantId() == null ? null : tenantParId.get(s.getProprietaireTenantId());
 			EtatPartenaire etat = etatParId.get(s.getId());
 			return new PartenaireResume(s.getId(), s.getSiren(), t == null ? null : t.getName(),
-					etat == null ? "ACTIF" : etat.getEtat());
+					etat == null ? "ACTIF" : etat.getEtat(),
+					auPlafond.contains(s.getId()) && auRole.contains(s.getId()));
 		}).toList();
 	}
 
@@ -174,6 +197,16 @@ class GestionPartenairesContratImpl implements GestionPartenairesContrat {
 			.map(c -> new ClientResume(c.societeId(), c.siren(), c.nom(), depuis.get(c.societeId()), c.origine()))
 			.sorted(Comparator.comparing(ClientResume::depuis, Comparator.nullsLast(Comparator.reverseOrder())))
 			.toList();
+	}
+
+	/** Garde ADMIN du Maître en premier ; le journal est écrit après coup, seulement si quelque chose a changé. */
+	@Override
+	public void autoriserCreationPartenaires(Long partenaireSocieteId, boolean autoriser) {
+		IdentiteCourante admin = adminDuMaitre();
+		if (autorisation.autoriser(partenaireSocieteId, autoriser)) {
+			journal.enregistrer(admin.userId(), autoriser ? JournalActionsMaitre.CREATION_PARTENAIRES_ACCORDEE
+					: JournalActionsMaitre.CREATION_PARTENAIRES_RETIREE, partenaireSocieteId, partenaireSocieteId);
+		}
 	}
 
 	@Override
