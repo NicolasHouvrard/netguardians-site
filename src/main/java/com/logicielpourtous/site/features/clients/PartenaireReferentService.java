@@ -80,9 +80,10 @@ public class PartenaireReferentService {
             throw new IllegalArgumentException("Origine invalide : " + origine + " (valeurs permises : "
                     + ORIGINE_PARTENAIRE + ", " + ORIGINE_INSCRIPTION + ").");
         }
-        if (capacites.existsBySocieteIdAndCapacite(clientSocieteId, TypeCapacite.GLOBALE)
-                || capacites.existsBySocieteIdAndCapacite(partenaireSocieteId, TypeCapacite.GLOBALE)) {
-            throw new IllegalArgumentException("La société globale ne peut être ni cliente ni partenaire référent.");
+        // La societe globale n'est jamais cliente ; elle peut etre referente (racine) si elle porte la capacite
+        // PARTENAIRE, verifiee plus bas comme pour tout partenaire.
+        if (capacites.existsBySocieteIdAndCapacite(clientSocieteId, TypeCapacite.GLOBALE)) {
+            throw new IllegalArgumentException("La société globale ne peut pas être cliente.");
         }
         if (clientSocieteId.equals(partenaireSocieteId)) {
             throw new IllegalArgumentException("Un partenaire ne peut pas etre son propre referent.");

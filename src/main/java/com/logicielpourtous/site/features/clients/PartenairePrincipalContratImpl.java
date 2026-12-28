@@ -8,8 +8,8 @@ import com.logicielpourtous.site.sdk.PartenairePrincipalContrat;
 
 /**
  * Fournisseur cœur du partenaire principal : le partenaire par défaut du serveur, sauf s'il est introuvable (toute
- * exception), bloqué ou sans capacité PARTENAIRE (la société globale n'en a jamais : elle n'est jamais proposée comme
- * partenaire principal). Un partenaire limité reste présent ; sans état connu, il est présent. Ne lève jamais.
+ * exception), bloqué ou sans capacité PARTENAIRE (la société globale n'est proposée que si elle porte aussi cette capacité :
+ * elle est alors le partenaire principal). Un partenaire limité reste présent ; sans état connu, il est présent. Ne lève jamais.
  */
 @Component
 class PartenairePrincipalContratImpl implements PartenairePrincipalContrat {

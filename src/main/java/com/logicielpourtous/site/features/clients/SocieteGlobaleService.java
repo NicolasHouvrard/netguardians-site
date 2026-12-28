@@ -12,7 +12,8 @@ import com.logicielpourtous.site.features.identite.SocieteIdentiteRepository;
 
 /**
  * Societe globale du Maitre : une seule societe du registre porte la capacite {@link TypeCapacite#GLOBALE}. Elle
- * n'est ni cliente ni partenaire. La designation n'est possible que sur le Maitre ({@code app.role} = MASTER).
+ * n'est jamais cliente ; elle peut en revanche cumuler la capacite PARTENAIRE (racine des partenaires) et etre
+ * referente de clients. Une societe deja cliente ou partenaire ne devient jamais globale. La designation n'est possible que sur le Maitre ({@code app.role} = MASTER).
  */
 @Service
 public class SocieteGlobaleService {
@@ -87,5 +88,12 @@ public class SocieteGlobaleService {
                 .filter(s -> liens.findByClientSocieteId(societeId).isEmpty())
                 .filter(s -> liens.findByPartenaireSocieteId(societeId).isEmpty())
                 .isPresent();
+    }
+
+    /** Vrai si la societe cumule les capacites GLOBALE et PARTENAIRE (racine des partenaires du Maitre). */
+    @Transactional(readOnly = true)
+    public boolean estGlobaleEtPartenaire(Long societeId) {
+        return societeId != null && capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.GLOBALE)
+                && capacites.existsBySocieteIdAndCapacite(societeId, TypeCapacite.PARTENAIRE);
     }
 }

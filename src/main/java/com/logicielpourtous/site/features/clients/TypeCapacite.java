@@ -5,6 +5,6 @@ public enum TypeCapacite {
     CLIENT,
     PARTENAIRE,
     FOURNISSEUR,
-    /** Societe globale du Maitre : une seule, ni client ni partenaire. */
+    /** Societe globale du Maitre : une seule, jamais cliente ; peut cumuler PARTENAIRE (racine). */
     GLOBALE
 }
