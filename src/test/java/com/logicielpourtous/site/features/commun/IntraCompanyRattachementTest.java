@@ -89,6 +89,38 @@ class IntraCompanyRattachementTest {
     }
 
     @Test
+    void surLeMaitreUnPostFabriqueNeChangePasLeRattachement() throws Exception {
+        doReturn(ServerRole.MASTER).when(role).getRole();
+        Long autre = jdbc.queryForObject("INSERT INTO customers (active, companyname) VALUES (true, ?) RETURNING id",
+                Long.class, "Autre fiche " + UUID.randomUUID());
+
+        mockMvc.perform(post("/intra/settings/company").param("name", "Nom 2")
+                .param("customerId", String.valueOf(autre)).with(user(admin())).with(csrf())).andReturn();
+        mockMvc.perform(post("/intra/settings/company").param("name", "Nom 3").with(user(admin())).with(csrf()))
+                .andReturn();
+
+        entityManager.flush();
+        entityManager.clear();
+        Tenant relu = tenantRepository.findById(tenant.getId()).orElseThrow();
+        assertThat(relu.getName()).isEqualTo("Nom 3");
+        assertThat(relu.getCustomerId()).isEqualTo(fiche);
+    }
+
+    @Test
+    void horsMaitreUnPostChangeLeRattachement() throws Exception {
+        doReturn(ServerRole.PARTNER).when(role).getRole();
+        Long autre = jdbc.queryForObject("INSERT INTO customers (active, companyname) VALUES (true, ?) RETURNING id",
+                Long.class, "Autre fiche " + UUID.randomUUID());
+
+        mockMvc.perform(post("/intra/settings/company").param("name", "Nom 2")
+                .param("customerId", String.valueOf(autre)).with(user(admin())).with(csrf())).andReturn();
+
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(tenantRepository.findById(tenant.getId()).orElseThrow().getCustomerId()).isEqualTo(autre);
+    }
+
+    @Test
     void horsMaitreLeBlocEstAffiche() throws Exception {
         doReturn(ServerRole.PARTNER).when(role).getRole();
 

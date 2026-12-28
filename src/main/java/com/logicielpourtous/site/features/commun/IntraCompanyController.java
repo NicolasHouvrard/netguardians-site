@@ -73,7 +73,10 @@ public class IntraCompanyController {
         tenant.setPhone(phone != null && phone.isBlank() ? null : phone);
         tenant.setEmail(email != null && email.isBlank() ? null : email);
         tenant.setBillingAddress(billingAddress != null && billingAddress.isBlank() ? null : billingAddress);
-        tenant.setCustomerId(customerId);
+        // Sur le Maitre le rattachement est fige : le parametre est ignore, la valeur en base est conservee.
+        if (serverRole.getRole() != ServerRole.MASTER) {
+            tenant.setCustomerId(customerId);
+        }
         tenantRepository.save(tenant);
         ra.addFlashAttribute("successMessage", "Informations entreprise enregistrées.");
         return "redirect:/intra/settings/company";
