@@ -64,6 +64,8 @@ class ChoixSocieteControllerTest {
     @Autowired private UserRepository userRepository;
     @Autowired private RoleRepository roleRepository;
     @Autowired private AppartenanceRepository appartenanceRepository;
+    @Autowired private com.logicielpourtous.site.features.identite.SocieteIdentiteRepository societeRepository;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired private CustomUserDetailsService userDetailsService;
     @Autowired private com.logicielpourtous.site.config.JwtTokenProvider jwtTokenProvider;
 
@@ -134,10 +136,44 @@ class ChoixSocieteControllerTest {
         String html = mockMvc.perform(get("/choisir-societe").with(user(multiSocietes(null))))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(html).contains(alpha.getName(), beta.getName());
+        // Alpha : appartenance sans societe ni fiche = administration du serveur ; Beta : societe cliente (libelle actuel).
+        assertThat(html).contains("Administration du serveur", beta.getName());
         assertThat(html).contains("Fiche Dupont");
         assertThat(html).contains("name=\"_csrf\"");
         assertThat(html).contains("value=\"" + idAlpha + "\"", "value=\"" + idBeta + "\"");
+    }
+
+    @Test
+    void enAttenteDeChoix_libellesClairsAdministrationEtSocietePartenaire() throws Exception {
+        // Compte du Maitre : appartenance sans societe (administration) + appartenance avec societe PARTENAIRE+GLOBALE.
+        Role admin = role("ADMIN", "ESN");
+        Role gest = role("GESTIONNAIRE", "CLIENT");
+        User u = new User();
+        u.setEmail("maitre-" + UUID.randomUUID() + "@exemple.fr");
+        u.setPassword("x");
+        u.setFullName("Admin Maitre");
+        u.setActive(true);
+        u.setTenant(alpha);
+        u.setRoles(new java.util.HashSet<>(Set.of(admin)));
+        u = userRepository.save(u);
+        enregistrer(u, alpha, null, admin);
+        Appartenance partenaire = enregistrer(u, beta, null, gest);
+        com.logicielpourtous.site.features.identite.SocieteIdentite soc =
+                new com.logicielpourtous.site.features.identite.SocieteIdentite();
+        soc.setSiren(String.valueOf(900_000_000L + (System.nanoTime() % 99_999_999L)));
+        soc.setTva("FR" + soc.getSiren());
+        soc = societeRepository.save(soc);
+        jdbc.update("INSERT INTO public.societe_capacites (societe_id, capacite, cree_a) VALUES (?, 'PARTENAIRE', now())", soc.getId());
+        jdbc.update("INSERT INTO public.societe_capacites (societe_id, capacite, cree_a) VALUES (?, 'GLOBALE', now())", soc.getId());
+        partenaire.setSocieteId(soc.getId());
+        appartenanceRepository.saveAndFlush(partenaire);
+
+        CustomUserDetails enAttente = (CustomUserDetails) userDetailsService.charger(u.getEmail(), null);
+        String html = mockMvc.perform(get("/choisir-societe").with(user(enAttente)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("Administration du serveur", "Intranet et réglages du serveur");
+        assertThat(html).contains("Société partenaire — " + beta.getName(), "Espace partenaire");
     }
 
     @Test

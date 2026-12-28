@@ -25,6 +25,8 @@ import com.logicielpourtous.site.config.CompteUniqueLogoutHandler;
 import com.logicielpourtous.site.config.SecurityConfig;
 import com.logicielpourtous.site.features.commun.TenantContext;
 import com.logicielpourtous.site.features.customers.CustomerRepository;
+import com.logicielpourtous.site.features.identite.SocieteIdentiteRepository;
+import com.logicielpourtous.site.features.plateforme.ControleCapacites;
 import com.logicielpourtous.site.features.user.Appartenance;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -42,17 +44,29 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 public class ChoixSocieteController {
 
     /** Une ligne du selecteur : l'appartenance, le nom de la societe et celui de la fiche client eventuelle. */
-    public record SocieteProposee(Long appartenanceId, String societe, String fiche, boolean active) {}
+    public record SocieteProposee(Long appartenanceId, String societe, String fiche, boolean active,
+                                  String libelle, String sousTexte) {
+
+        /** Forme historique : libelle = nom de la societe, sous-texte = fiche client eventuelle. */
+        public SocieteProposee(Long appartenanceId, String societe, String fiche, boolean active) {
+            this(appartenanceId, societe, fiche, active, societe, fiche);
+        }
+    }
 
     private final CustomerRepository customerRepository;
+    private final ControleCapacites capacites;
+    private final SocieteIdentiteRepository registre;
     private final CustomUserDetailsService userDetailsService;
     private final CustomTenantSuccessHandler successHandler;
     private final SecurityContextRepository securityContextRepository = new HttpSessionSecurityContextRepository();
     private final SecurityContextHolderStrategy holderStrategy = SecurityContextHolder.getContextHolderStrategy();
 
-    public ChoixSocieteController(CustomerRepository customerRepository, CustomUserDetailsService userDetailsService,
+    public ChoixSocieteController(CustomerRepository customerRepository, ControleCapacites capacites,
+                                  SocieteIdentiteRepository registre, CustomUserDetailsService userDetailsService,
                                   CustomTenantSuccessHandler successHandler) {
         this.customerRepository = customerRepository;
+        this.capacites = capacites;
+        this.registre = registre;
         this.userDetailsService = userDetailsService;
         this.successHandler = successHandler;
     }
@@ -65,8 +79,7 @@ public class ChoixSocieteController {
             return "redirect:/";
         }
         List<SocieteProposee> societes = compte.appartenances().stream()
-                .map(a -> new SocieteProposee(a.getId(), a.getTenant().getName(), nomDeFiche(a),
-                        a.getId().equals(compte.appartenanceActiveId()) && !compte.selectionRequise()))
+                .map(a -> proposee(a, compte))
                 .toList();
         model.addAttribute("societes", societes);
         model.addAttribute("selectionRequise", compte.selectionRequise());
@@ -179,6 +192,37 @@ public class ChoixSocieteController {
             jeton.setDetails(ancienne.getDetails());
         }
         return nouvelle;
+    }
+
+    /**
+     * Ligne du selecteur avec un libelle clair (affichage seul, aucune incidence sur la selection ni la securite) :
+     * sans societe ni fiche = administration du serveur ; societe partenaire ou globale = espace partenaire ;
+     * sinon libelle historique (societe cliente).
+     */
+    private SocieteProposee proposee(Appartenance a, CustomUserDetails compte) {
+        boolean active = a.getId().equals(compte.appartenanceActiveId()) && !compte.selectionRequise();
+        String nom = a.getTenant().getName();
+        String fiche = nomDeFiche(a);
+        if (a.getSocieteId() == null && a.getCustomerId() == null) {
+            return new SocieteProposee(a.getId(), nom, fiche, active, "Administration du serveur",
+                    "Intranet et réglages du serveur");
+        }
+        if (a.getSocieteId() != null && estPartenaire(a.getSocieteId())) {
+            String designation = nom != null && !nom.isBlank() ? nom
+                    : registre.findById(a.getSocieteId()).map(s -> s.getSiren()).orElse("");
+            return new SocieteProposee(a.getId(), nom, fiche, active, "Société partenaire — " + designation,
+                    "Espace partenaire");
+        }
+        return new SocieteProposee(a.getId(), nom, fiche, active);
+    }
+
+    /** Echec ferme : au moindre doute, la societe n'est pas presentee comme partenaire. */
+    private boolean estPartenaire(Long societeId) {
+        try {
+            return capacites.aCapacite(societeId, "PARTENAIRE") || capacites.aCapacite(societeId, "GLOBALE");
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private String nomDeFiche(Appartenance a) {

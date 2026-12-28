@@ -1,0 +1,124 @@
+package com.logicielpourtous.site.features.espace;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.logicielpourtous.site.features.auth.CustomUserDetails;
+import com.logicielpourtous.site.features.commun.Tenant;
+import com.logicielpourtous.site.features.commun.TenantRepository;
+import com.logicielpourtous.site.features.customers.Customer;
+import com.logicielpourtous.site.features.customers.CustomerRepository;
+import com.logicielpourtous.site.features.identite.SocieteIdentite;
+import com.logicielpourtous.site.features.identite.SocieteIdentiteRepository;
+import com.logicielpourtous.site.features.role.Role;
+import com.logicielpourtous.site.features.user.Appartenance;
+import com.logicielpourtous.site.features.user.User;
+import com.logicielpourtous.site.support.TenantsDeTest;
+
+/**
+ * /espace/company : un seul ecran, deux cas. Fiche client existante = comportement actuel ; appartenance de societe
+ * partenaire/globale SANS fiche client = fiche de la societe du registre en lecture seule (valeurs echappees).
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Transactional
+class EspaceCompanySocieteTest {
+
+    @Autowired private MockMvc mockMvc;
+    @Autowired private TenantRepository tenantRepository;
+    @Autowired private CustomerRepository customerRepository;
+    @Autowired private SocieteIdentiteRepository registre;
+    @Autowired private JdbcTemplate jdbc;
+
+    private Tenant tenant;
+    private String siren;
+    private Long societeId;
+
+    @BeforeEach
+    void preparer() {
+        tenant = TenantsDeTest.premier(tenantRepository);
+        siren = String.valueOf(800_000_000L + (System.nanoTime() % 99_999_999L));
+        SocieteIdentite s = new SocieteIdentite();
+        s.setSiren(siren);
+        s.setTva("<b>x</b>FR" + siren);
+        societeId = registre.saveAndFlush(s).getId();
+    }
+
+    private void capacite(String capacite) {
+        jdbc.update("INSERT INTO public.societe_capacites (societe_id, capacite, cree_a) VALUES (?, ?, now())",
+                societeId, capacite);
+    }
+
+    private CustomUserDetails compte(Long customerId, Long societe, String role) {
+        User u = new User();
+        ReflectionTestUtils.setField(u, "id", 8_800_777L);
+        u.setEmail("co-" + UUID.randomUUID() + "@exemple.org");
+        u.setPassword("x");
+        u.setFullName("Membre");
+        u.setActive(true);
+        u.setCustomerId(customerId);
+        u.setTenant(tenant);
+        u.setRoles(new java.util.HashSet<>(Set.of(new Role(role))));
+        Appartenance a = new Appartenance();
+        ReflectionTestUtils.setField(a, "id", 9_900_001L);
+        a.setUserId(8_800_777L);
+        a.setTenant(tenant);
+        a.setCustomerId(customerId);
+        a.setSocieteId(societe);
+        a.setRoles(new java.util.HashSet<>(Set.of(new Role(role))));
+        return new CustomUserDetails(u, List.of(a), 9_900_001L);
+    }
+
+    @Test
+    void gestionnairePartenaireSansFiche_voitLaFicheSocieteEnLectureSeuleEchappee() throws Exception {
+        capacite("PARTENAIRE");
+        String html = mockMvc.perform(get("/espace/company").with(user(compte(null, societeId, "GESTIONNAIRE"))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).contains(siren, "PARTENAIRE", "&lt;b&gt;x&lt;/b&gt;FR");
+        assertThat(html).doesNotContain("<b>x</b>FR").doesNotContain("Compte non lié");
+        assertThat(html).doesNotContain("<form action=\"/espace/company\"");
+    }
+
+    @Test
+    void clientAvecFiche_comportementInchange() throws Exception {
+        Customer c = new Customer();
+        c.setCompanyName("Fiche Inchangee " + UUID.randomUUID());
+        c = customerRepository.saveAndFlush(c);
+        String html = mockMvc.perform(get("/espace/company").with(user(compte(c.getId(), null, "GESTIONNAIRE"))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("Informations de contact");
+    }
+
+    @Test
+    void gestionnaireSansFicheNiCapacitePartenaire_resteSurPageNonLie() throws Exception {
+        String html = mockMvc.perform(get("/espace/company").with(user(compte(null, societeId, "GESTIONNAIRE"))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).doesNotContain(siren);
+    }
+
+    @Test
+    void compteSansDroitGestionnaire_refus() throws Exception {
+        capacite("PARTENAIRE");
+        mockMvc.perform(get("/espace/company").with(user(compte(null, societeId, "CLIENT"))))
+                .andExpect(status().isForbidden());
+    }
+}

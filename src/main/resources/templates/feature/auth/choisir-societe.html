@@ -26,9 +26,9 @@
                                     th:classappend="${s.active} ? 'active' : ''">
                                 <span>
                                     <i class="fas fa-building me-2"></i>
-                                    <strong th:text="${s.societe}">Société</strong>
-                                    <span th:if="${s.fiche != null}" class="d-block small text-muted ms-4"
-                                          th:text="${s.fiche}">Fiche client</span>
+                                    <strong th:text="${s.libelle}">Société</strong>
+                                    <span th:if="${s.sousTexte != null}" class="d-block small text-muted ms-4"
+                                          th:text="${s.sousTexte}">Fiche client</span>
                                 </span>
                                 <span th:if="${s.active}" class="badge bg-light text-dark">Société active</span>
                             </button>

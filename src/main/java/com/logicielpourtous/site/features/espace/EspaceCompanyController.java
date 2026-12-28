@@ -1,6 +1,7 @@
 package com.logicielpourtous.site.features.espace;
 
 import com.logicielpourtous.site.features.auth.CustomUserDetails;
+import com.logicielpourtous.site.features.clients.FicheSocieteActive;
 import com.logicielpourtous.site.features.customers.*;
 import com.logicielpourtous.site.features.portal.PortalUserService;
 import jakarta.servlet.http.HttpSession;
@@ -24,6 +25,7 @@ public class EspaceCompanyController {
     private final EspaceContextService ctx;
     private final ComptesDesContacts   comptes;
     private final SuppressionsClient   suppressions;
+    private final FicheSocieteActive   ficheSociete;
 
     public EspaceCompanyController(CustomerRepository customerRepository,
                                    ContactRepository contactRepository,
@@ -31,7 +33,8 @@ public class EspaceCompanyController {
                                    PortalUserService portalUserService,
                                    EspaceContextService ctx,
                                    ComptesDesContacts comptes,
-                                   SuppressionsClient suppressions) {
+                                   SuppressionsClient suppressions,
+                                   FicheSocieteActive ficheSociete) {
         this.customerRepository = customerRepository;
         this.contactRepository  = contactRepository;
         this.siteRepository     = siteRepository;
@@ -39,13 +42,28 @@ public class EspaceCompanyController {
         this.ctx                = ctx;
         this.comptes            = comptes;
         this.suppressions       = suppressions;
+        this.ficheSociete       = ficheSociete;
     }
 
     @GetMapping
     @Transactional(readOnly = true)
     public String company(@AuthenticationPrincipal CustomUserDetails userDetails,
                           HttpSession session, Model model) {
-        Customer customer = ctx.loadCustomer(userDetails, session);
+        Customer customer;
+        try {
+            customer = ctx.loadCustomer(userDetails, session);
+        } catch (PortalNotLinkedException e) {
+            // Sans fiche client : le personnel interne garde son comportement (redirection par le conseil) ; un
+            // compte d'une societe partenaire/globale voit la fiche de SA societe active (registre), en lecture seule.
+            boolean interne = userDetails.getAuthorities().stream()
+                    .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN") || a.getAuthority().equals("ROLE_USER"));
+            var fiche = interne ? java.util.Optional.<FicheSocieteActive.FicheSociete>empty() : ficheSociete.courante();
+            if (fiche.isEmpty()) {
+                throw e;
+            }
+            model.addAttribute("societe", fiche.get());
+            return "espace/company-societe";
+        }
         customer.getContacts().size();
         customer.getSites().size();
         model.addAttribute("customer", customer);
