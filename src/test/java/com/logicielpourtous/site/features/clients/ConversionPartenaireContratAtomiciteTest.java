@@ -123,6 +123,28 @@ class ConversionPartenaireContratAtomiciteTest {
     }
 
     @Test
+    void uneErreurInattendueNeJournalisePasSonMessage() {
+        String mail = "secret-" + UUID.randomUUID() + "@example.test";
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory
+                .getLogger(ConversionPartenaireContratImpl.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
+                new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        doThrow(new RuntimeException("échec pour " + mail)).when(creation).initialiserEtat(any());
+        try {
+            assertThat(contrat.convertir(client, mail, "Alice", "Fils SARL").issue()).isEqualTo(Issue.REFUSE);
+        }
+        finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list).isNotEmpty();
+        assertThat(appender.list).allSatisfy(e -> assertThat(e.getFormattedMessage()).doesNotContain(mail));
+        assertThat(appender.list).anySatisfy(e -> assertThat(e.getFormattedMessage()).contains("RuntimeException"));
+    }
+
+    @Test
     void sansLaPanneLaMemeConversionAboutit() {
         String mail = "atomicite-fils-" + UUID.randomUUID() + "@example.test";
         long tenants = compter("tenants");

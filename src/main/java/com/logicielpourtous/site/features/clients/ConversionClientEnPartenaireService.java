@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,7 +21,7 @@ import com.logicielpourtous.site.features.user.AppartenanceRepository;
 import com.logicielpourtous.site.features.user.User;
 
 /**
- * Conversion d'une société cliente d'un partenaire (le référent attendu, principal ou non) en partenaire : la société existante reçoit la capacité PARTENAIRE et
+ * Conversion d'une société cliente d'un partenaire (son référent, principal ou non) en partenaire : la société existante reçoit la capacité PARTENAIRE et
  * un tenant (et son schéma) devient le sien. La société reste cliente du principal (capacité CLIENT, lien, plafond et
  * droits de client conservés) et ses membres gardent leur espace client : seul le contact désigné reçoit, EN PLUS de
  * son appartenance cliente, une seconde appartenance (même société, tenant du partenaire, rôles manager et manager
@@ -38,9 +39,6 @@ class ConversionClientEnPartenaireService {
 
 	private static final Logger LOG = LoggerFactory.getLogger(ConversionClientEnPartenaireService.class);
 
-	/** Jamais donné par la conversion : il vient du Maître, et seulement si le parent l'a. */
-	static final String DROIT_CREER_PARTENAIRES = "partenaires.creer";
-
 	private static final int MAX = 255;
 
 	private final SocieteIdentiteRepository registre;
@@ -48,8 +46,6 @@ class ConversionClientEnPartenaireService {
 	private final CapaciteSocieteRepository capacites;
 
 	private final LienClientRepository liens;
-
-	private final PartenaireReferentService referent;
 
 	private final TenantManagementService tenants;
 
@@ -72,14 +68,13 @@ class ConversionClientEnPartenaireService {
 	private final JdbcTemplate jdbc;
 
 	ConversionClientEnPartenaireService(SocieteIdentiteRepository registre, CapaciteSocieteRepository capacites,
-			LienClientRepository liens, PartenaireReferentService referent, TenantManagementService tenants,
+			LienClientRepository liens, TenantManagementService tenants,
 			PremierManagerService premierManager, ManagersService managers, AppartenanceRepository appartenances,
 			EmailsUtilises emailsUtilises, CreationPartenaireService creation, DroitsService droits,
 			ModeleDroitsPartenaireService modele, PlafondClientRepository plafonds, JdbcTemplate jdbc) {
 		this.registre = registre;
 		this.capacites = capacites;
 		this.liens = liens;
-		this.referent = referent;
 		this.tenants = tenants;
 		this.premierManager = premierManager;
 		this.managers = managers;
@@ -159,11 +154,11 @@ class ConversionClientEnPartenaireService {
 		managers.ajouterAppartenancePartenaire(manager.getId(), societeId);
 		// Le fils n'a jamais plus que son parent : modèle ∩ plafond du parent, sans partenaires.creer.
 		Set<String> plafondParent = plafonds.findByClientSocieteId(partenaireAppelantId).stream()
-				.map(PlafondClient::getDroit).collect(java.util.stream.Collectors.toSet());
+				.map(PlafondClient::getDroit).collect(Collectors.toSet());
 		Set<String> depart = new TreeSet<>();
 		Set<String> omis = new TreeSet<>();
 		for (String d : modele.droits()) {
-			if (DROIT_CREER_PARTENAIRES.equals(d)) {
+			if (ActivationRacineService.DROIT_CREER_PARTENAIRES.equals(d)) {
 				continue;
 			}
 			(plafondParent.contains(d) ? depart : omis).add(d);

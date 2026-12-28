@@ -20,8 +20,6 @@ class ConversionPartenaireContratImpl implements ConversionPartenaireContrat {
 
 	private static final Logger LOG = LoggerFactory.getLogger(ConversionPartenaireContratImpl.class);
 
-	static final String DROIT = "partenaires.creer";
-
 	private static final ResultatConversion REFUSE = new ResultatConversion(Issue.REFUSE);
 
 	private final IdentiteContrat identite;
@@ -53,7 +51,7 @@ class ConversionPartenaireContratImpl implements ConversionPartenaireContrat {
 				LOG.info("Conversion refusée : la société de session {} n'est pas partenaire.", session);
 				return REFUSE;
 			}
-			if (!droits.autorise(moi.userId(), session, DROIT)) {
+			if (!droits.autorise(moi.userId(), session, ActivationRacineService.DROIT_CREER_PARTENAIRES)) {
 				LOG.info("Conversion refusée : l'utilisateur {} n'a pas le droit sur la société {}.", moi.userId(),
 						session);
 				return REFUSE;
@@ -61,8 +59,14 @@ class ConversionPartenaireContratImpl implements ConversionPartenaireContrat {
 			conversion.convertir(clientSocieteId, session, email, nom, raisonSociale);
 			return new ResultatConversion(Issue.CONVERTI);
 		}
+		catch (IllegalStateException | IllegalArgumentException e) {
+			// Messages maîtrisés du cœur, sans donnée utilisateur.
+			LOG.info("Conversion refusée pour la société {} : {}", clientSocieteId, e.getMessage());
+			return REFUSE;
+		}
 		catch (Exception e) {
-			LOG.info("Conversion refusée pour la société {} : {}", clientSocieteId, e.toString());
+			// Jamais le message (il pourrait contenir une adresse e-mail) : la seule classe.
+			LOG.warn("Conversion en échec pour la société {} : {}", clientSocieteId, e.getClass().getSimpleName());
 			return REFUSE;
 		}
 	}
