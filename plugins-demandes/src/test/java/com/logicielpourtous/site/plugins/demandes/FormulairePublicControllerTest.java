@@ -223,10 +223,12 @@ class FormulairePublicControllerTest {
 	}
 
 	@Test
-	void unMessageDePlusDeCinqMilleCaracteresEstRefuseSansCreation() throws Exception {
+	void laBorneDuMessageEstCelleDuServiceEtSonErreurNeutreEstReaffichee() throws Exception {
+		// le contrôleur ne borne plus lui-même : le service compte après normalisation et refuse au-delà de 5 000
+		when(SERVICE.creerDepuisWeb(any())).thenThrow(new DonneeInvalide("Message trop long (5000 caractères au plus)."));
 		String html = corps(envoi("A", "a@example.org", "AUTRE", "t", "x".repeat(5001)));
-		verify(SERVICE, never()).creerDepuisWeb(any());
-		assertThat(html).contains("hx-post=\"" + URL_ENVOI + "\"").contains("alert-danger");
+		verify(SERVICE).creerDepuisWeb(any());
+		assertThat(html).contains("hx-post=\"" + URL_ENVOI + "\"").contains("alert-danger").contains("5000");
 	}
 
 	@Test

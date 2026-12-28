@@ -12,7 +12,8 @@
                 </li>
             </ul>
             <small class="text-muted" th:if="${!#lists.isEmpty(demandes)}">
-                <a th:href="@{/p/demandes/liste}" th:text="|${total} demande(s) à traiter|">Demandes</a>
+                <span th:text="|${total} demande(s) à traiter|">N demandes</span> :
+                <a th:href="@{/p/demandes/liste}">Voir toutes les demandes</a>
             </small>
             <th:block th:if="${#lists.isEmpty(demandes)}">
                 <th:block th:replace="~{socle/fragments/composants :: etat-vide('Aucune demande à traiter')}"></th:block>

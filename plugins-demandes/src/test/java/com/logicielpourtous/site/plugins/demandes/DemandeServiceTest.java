@@ -467,6 +467,113 @@ class DemandeServiceTest {
 		assertThat(demandes.ecritures.get()).isZero();
 	}
 
+	// ---- caractères de format Unicode (bidirectionnalité, largeur nulle, séparateurs de ligne) : refusés
+
+	/** Un représentant de chaque plage interdite dans un champ d'UNE ligne. */
+	private static final char[] FORMAT_UNE_LIGNE = { '\u202A', '\u202B', '\u202C', '\u202D', '\u202E', '\u2066',
+			'\u2067', '\u2068', '\u2069', '\u200B', '\u200C', '\u200D', '\u200E', '\u200F', '\u2028', '\u2029',
+			'\uFEFF' };
+
+	/** La bidirectionnalité est refusée même dans un texte multiligne. */
+	private static final char[] BIDI = { '\u202A', '\u202B', '\u202C', '\u202D', '\u202E', '\u2066', '\u2067',
+			'\u2068', '\u2069' };
+
+	@Test
+	void lesCaracteresDeFormatSontRefusesDansLesChampsDUneLigneParLePartenaire() {
+		int avant = demandes.lignes.size();
+		for (char c : FORMAT_UNE_LIGNE) {
+			String x = "ab" + c + "cd";
+			String ou = "U+" + Integer.toHexString(c);
+			assertThatThrownBy(() -> service.creerParPartenaire(new CreationPartenaire(null, x, null, null, "AUTRE", "T",
+					"D", CanalDemande.TELEPHONE, null))).as("nom " + ou).isInstanceOf(DonneeInvalide.class);
+			assertThatThrownBy(() -> service.creerParPartenaire(new CreationPartenaire(null, null, null, null, "AUTRE", x,
+					"D", CanalDemande.TELEPHONE, null))).as("titre " + ou).isInstanceOf(DonneeInvalide.class);
+			assertThatThrownBy(() -> service.creerParPartenaire(new CreationPartenaire(null, null, "a" + c + "b@example.org",
+					null, "AUTRE", "T", "D", CanalDemande.TELEPHONE, null))).as("courriel " + ou)
+				.isInstanceOf(DonneeInvalide.class);
+			assertThatThrownBy(() -> service.creerParPartenaire(new CreationPartenaire(null, null, null, "01" + c + "02",
+					"AUTRE", "T", "D", CanalDemande.TELEPHONE, null))).as("téléphone " + ou)
+				.isInstanceOf(DonneeInvalide.class);
+		}
+		assertThat(demandes.lignes).hasSize(avant);
+	}
+
+	@Test
+	void lesCaracteresDeFormatSontRefusesDansLeFormulaireWeb() {
+		for (char c : FORMAT_UNE_LIGNE) {
+			String x = "ab" + c + "cd";
+			String ou = "U+" + Integer.toHexString(c);
+			assertThatThrownBy(() -> service.creerDepuisWeb(new CreationWeb(x, "v@example.org", null, "AUTRE", "T", "M")))
+				.as("nom " + ou).isInstanceOf(DonneeInvalide.class);
+			assertThatThrownBy(() -> service.creerDepuisWeb(new CreationWeb("V", "v@example.org", null, "AUTRE", x, "M")))
+				.as("titre " + ou).isInstanceOf(DonneeInvalide.class);
+			assertThatThrownBy(() -> service.creerDepuisWeb(new CreationWeb("V", "a" + c + "b@example.org", null, "AUTRE",
+					"T", "M"))).as("courriel " + ou).isInstanceOf(DonneeInvalide.class);
+			assertThatThrownBy(() -> service.creerDepuisWeb(new CreationWeb("V", "v@example.org", "01" + c + "02", "AUTRE",
+					"T", "M"))).as("téléphone " + ou).isInstanceOf(DonneeInvalide.class);
+		}
+		for (char c : BIDI) {
+			assertThatThrownBy(() -> service.creerDepuisWeb(new CreationWeb("V", "v@example.org", null, "AUTRE", "T",
+					"a" + c + "b"))).as("message U+" + Integer.toHexString(c)).isInstanceOf(DonneeInvalide.class);
+		}
+		aucunAcces();
+	}
+
+	@Test
+	void lErreurSurUnCaractereDeFormatEstNeutreEtLaBidirectionnaliteEstRefuseeDansLesTextesLongs() {
+		assertThatThrownBy(() -> service.creerParPartenaire(new CreationPartenaire(null, "a\u202Eb", null, null, "AUTRE",
+				"T", "D", CanalDemande.TELEPHONE, null))).hasMessage("Nom : caractères non autorisés.");
+		long id = creerDemande(CLIENT_A);
+		int avant = messages.lignes.size();
+		for (char c : BIDI) {
+			String x = "ligne 1\nligne " + c + "2";
+			assertThatThrownBy(() -> service.creerParPartenaire(new CreationPartenaire(null, null, null, null, "AUTRE",
+					"T", x, CanalDemande.TELEPHONE, null))).as("description U+" + Integer.toHexString(c))
+				.isInstanceOf(DonneeInvalide.class);
+			assertThatThrownBy(() -> service.ajouterMessagePartenaire(id, VisibiliteMessage.PUBLIC, x))
+				.as("message U+" + Integer.toHexString(c)).isInstanceOf(DonneeInvalide.class);
+		}
+		assertThat(messages.lignes).hasSize(avant);
+		// un texte ordinaire multiligne, accentué, reste accepté
+		service.ajouterMessagePartenaire(id, VisibiliteMessage.PUBLIC, "Bonjour,\nçà et là — été\t!");
+	}
+
+	// ---- borne du message du formulaire public (5 000, comptée après normalisation et rognage)
+
+	@Test
+	void leMessageWebEstBorneACinqMilleCaracteresApresNormalisation() {
+		service.creerDepuisWeb(new CreationWeb("V", "v@example.org", null, "AUTRE", "T", "m".repeat(5000)));
+		// 6 000 caractères bruts, 4 000 après normalisation des fins de ligne : accepté
+		service.creerDepuisWeb(new CreationWeb("V", "v@example.org", null, "AUTRE", "T", "x\r\n".repeat(2000)));
+		// les blancs de bord ne comptent pas
+		service.creerDepuisWeb(new CreationWeb("V", "v@example.org", null, "AUTRE", "T", "  " + "m".repeat(5000) + "  "));
+		int avant = demandes.lignes.size();
+		assertThat(avant).isEqualTo(3);
+		assertThatThrownBy(() -> service.creerDepuisWeb(new CreationWeb("V", "v@example.org", null, "AUTRE", "T",
+				"m".repeat(5001)))).isInstanceOf(DonneeInvalide.class).hasMessageContaining("5000");
+		assertThat(demandes.lignes).hasSize(avant);
+		// la description saisie par le partenaire garde sa borne de 10 000
+		service.creerParPartenaire(new CreationPartenaire(null, null, null, null, "AUTRE", "T", "d".repeat(10_000),
+				CanalDemande.TELEPHONE, null));
+	}
+
+	// ---- journal : création par un autre plugin
+
+	@Test
+	void laCreationViaLeContratEstDistingueeDansLeJournal() {
+		DemandeVue manuelle = service.creerParPartenaire(saisie(CLIENT_A, "Manuelle"));
+		DemandeVue viaContrat = service.creerParPartenaire(saisie(CLIENT_A, "Contrat"), true);
+		assertThat(journalDe(manuelle.id())).doesNotContain("via contrat");
+		assertThat(journalDe(viaContrat.id())).contains("via contrat").contains("canal TELEPHONE");
+	}
+
+	private String journalDe(Long demandeId) {
+		return messages.lignes.stream()
+			.filter(m -> m.getDemandeId().equals(demandeId))
+			.map(Message::getContenu)
+			.collect(java.util.stream.Collectors.joining("|"));
+	}
+
 	// ---- création web
 
 	@Test

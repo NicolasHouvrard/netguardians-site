@@ -61,10 +61,6 @@ public class FormulairePublicController {
 		saisie.put("type", type);
 		saisie.put("titre", titre);
 		saisie.put("message", message);
-		// Borne du formulaire public (le service accepte jusqu'à la taille d'une description) : rien n'est créé.
-		if (message != null && message.length() > DemandeService.MESSAGE_MAX) {
-			return formulaire("Message trop long.", saisie);
-		}
 		try {
 			String reference = service.creerDepuisWeb(new CreationWeb(nom, courriel, telephone, type, titre, message));
 			ModelAndView mav = new ModelAndView(V + "formulaire-merci");

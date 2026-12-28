@@ -7,8 +7,9 @@
                 <li th:each="n : ${notes}" th:text="${n}">Note</li>
             </ul>
             <small class="text-muted" th:if="${!#lists.isEmpty(notes)}" th:text="|${total} note(s) au total|">Total</small>
-            <th:block th:if="${#lists.isEmpty(notes)}"
-                      th:replace="~{socle/fragments/composants :: etat-vide('Aucune note')}"></th:block>
+            <th:block th:if="${#lists.isEmpty(notes)}">
+                <th:block th:replace="~{socle/fragments/composants :: etat-vide('Aucune note')}"></th:block>
+            </th:block>
         </div>
     </th:block>
 </th:block>

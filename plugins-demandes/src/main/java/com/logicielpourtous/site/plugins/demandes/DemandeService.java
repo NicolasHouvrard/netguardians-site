@@ -52,6 +52,9 @@ public class DemandeService {
 
 	static final int MESSAGE_MAX = 5_000;
 
+	/** Borne du message saisi sur le formulaire public (anonyme) : plus stricte que la description d'un partenaire. */
+	static final int MESSAGE_WEB_MAX = 5_000;
+
 	static final int MESSAGES_MAX = 500;
 
 	/** Plafond dur, journal système compris : au-delà le journal n'écrit plus. */
@@ -184,6 +187,15 @@ public class DemandeService {
 
 	@Transactional
 	public DemandeVue creerParPartenaire(CreationPartenaire saisie) {
+		return creerParPartenaire(saisie, false);
+	}
+
+	/**
+	 * Création du partenaire ; {@code viaContrat} marque l'entrée du journal (texte fixe) quand la demande vient d'un
+	 * autre plugin par {@code DemandesContrat}, pour la distinguer d'une saisie manuelle.
+	 */
+	@Transactional
+	public DemandeVue creerParPartenaire(CreationPartenaire saisie, boolean viaContrat) {
 		Partenaire p = garde.partenaire(GardeAcces.CREER);
 		Long client = null;
 		if (saisie != null && saisie.clientSocieteId() != null) {
@@ -212,7 +224,8 @@ public class DemandeService {
 		d.setPriorite(priorite);
 		d.setCreeParUserId(p.userId());
 		Demande sauvee = demandes.save(d);
-		journal(sauvee.getId(), p.userId(), "Demande créée (canal " + saisie.canal() + ").");
+		journal(sauvee.getId(), p.userId(), "Demande créée (canal " + saisie.canal() + ")"
+				+ (viaContrat ? " via contrat." : "."));
 		return vue(sauvee);
 	}
 
@@ -250,7 +263,7 @@ public class DemandeService {
 		String telephone = telephone(saisie.telephone());
 		String type = type(saisie.type());
 		String titre = titre(saisie.titre());
-		String message = texte(saisie.message(), DESCRIPTION_MAX, "Message");
+		String message = texte(saisie.message(), MESSAGE_WEB_MAX, "Message");
 		Long partenaire = partenairePrincipal();
 		Demande d = new Demande(references.suivante(), partenaire, titre, message, CanalDemande.SITE_WEB);
 		d.setDemandeurNom(nom);
@@ -628,10 +641,27 @@ public class DemandeService {
 		if (t.length() > max) {
 			throw new DonneeInvalide(libelle + " trop long (" + max + " caractères au plus).");
 		}
-		if (aControle(t, multiligne)) {
+		if (aControle(t, multiligne) || aCaractereDeFormat(t, multiligne)) {
 			throw new DonneeInvalide(libelle + " : caractères non autorisés.");
 		}
 		return t;
+	}
+
+	/**
+	 * Caractères de FORMAT Unicode qui trompent l'affichage : bidirectionnalité (U+202A à U+202E, U+2066 à U+2069),
+	 * toujours refusée ; en plus, pour un champ d'une ligne, largeur nulle et marques directionnelles (U+200B à U+200F),
+	 * séparateurs de ligne et de paragraphe (U+2028, U+2029) et marque d'ordre des octets (U+FEFF).
+	 */
+	private static boolean aCaractereDeFormat(String t, boolean multiligne) {
+		for (int i = 0; i < t.length(); i++) {
+			char c = t.charAt(i);
+			boolean bidi = (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069);
+			boolean invisible = (c >= 0x200b && c <= 0x200f) || c == 0x2028 || c == 0x2029 || c == 0xfeff;
+			if (bidi || (invisible && !multiligne)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static boolean aControle(String t, boolean multiligne) {
@@ -663,7 +693,7 @@ public class DemandeService {
 			return null;
 		}
 		String e = email.strip();
-		if (e.length() > EMAIL_MAX || !EMAIL.matcher(e).matches()) {
+		if (e.length() > EMAIL_MAX || aCaractereDeFormat(e, false) || !EMAIL.matcher(e).matches()) {
 			throw new DonneeInvalide("Courriel invalide.");
 		}
 		return e;
@@ -674,7 +704,7 @@ public class DemandeService {
 			return null;
 		}
 		String t = telephone.strip();
-		if (t.length() > TELEPHONE_MAX || !TELEPHONE.matcher(t).matches()) {
+		if (t.length() > TELEPHONE_MAX || aCaractereDeFormat(t, false) || !TELEPHONE.matcher(t).matches()) {
 			throw new DonneeInvalide("Téléphone invalide.");
 		}
 		return t;
@@ -686,7 +716,7 @@ public class DemandeService {
 			return "%";
 		}
 		String t = texte.strip();
-		if (t.length() > TEXTE_RECHERCHE_MAX || aControle(t, false)) {
+		if (t.length() > TEXTE_RECHERCHE_MAX || aControle(t, false) || aCaractereDeFormat(t, false)) {
 			throw new DonneeInvalide("Texte de recherche invalide.");
 		}
 		String echappe = t.toLowerCase(Locale.ROOT).replace("!", "!!").replace("%", "!%").replace("_", "!_");

@@ -12,9 +12,11 @@ import com.logicielpourtous.site.sdk.IdentiteContrat;
 import com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -142,9 +144,9 @@ public class DemandesPartenaireController {
 		service.exigerDroitCreation();
 		Map<String, String> saisie = new LinkedHashMap<>();
 		ModelAndView mav = formulaire(saisie, null);
-		// Pre-remplissage (bouton « Nouvelle demande » de la fiche client) : le client n'est retenu que s'il est bien forme ET
-		// present dans la liste des clients du partenaire courant (annuaire) ; sinon ignore. Affichage seulement : la
-		// creation re-controle le rattachement par le service.
+		// Pré-remplissage (bouton « Nouvelle demande » de la fiche client) : le client n'est retenu que s'il est bien formé ET
+		// présent dans la liste des clients du partenaire courant (annuaire) ; sinon ignoré. Affichage seulement : la
+		// création recontrôle le rattachement par le service.
 		Long id = RequetesDemandes.identifiantOuNull(client == null ? null : client.strip());
 		if (id != null && clientsDe(mav).contains(String.valueOf(id))) {
 			saisie.put("client", String.valueOf(id));
@@ -152,10 +154,10 @@ public class DemandesPartenaireController {
 		return mav;
 	}
 
-	/** Identifiants des clients proposes par le formulaire (liste deja bornee au partenaire courant). */
+	/** Identifiants des clients proposés par le formulaire (liste déjà bornée au partenaire courant). */
 	@SuppressWarnings("unchecked")
-	private static java.util.Set<String> clientsDe(ModelAndView mav) {
-		java.util.Set<String> ids = new java.util.HashSet<>();
+	private static Set<String> clientsDe(ModelAndView mav) {
+		Set<String> ids = new HashSet<>();
 		for (Map<String, String> c : (List<Map<String, String>>) mav.getModel().get("clients")) {
 			ids.add(c.get("id"));
 		}
@@ -173,7 +175,7 @@ public class DemandesPartenaireController {
 			@RequestParam(name = "client", required = false) String client) {
 		Long clientId = null;
 		if (client != null && !client.isBlank()) {
-			// identifiant mal forme : 0 (jamais rattache) => meme 404 qu'un client inconnu
+			// identifiant mal formé : 0 (jamais rattaché) => même 404 qu'un client inconnu
 			clientId = RequetesDemandes.identifiantOuNull(client.strip());
 			if (clientId == null) {
 				clientId = 0L;
@@ -253,7 +255,7 @@ public class DemandesPartenaireController {
 		return redirection(demande, "message");
 	}
 
-	// ---- actions du traitant (chaque POST est re-controle par le service)
+	// ---- actions du traitant (chaque POST est recontrôlé par le service)
 
 	@PostMapping("/{id}/statut")
 	public ModelAndView statut(@PathVariable("id") String id,
@@ -317,7 +319,7 @@ public class DemandesPartenaireController {
 
 	@ExceptionHandler(RuntimeException.class)
 	public ModelAndView erreur(RuntimeException e) {
-		// detail uniquement dans le journal serveur, jamais dans la reponse
+		// détail uniquement dans le journal serveur, jamais dans la réponse
 		JOURNAL.log(Level.SEVERE, "Erreur inattendue dans les pages des demandes", e);
 		ModelAndView mav = vue("erreur", "Erreur");
 		mav.setStatus(HttpStatus.INTERNAL_SERVER_ERROR);

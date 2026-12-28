@@ -41,17 +41,20 @@ public class DemandesContratImpl implements DemandesContrat {
 		CreationPartenaire saisie = d == null ? null
 				: new CreationPartenaire(d.clientSocieteId(), null, null, null, d.type(), d.titre(), d.description(),
 						canal(d.canal()), null);
-		DemandeVue creee = traduire(() -> service.creerParPartenaire(saisie));
+		DemandeVue creee = traduire(() -> service.creerParPartenaire(saisie, true));
 		return new ResultatCreation(creee.id(), creee.reference());
 	}
 
 	@Override
 	public List<DemandeResume> demandesDuClient(long clientSocieteId, int limite) {
+		// Le refus de sécurité passe AVANT la validation de la limite : une limite invalide ne révèle rien à un appelant non
+		// autorisé. La lecture (d'une seule ligne) sert alors de contrôle d'accès avant de refuser la limite.
+		FiltreListe filtre = new FiltreListe(null, false, clientSocieteId, null, 0, Math.max(1, Math.min(limite, LIMITE_MAX)));
+		var page = traduire(() -> service.lister(filtre));
 		if (limite < 1) {
 			throw new IllegalArgumentException("Limite invalide.");
 		}
-		FiltreListe filtre = new FiltreListe(null, false, clientSocieteId, null, 0, Math.min(limite, LIMITE_MAX));
-		return traduire(() -> service.lister(filtre)).elements()
+		return page.elements()
 			.stream()
 			.map(v -> new DemandeResume(v.id(), v.reference(), v.titre(), v.type(),
 					v.statut() == null ? null : v.statut().name(), v.creeLe()))

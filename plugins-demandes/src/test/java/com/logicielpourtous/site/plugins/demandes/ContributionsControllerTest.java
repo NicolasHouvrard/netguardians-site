@@ -311,6 +311,9 @@ class ContributionsControllerTest {
 		String html = corps(executer(htmx("/widget"), 200));
 		assertThat(html).contains("Demandes à traiter").contains("12").contains("Imprimante").contains("Reseau");
 		assertThat(html).contains("href=\"/p/demandes/41\"").contains("href=\"/p/demandes/liste\"").doesNotContain("Aucune demande");
+		// le lien ne promet pas l'égalité avec le compteur : la liste n'a pas de filtre « non assignées ou à moi »
+		assertThat(html).contains("12 demande(s) à traiter").contains(">Voir toutes les demandes</a>")
+			.doesNotContain("demande(s) à traiter</a>");
 		liensValides(html);
 		verify(SERVICE).aTraiter(5);
 		verify(SERVICE, never()).lister(any());

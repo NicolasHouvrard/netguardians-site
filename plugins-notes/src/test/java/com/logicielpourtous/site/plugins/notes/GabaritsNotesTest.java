@@ -116,7 +116,11 @@ class GabaritsNotesTest {
 		assertFalse(html.contains(XSS));
 		assertTrue(html.contains("&lt;script&gt;"));
 		assertTrue(html.contains("Mes notes"));
+		// Avec des notes, l'état vide ne doit PAS s'afficher (th:if et th:replace sur un même bloc : le remplacement primait)
+		assertFalse(html.contains("Aucune note"), "état vide affiché alors qu'il y a des notes");
+		assertTrue(html.contains("1 note(s) au total"));
 		String vide = fragment("widget", Map.of("notes", List.of(), "total", 0));
 		assertTrue(vide.contains("Aucune note"));
+		assertFalse(vide.contains("au total"));
 	}
 }

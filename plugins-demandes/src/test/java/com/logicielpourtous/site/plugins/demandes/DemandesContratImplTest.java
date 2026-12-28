@@ -206,6 +206,38 @@ class DemandesContratImplTest {
 		assertThatThrownBy(() -> contrat.creerDemande(creation(CLIENT_AUTRE, "SITE_WEB"))).isInstanceOf(SecurityException.class);
 	}
 
+	@Test
+	void leRefusDeSecuritePasseAvantLaValidationDeLaLimite() {
+		when(identite.courante()).thenThrow(new IllegalStateException("hors requête"));
+		for (int limite : new int[] { 0, -1, 10 }) {
+			assertThatThrownBy(() -> contrat.demandesDuClient(CLIENT_A, limite)).as("sans identité, limite " + limite)
+				.isInstanceOf(SecurityException.class);
+		}
+		org.mockito.Mockito.reset(identite);
+		enPartenaire("demandes.creer"); // sans le droit de lecture
+		assertThatThrownBy(() -> contrat.demandesDuClient(CLIENT_A, 0)).isInstanceOf(SecurityException.class);
+		enPartenaire("demandes.lire");
+		assertThatThrownBy(() -> contrat.demandesDuClient(CLIENT_AUTRE, 0)).isInstanceOf(SecurityException.class);
+		assertThatThrownBy(() -> contrat.demandesDuClient(424242L, -5)).isInstanceOf(SecurityException.class);
+		// autorisé : seulement alors la limite invalide est signalée comme une saisie invalide
+		assertThatThrownBy(() -> contrat.demandesDuClient(CLIENT_A, 0)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> contrat.demandesDuClient(CLIENT_A, -1)).isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void uneCreationViaLeContratEstJournaliseeCommeTelle() {
+		ResultatCreation r = contrat.creerDemande(creation(CLIENT_A, "COURRIEL"));
+		assertThat(messages.lignes).filteredOn(m -> m.getDemandeId().equals(r.id()))
+			.extracting(Message::getContenu)
+			.anyMatch(c -> c.contains("via contrat"));
+		// la saisie du partenaire par le service, elle, n'est pas marquée
+		long manuelle = service.creerParPartenaire(new DemandeService.CreationPartenaire(CLIENT_A, null, null, null,
+				"DEVIS", "t", "d", CanalDemande.TELEPHONE, null)).id();
+		assertThat(messages.lignes).filteredOn(m -> m.getDemandeId().equals(manuelle))
+			.extracting(Message::getContenu)
+			.noneMatch(c -> c.contains("via contrat"));
+	}
+
 	// ---- lecture
 
 	@Test
