@@ -136,6 +136,29 @@ et clients et aux plafonds des sociétés existantes, sans rien retirer. Conséq
 le cœur qui contient la migration, puis installer le jar du plugin** ; sans elle, personne n'a ces droits et le plugin
 refuse tout. Le détail est dans `plugins-demandes/README.md`.
 
+### Créer un partenaire depuis la fiche d'un client (`ConversionPartenaireContrat`)
+
+Le cœur fournit `ConversionPartenaireContrat.convertir(clientSocieteId, email, nom, raisonSociale)` : il transforme une société
+cliente du partenaire appelant en partenaire (capacité PARTENAIRE, tenant et schéma propres, premier gestionnaire désigné par
+`email`). Le contrat ne reçoit **aucun identifiant de partenaire** : l'appelant est la société de la session, et seul un
+client **direct** de cette société peut être converti. Tout refus (droit absent, client d'un autre, déjà partenaire, saisie
+invalide) donne la même réponse `REFUSE`, sans détail ; le détail reste au journal du serveur. À appeler hors de toute
+transaction du cœur.
+
+- **Droit `partenaires.creer`** : il commande l'emplacement `client.fiche.boutons` du plugin `partenaires` et le contrat
+  lui-même. Il n'est jamais dans le modèle de départ d'un nouveau partenaire : le Maître l'accorde partenaire par partenaire
+  (`GestionPartenairesContrat.autoriserCreationPartenaires`, interrupteur de l'écran des partenaires). La racine (société
+  globale activée, voir `docs/exploitation-vps.md`, « Déclarer la racine ») le reçoit à l'activation. On ne peut accorder ce
+  droit qu'à un partenaire dont le parent le détient lui-même ; les droits d'un nouveau partenaire sont inclus dans ceux de
+  son parent (modèle de départ ∩ plafond du parent).
+- **Retrait du droit** : il n'agit que sur le partenaire visé. Les sous-partenaires déjà créés restent en place, avec leurs
+  capacités et leurs droits (pas de cascade vers les fils).
+- **Ordre de déploiement** : (1) le cœur v1.47 d'abord s'il n'est pas encore déployé (droits V40) ; (2) le cœur v1.48 ;
+  (3) le jar `partenaires` 1.2.0 signé. Le champ `coeur-min` du plugin reste à `0.0.0` : l'ordre « cœur d'abord » repose sur
+  la procédure, pas sur un contrôle automatique. L'ancien écran « Créer un partenaire » du plugin disparaît avec la
+  version 1.2.0 ; la création passe par le bouton « En faire un partenaire » de la fiche d'un client.
+- Après le déploiement : déclarer la racine sur le Maître, puis accorder `partenaires.creer` aux partenaires concernés.
+
 ### Contrat de la route
 
 - La route renvoie un **fragment HTML**, jamais un document complet.
