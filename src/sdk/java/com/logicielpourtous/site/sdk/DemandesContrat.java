@@ -10,6 +10,10 @@ import java.util.List;
  * de l'appelant et le rattachement du client.
  *
  * <p>
+ * Ce contrat ne partage pas la transaction du cœur : l'appeler hors de toute transaction du cœur (chaque côté a la sienne).
+ * </p>
+ *
+ * <p>
  * Toutes les méthodes lèvent {@link IllegalArgumentException} si les données sont invalides et
  * {@link SecurityException} en cas de refus (sans distinguer les causes).
  * </p>
