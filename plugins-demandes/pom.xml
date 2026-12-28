@@ -152,6 +152,8 @@
 				<includes>
 					<include>slots.html</include>
 					<include>composants.html</include>
+					<include>list-view.html</include>
+					<include>status-bar.html</include>
 					<include>widget-public.html</include>
 				</includes>
 				<targetPath>gabarits-test/socle/fragments</targetPath>

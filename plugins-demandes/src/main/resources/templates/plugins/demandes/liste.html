@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{socle/layout}">
+<body>
+<div class="socle-zone" layout:fragment="contenu">
+    <div class="alert alert-success" role="alert" th:if="${succes != null}" th:text="${succes}">Succès</div>
+    <div class="alert alert-danger" role="alert" th:if="${erreur != null}" th:text="${erreur}">Erreur</div>
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1 class="h4 mb-0">Demandes</h1>
+        <a class="btn btn-primary" th:href="@{/p/demandes/nouvelle}">Nouvelle demande</a>
+    </div>
+    <form method="get" th:action="@{/p/demandes/liste}" class="row g-2 align-items-end mb-3" aria-label="Filtrer les demandes">
+        <div class="col-sm-4 col-md-3">
+            <label class="form-label" for="filtre-q">Référence ou titre</label>
+            <input class="form-control" id="filtre-q" name="q" maxlength="100" th:value="${filtre['q']}">
+        </div>
+        <div class="col-sm-4 col-md-2">
+            <label class="form-label" for="filtre-statut">Statut</label>
+            <select class="form-select" id="filtre-statut" name="statut">
+                <option value="">Tous</option>
+                <option th:each="s : ${statuts}" th:value="${s['code']}" th:text="${s['libelle']}"
+                        th:selected="${filtre['statut'] == s['code']}">Statut</option>
+            </select>
+        </div>
+        <div class="col-sm-4 col-md-3">
+            <label class="form-label" for="filtre-client">Client</label>
+            <select class="form-select" id="filtre-client" name="client">
+                <option value="">Tous</option>
+                <option th:each="c : ${clients}" th:value="${c['id']}" th:text="${c['libelle']}"
+                        th:selected="${filtre['client'] == c['id']}">Client</option>
+            </select>
+        </div>
+        <div class="col-auto">
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="checkbox" id="filtre-moi" name="moi" value="true"
+                       th:checked="${filtre['moi']}">
+                <label class="form-check-label" for="filtre-moi">À moi</label>
+            </div>
+        </div>
+        <div class="col-auto">
+            <button type="submit" class="btn btn-outline-primary mb-2">Filtrer</button>
+        </div>
+    </form>
+    <div th:replace="~{socle/fragments/list-view :: list-view(${colonnes}, ${lignes}, '/p/demandes')}"></div>
+    <nav class="d-flex justify-content-between align-items-center mt-3" aria-label="Pagination des demandes"
+         th:if="${total != null and total > 0}">
+        <span class="text-muted" th:text="|${total} demande(s) — page ${page + 1} sur ${nbPages}|">3 demandes</span>
+        <span>
+            <a class="btn btn-outline-secondary btn-sm" th:if="${urlPrecedente != null}"
+               th:href="@{${urlPrecedente}}">Page précédente</a>
+            <a class="btn btn-outline-secondary btn-sm" th:if="${urlSuivante != null}"
+               th:href="@{${urlSuivante}}">Page suivante</a>
+        </span>
+    </nav>
+</div>
+</body>
+</html>

@@ -152,6 +152,16 @@ class DemandeServiceTest {
 	}
 
 	@Test
+	void exigerDroitCreationRefuseSansLeDroitCreerSansAucunAcces() {
+		service.exigerDroitCreation();
+		enPartenaire("demandes.lire", "demandes.traiter");
+		assertThatThrownBy(() -> service.exigerDroitCreation()).isInstanceOf(AccesRefuse.class);
+		when(identite.courante()).thenThrow(new IllegalStateException("hors requête"));
+		assertThatThrownBy(() -> service.exigerDroitCreation()).isInstanceOf(AccesRefuse.class);
+		aucunAcces();
+	}
+
+	@Test
 	void sansLeDroitCreerRienNEstLuNiEcrit() {
 		enPartenaire("demandes.lire", "demandes.traiter");
 		assertThatThrownBy(() -> service.creerParPartenaire(saisie(CLIENT_A, "T"))).isInstanceOf(AccesRefuse.class);

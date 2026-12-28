@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{socle/layout}">
+<body>
+<div class="socle-zone" layout:fragment="contenu">
+    <div class="alert alert-success" role="alert" th:if="${succes != null}" th:text="${succes}">Succès</div>
+    <div class="alert alert-danger" role="alert" th:if="${erreur != null}" th:text="${erreur}">Erreur</div>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h1 class="h4 mb-0 text-break" th:text="${demande.titre()}">Titre de la demande</h1>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <th:block th:replace="~{socle/fragments/slots :: boutons('demande.fiche.boutons', ${demande.id()})}"></th:block>
+            <a class="btn btn-outline-secondary" th:href="@{/p/demandes/liste}">Retour à la liste</a>
+        </div>
+    </div>
+    <th:block th:replace="~{socle/fragments/slots :: bandeau('demande.fiche.bandeau', ${demande.id()})}"></th:block>
+    <section class="socle-fiche mb-3" aria-labelledby="fiche-reference">
+        <header class="socle-fiche-entete">
+            <h2 class="socle-fiche-titre" id="fiche-reference" th:text="${demande.reference()}">D-2026-000001</h2>
+            <div th:replace="~{socle/fragments/status-bar :: status-bar(${etats}, ${demande.statut().name()})}"></div>
+        </header>
+        <div class="socle-fiche-corps">
+            <dl class="row mb-3">
+                <dt class="col-sm-3">Priorité</dt>
+                <dd class="col-sm-9" th:text="${libPriorite}">Normale</dd>
+                <dt class="col-sm-3">Type</dt>
+                <dd class="col-sm-9" th:text="${libType}">Assistance</dd>
+                <dt class="col-sm-3">Reçue par</dt>
+                <dd class="col-sm-9" th:text="${libCanal}">Téléphone</dd>
+                <dt class="col-sm-3">Client</dt>
+                <dd class="col-sm-9">
+                    <span th:if="${clientNom != null}" th:text="${clientNom}">Société</span>
+                    <span class="text-muted" th:if="${clientNom == null}">Aucun client rattaché</span>
+                </dd>
+                <dt class="col-sm-3">Pris en charge par</dt>
+                <dd class="col-sm-9" th:text="${assignation}">Personne</dd>
+                <dt class="col-sm-3" th:if="${demande.demandeurNom() != null}">Demandeur</dt>
+                <dd class="col-sm-9" th:if="${demande.demandeurNom() != null}" th:text="${demande.demandeurNom()}">Nom</dd>
+                <dt class="col-sm-3" th:if="${demande.demandeurEmail() != null}">Courriel</dt>
+                <dd class="col-sm-9" th:if="${demande.demandeurEmail() != null}" th:text="${demande.demandeurEmail()}">a@b.fr</dd>
+                <dt class="col-sm-3" th:if="${demande.demandeurTelephone() != null}">Téléphone</dt>
+                <dd class="col-sm-9" th:if="${demande.demandeurTelephone() != null}" th:text="${demande.demandeurTelephone()}">0102030405</dd>
+                <dt class="col-sm-3">Créée le</dt>
+                <dd class="col-sm-9" th:text="${dateCreation}">01/12/2026 10:00</dd>
+                <dt class="col-sm-3">Dernière activité</dt>
+                <dd class="col-sm-9" th:text="${dateMaj}">01/12/2026 10:00</dd>
+            </dl>
+            <h3 class="h6">Description</h3>
+            <p class="mb-1 text-break" th:each="l : ${descriptionLignes}" th:text="${l}">Description</p>
+        </div>
+    </section>
+    <section class="mb-3" th:if="${peutTraiter}" aria-labelledby="traitement-titre">
+        <h2 class="h5" id="traitement-titre">Traitement</h2>
+        <div class="d-flex flex-wrap align-items-end gap-3">
+            <form method="post" th:action="@{/p/demandes/{id}/statut(id=${demande.id()})}" class="d-flex align-items-end gap-2">
+                <div>
+                    <label class="form-label" for="action-statut">Statut</label>
+                    <select class="form-select form-select-sm" id="action-statut" name="statut">
+                        <option th:each="s : ${statuts}" th:value="${s['code']}" th:text="${s['libelle']}"
+                                th:selected="${s['code'] == demande.statut().name()}">Statut</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-outline-primary btn-sm">Changer le statut</button>
+            </form>
+            <form method="post" th:action="@{/p/demandes/{id}/priorite(id=${demande.id()})}" class="d-flex align-items-end gap-2">
+                <div>
+                    <label class="form-label" for="action-priorite">Priorité</label>
+                    <select class="form-select form-select-sm" id="action-priorite" name="priorite">
+                        <option th:each="p : ${priorites}" th:value="${p['code']}" th:text="${p['libelle']}"
+                                th:selected="${p['code'] == demande.priorite().name()}">Priorité</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-outline-primary btn-sm">Changer la priorité</button>
+            </form>
+            <form method="post" th:action="@{/p/demandes/{id}/type(id=${demande.id()})}" class="d-flex align-items-end gap-2">
+                <div>
+                    <label class="form-label" for="action-type">Type</label>
+                    <select class="form-select form-select-sm" id="action-type" name="type">
+                        <option th:each="t : ${types}" th:value="${t['code']}" th:text="${t['libelle']}"
+                                th:selected="${t['code'] == demande.type()}">Type</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-outline-primary btn-sm">Changer le type</button>
+            </form>
+            <form method="post" th:action="@{/p/demandes/{id}/client(id=${demande.id()})}" class="d-flex align-items-end gap-2">
+                <div>
+                    <label class="form-label" for="action-client">Client</label>
+                    <select class="form-select form-select-sm" id="action-client" name="client" required>
+                        <option value="" disabled th:selected="${demande.clientSocieteId() == null}">Choisir un client</option>
+                        <option th:each="c : ${clients}" th:value="${c['id']}" th:text="${c['libelle']}"
+                                th:selected="${demande.clientSocieteId() != null and c['id'] == #strings.toString(demande.clientSocieteId())}">Client</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-outline-primary btn-sm" th:disabled="${#lists.isEmpty(clients)}">Rattacher</button>
+                <a class="btn btn-link btn-sm" th:href="@{/p/clients/nouveau}">Créer un client</a>
+            </form>
+            <form method="post" th:action="@{/p/demandes/{id}/prise-en-charge(id=${demande.id()})}" th:unless="${assigneAMoi}">
+                <button type="submit" class="btn btn-outline-secondary btn-sm">Prendre en charge</button>
+            </form>
+            <form method="post" th:action="@{/p/demandes/{id}/liberation(id=${demande.id()})}" th:if="${assigneAMoi}">
+                <button type="submit" class="btn btn-outline-secondary btn-sm">Me libérer</button>
+            </form>
+        </div>
+    </section>
+    <th:block th:replace="~{socle/fragments/slots :: onglets('demande.fiche.onglets', ${demande.id()})}"></th:block>
+    <th:block th:replace="~{plugins/demandes/discussion :: contenu}"></th:block>
+</div>
+</body>
+</html>

@@ -166,6 +166,14 @@ public class DemandeService {
 
 	// ---- création
 
+	/**
+	 * Contrôle seul du droit de création (écran de saisie du partenaire) : {@link AccesRefuse} sans le droit
+	 * {@code demandes.creer} ou sans identité. N'ouvre aucun dépôt ; la création re-contrôle le droit elle-même.
+	 */
+	public void exigerDroitCreation() {
+		garde.partenaire(GardeAcces.CREER);
+	}
+
 	@Transactional
 	public DemandeVue creerParPartenaire(CreationPartenaire saisie) {
 		Partenaire p = garde.partenaire(GardeAcces.CREER);
