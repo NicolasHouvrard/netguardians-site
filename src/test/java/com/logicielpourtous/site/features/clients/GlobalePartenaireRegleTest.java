@@ -76,7 +76,8 @@ class GlobalePartenaireRegleTest {
         Long client = societe("823456704");
 
         assertThatThrownBy(() -> referent.rattacher(client, g, "PARTENAIRE"))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("capacite PARTENAIRE");
         assertThat(service.estGlobaleEtPartenaire(g)).isFalse();
     }
 
