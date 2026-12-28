@@ -41,6 +41,9 @@ class AutorisationCreationPartenairesTest {
     @Autowired ModeleDroitsPartenaireService modele;
     @Autowired DroitsService droits;
     @Autowired CapaciteSocieteRepository capacites;
+    @Autowired ManagersService managers;
+    @Autowired com.logicielpourtous.site.features.user.UserRepository users;
+    @Autowired com.logicielpourtous.site.features.commun.TenantRepository tenants;
     @Autowired JdbcTemplate jdbc;
     @MockitoBean IdentiteContrat identite;
 
@@ -188,6 +191,49 @@ class AutorisationCreationPartenairesTest {
         // Droit posé à la main sur le seul rôle client d'une société convertie : sans effet.
         droits.ajouterAuPlafondEtAuRole(p, NATIF, Set.of(DROIT));
         assertThat(resume(p).peutCreerPartenaires()).isFalse();
+    }
+
+    @Test
+    void marqueurDeConversionAccepteDemandesSurRoleGestionnairePartenaire() {
+        racineAvecDroit();
+        Long p = societe(TypeCapacite.PARTENAIRE);
+        droits.fixerPlafond(p, Set.of("a.b", "demandes.lire"));
+        droits.ajouterAuPlafondEtAuRole(p, CONVERTI, Set.of("demandes.lire"));
+        droits.ajouterAuPlafondEtAuRole(p, NATIF, Set.of("a.b"));
+
+        contrat.autoriserCreationPartenaires(p, true);
+
+        assertThat(reglage(p, NATIF)).containsExactly("a.b");
+        assertThat(reglage(p, CONVERTI)).containsExactlyInAnyOrder("demandes.lire", DROIT);
+    }
+
+    @Test
+    void accorderRetireLeDroitDeLAutreRoleEtAfficheCommeAppliqueLe() {
+        racineAvecDroit();
+        Long p = partenaire(NATIF, CONVERTI);
+        // Le droit traînait sur le rôle gestionnaire (ancien rôle client) d'une société convertie.
+        droits.ajouterAuPlafondEtAuRole(p, NATIF, Set.of(DROIT));
+        com.logicielpourtous.site.features.user.User u = new com.logicielpourtous.site.features.user.User();
+        u.setEmail("m-" + java.util.UUID.randomUUID() + "@example.test");
+        u.setFullName("Membre Test");
+        u.setPassword("x");
+        u.setActive(true);
+        u.setTenant(tenants.findBySchemaName("public").orElseGet(() -> {
+            com.logicielpourtous.site.features.commun.Tenant t = new com.logicielpourtous.site.features.commun.Tenant();
+            t.setName("Public de test " + java.util.UUID.randomUUID());
+            t.setSchemaName("public");
+            return tenants.saveAndFlush(t);
+        }));
+        u = users.saveAndFlush(u);
+        managers.ajouterUtilisateur(u.getId(), p, Set.of(NATIF));
+        assertThat(droits.autorise(u.getId(), p, DROIT)).isTrue();
+
+        contrat.autoriserCreationPartenaires(p, true);
+
+        assertThat(reglage(p, NATIF)).containsExactly("a.b");
+        assertThat(reglage(p, CONVERTI)).contains(DROIT);
+        assertThat(droits.autorise(u.getId(), p, DROIT)).isFalse();
+        assertThat(resume(p).peutCreerPartenaires()).isTrue();
     }
 
     @Test

@@ -87,11 +87,23 @@ class AutorisationCreationPartenairesService {
 		Optional<String> role = roleManager(societeId);
 		boolean dejaAuRole = role.isPresent()
 				&& reglages.findByClientSocieteIdAndRoleNom(societeId, role.get()).stream().anyMatch(r -> DROIT.equals(r.getDroit()));
-		if (dejaAuPlafond && (role.isEmpty() || dejaAuRole)) {
+		boolean porteurEnTrop = role.isPresent()
+				&& List.of(ManagersService.ROLE_MANAGER, ManagersService.ROLE_MANAGER_PARTENAIRE).stream()
+					.filter(r -> !r.equals(role.get()))
+					.anyMatch(r -> reglages.findByClientSocieteIdAndRoleNom(societeId, r).stream()
+						.anyMatch(g -> DROIT.equals(g.getDroit())));
+		if (dejaAuPlafond && !porteurEnTrop && (role.isEmpty() || dejaAuRole)) {
 			return false;
 		}
 		if (role.isPresent()) {
 			droits.ajouterAuPlafondEtAuRole(societeId, role.get(), Set.of(DROIT));
+			// Jamais deux rôles porteurs : l'affichage et l'application (DroitsService.autorise) restent d'accord.
+			for (String autre : List.of(ManagersService.ROLE_MANAGER, ManagersService.ROLE_MANAGER_PARTENAIRE)) {
+				if (!autre.equals(role.get())) {
+					reglages.deleteByClientSocieteIdAndRoleNomAndDroit(societeId, autre, DROIT);
+				}
+			}
+			reglages.flush();
 		}
 		else {
 			droits.ajouterAuPlafond(societeId, Set.of(DROIT));
@@ -110,22 +122,29 @@ class AutorisationCreationPartenairesService {
 
 	/** Rôle manager qui porte les droits partenaire de la société, selon les marqueurs durables de V40 ; vide si indécidable. */
 	private Optional<String> roleManager(Long societeId) {
-		if (reglageExiste(societeId, ManagersService.ROLE_MANAGER_PARTENAIRE) || membreAvecRole(societeId)
+		if (reglageDeConversion(societeId) || membreAvecRole(societeId)
 				|| membreAutreTenant(societeId)) {
 			return Optional.of(ManagersService.ROLE_MANAGER_PARTENAIRE);
 		}
-		if (reglageExiste(societeId, ManagersService.ROLE_MANAGER)) {
+		if (departNatif(societeId)) {
 			return Optional.of(ManagersService.ROLE_MANAGER);
 		}
 		return Optional.empty();
 	}
 
 	/**
-	 * Réglage de départ déjà posé pour le rôle, comme V40 : hors {@code demandes.*} (droits d'un ancien client) et hors
-	 * le droit géré ici, qui ne doit pas se confirmer lui-même.
+	 * Marqueur de conversion, comme V40 : tout réglage de ROLE_GESTIONNAIRE_PARTENAIRE autre que le droit géré ici (qui
+	 * ne doit pas se confirmer lui-même), {@code demandes.*} compris.
 	 */
-	private boolean reglageExiste(Long societeId, String roleNom) {
-		return reglages.findByClientSocieteIdAndRoleNom(societeId, roleNom)
+	private boolean reglageDeConversion(Long societeId) {
+		return reglages.findByClientSocieteIdAndRoleNom(societeId, ManagersService.ROLE_MANAGER_PARTENAIRE)
+			.stream()
+			.anyMatch(r -> !DROIT.equals(r.getDroit()));
+	}
+
+	/** Départ natif, comme V40 : réglage de ROLE_GESTIONNAIRE hors {@code demandes.*} (ancien client) et hors le droit géré. */
+	private boolean departNatif(Long societeId) {
+		return reglages.findByClientSocieteIdAndRoleNom(societeId, ManagersService.ROLE_MANAGER)
 			.stream()
 			.anyMatch(r -> !DROIT.equals(r.getDroit()) && !r.getDroit().startsWith("demandes."));
 	}
