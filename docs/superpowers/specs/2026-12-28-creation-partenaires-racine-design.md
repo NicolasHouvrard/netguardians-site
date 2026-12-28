@@ -129,6 +129,52 @@ Le propriétaire veut :
 - Déploiement : cœur d'abord (contrats, migration, règles), puis plugin `partenaires` 1.2.0 (jar à signer et publier depuis
   le poste de signature). Tant que le plugin 1.2.0 n'est pas publié, l'ancien écran continue de fonctionner.
 
+## Décisions du concepteur (suite à la relecture)
+
+Marquées « mon choix » : l'utilisateur peut les corriger.
+
+1. **Qui gère l'interrupteur `partenaires.creer` (mon choix, version 1)** : seul l'ADMIN Serveur du **Maître** (la racine) accorde
+   ou retire `partenaires.creer`, pour n'importe quel partenaire, depuis l'écran ADMIN existant du plugin `partenaires`
+   (les gardes `adminDuMaitre()` de `GestionPartenairesContratImpl` restent). Un partenaire autorisé crée ses sous-partenaires
+   par le bouton de la fiche client, mais **ne re-délègue pas** ce droit à ses sous-partenaires et n'a pas de liste « mes
+   partenaires » en 1.2.0 (suite possible). Aucune nouvelle méthode de contrat de gestion n'est ouverte aux non-Maîtres :
+   seul le contrat de conversion (point 3 de la conception) est ouvert, et il est filtré par l'identité.
+2. **Plafond du fils inclus dans celui du parent (mon choix, à écrire)** : `DroitsService` ne vérifie aujourd'hui que
+   « réglage du rôle ⊆ plafond de la même société ». La conversion ajoute au plafond du nouveau partenaire **seulement les
+   droits du modèle que le parent possède lui-même dans son plafond** (jamais plus que le parent) ; ce qui manque est omis et
+   journalisé (sans texte utilisateur). Le droit `partenaires.creer` n'est jamais donné par la conversion ; il vient du
+   Maître (interrupteur) et uniquement si le parent l'a (sinon refus).
+3. **Droit de l'utilisateur et société de session (mon choix)** : `partenaires.creer` est évalué par les trois couches sur la
+   **société de session** de l'utilisateur (l'identité courante), comme aujourd'hui pour `clients.lire`. Un utilisateur à deux
+   appartenances (client et partenaire) choisit sa société dans le sélecteur ; le bouton n'est montré (et la route n'accepte)
+   que lorsque la société de session est le **parent direct** du client. L'activation de la racine rattache comme manager
+   partenaire l'**administrateur qui l'exécute** ; les autres administrateurs s'ajoutent par les écrans de gestion des
+   managers existants. Aucune règle « ADMIN Serveur contourne les droits » n'est ajoutée.
+4. **Racine : règles à relâcher (mon choix)** : la première tâche de l'implémentation dresse la **liste exhaustive** des
+   contrôles qui excluent GLOBALE de PARTENAIRE (`SocieteGlobaleService.designer/estEligible`,
+   `PartenaireReferentService.rattacher`, `ConversionClientEnPartenaireService.convertir`, V40, `DemandePartenariatService`,
+   `CreationPartenairePrincipalService`, `AttributionCapacitesClients`, tests) et la relâche **uniquement** pour la société
+   globale : une société CLIENTE ne devient jamais globale, une société globale ne devient jamais CLIENTE. Le tenant de la
+   racine est celui de l'administrateur qui l'active : l'activation **refuse** si ce tenant n'est pas le tenant public du
+   Maître (schéma `public`), ou si la société a déjà un autre tenant propriétaire (message neutre) ; `proprietaireTenantId`
+   d'une globale existante à `null` est complété, jamais remplacé.
+5. **Serveurs non-Maître (mon choix)** : la conversion s'exécute sur le serveur où se trouve la fiche du client et y crée le
+   tenant local ; elle est supportée sur tout serveur à plateforme active. La **visibilité des sous-partenaires par le
+   Maître** et la synchronisation du registre sont **hors périmètre** (suite). `DemandePartenariatService` continue
+   d'appeler la conversion avec le partenaire principal.
+6. **Contact désigné (mon choix)** : la page saisit nom + courriel seulement ; si l'adresse est celle d'un membre de la société,
+   il est promu (comportement existant) ; aucune liste de membres n'est exposée. Toute erreur de conversion visible par
+   l'utilisateur est **un seul message neutre** (« Cette conversion n'a pas pu être effectuée. Vérifiez l'adresse et vos
+   droits. ») : `ADRESSE_UTILISEE`, `REFUSE`, société inconnue ou d'un autre : même réponse ; les causes distinctes ne vont
+   qu'au journal serveur.
+7. **Migration et droit (mon choix)** : pas de migration de données pour `partenaires.creer` (l'activation de la racine le
+   pose) ; le réalisateur vérifie `DroitsService.valider` (format du droit) et ajoute la constante si un registre existe.
+   Si une migration devient nécessaire, prendre le premier numéro libre à ce moment-là (V41 non garanti).
+8. **Compatibilité (mon choix)** : le plugin `partenaires` 1.2.0 déclare `coeur-min=0.0.0` comme les autres (non appliqué) ; la
+   route de conversion attrape l'indisponibilité du contrat (503) et affiche un message neutre ; ordre de déploiement : cœur
+   d'abord. `{id}` du bouton est l'identifiant de société du client (`idEntite` de la fiche, remplacé par
+   `EmplacementsService`).
+
 ## Laissé au réalisateur
 
 Nom exact du contrat et des issues, numéro de migration, mise en page de la page de conversion, détection du tenant public
