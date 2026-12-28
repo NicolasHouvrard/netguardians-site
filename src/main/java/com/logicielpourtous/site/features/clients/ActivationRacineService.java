@@ -50,9 +50,10 @@ public class ActivationRacineService {
 
 	private static final String SCHEMA_PUBLIC = "public";
 
-	private static final int MAX = 255;
-
-	/** Société à déclarer au registre puis à activer. */
+	/**
+	 * Société à déclarer au registre puis à activer. La raison sociale n'est pas conservée (le registre n'a pas de
+	 * colonne de nom) : elle est facultative et ignorée.
+	 */
 	public record DeclarationRacine(String siren, String tva, String raisonSociale) {
 	}
 
@@ -138,10 +139,6 @@ public class ActivationRacineService {
 	public ResultatRacine declarerEtActiver(DeclarationRacine d) {
 		Long tenantPublic = appelantAutorise();
 		if (tenantPublic == null || d == null) {
-			return REFUS;
-		}
-		String raison = d.raisonSociale() == null ? "" : d.raisonSociale().strip();
-		if (raison.isEmpty() || raison.length() > MAX) {
 			return REFUS;
 		}
 		IdentiteSociete identiteSociete;

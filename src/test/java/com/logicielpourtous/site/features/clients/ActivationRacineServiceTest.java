@@ -286,7 +286,6 @@ class ActivationRacineServiceTest {
         assertRefuseSansEcriture(service.declarerEtActiver(new DeclarationRacine("123456789", null, "Racine SAS")),
                 avant);
         assertRefuseSansEcriture(service.declarerEtActiver(new DeclarationRacine(null, null, "Racine SAS")), avant);
-        assertRefuseSansEcriture(service.declarerEtActiver(new DeclarationRacine(siren(), null, "  ")), avant);
         assertRefuseSansEcriture(service.declarerEtActiver(null), avant);
     }
 

@@ -23,8 +23,8 @@
     </div>
 
     <p class="text-muted small">
-        La société globale est unique : elle représente le Maître lui-même. Elle n'est ni cliente ni partenaire et
-        devient le partenaire par défaut du Maître.
+        La société globale est unique : elle représente le Maître lui-même. Elle n'est pas cliente ; elle peut devenir
+        la racine des partenaires du Maître (capacité partenaire), dont elle est alors le partenaire par défaut.
     </p>
 
     <div class="card border-0 shadow-sm mb-4">
@@ -37,6 +37,14 @@
                 SIREN <strong th:text="${societeGlobale.siren}"></strong>
                 <span th:if="${societeGlobale.tva != null}" class="text-muted" th:text="'(' + ${societeGlobale.tva} + ')'"></span>
             </p>
+            <ul th:if="${societeGlobale != null}" class="small mt-2 mb-0">
+                <li>Capacités : <strong th:text="${#strings.listJoin(capacites, ', ')}"></strong></li>
+                <li>Tenant propriétaire :
+                    <span th:if="${tenantProprietaireId != null}" th:text="'n° ' + ${tenantProprietaireId}"></span>
+                    <span th:if="${tenantProprietaireId == null}" class="text-muted">aucun</span></li>
+                <li>Racine des partenaires :
+                    <strong th:text="${racineActive} ? 'activée' : 'non activée'"></strong></li>
+            </ul>
         </div>
     </div>
 
@@ -62,6 +70,56 @@
                 <div class="col-md-4">
                     <button type="submit" class="btn btn-sm btn-primary">Désigner</button>
                 </div>
+            </form>
+        </div>
+    </div>
+
+    <div th:if="${societeGlobale == null}" class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-white border-0 pt-3 pb-2">
+            <h6 class="fw-bold mb-0">Déclarer ma société</h6>
+        </div>
+        <div class="card-body">
+            <p class="small text-muted">
+                Si la société du Maître n'est pas encore au registre, déclarez-la ici : elle est enregistrée, désignée
+                société globale puis activée comme racine des partenaires, dont vous devenez le manager. Vous restez
+                connecté au tenant public ; aucun tenant n'est créé.
+            </p>
+            <form th:action="@{/intra/licence/societe-globale/declarer}" method="post" class="row g-2 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label small">SIREN</label>
+                    <input type="text" name="siren" class="form-control form-control-sm" maxlength="20" required>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small">N° de TVA (facultatif)</label>
+                    <input type="text" name="tva" class="form-control form-control-sm" maxlength="20">
+                </div>
+                <div class="col-md-4">
+                    <button type="submit" class="btn btn-sm btn-primary">Déclarer et activer</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div th:if="${societeGlobale != null and !racineActive}" class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-white border-0 pt-3 pb-2">
+            <h6 class="fw-bold mb-0">Faire de la société globale la racine des partenaires</h6>
+        </div>
+        <div class="card-body">
+            <div class="alert alert-warning small">
+                <strong>Attention.</strong> Activer la racine donne le périmètre partenaire aux membres existants de la
+                société globale dans le tenant public. Vous devenez aussi manager partenaire de la racine.
+                <div class="mt-2">
+                    <span th:if="${#lists.isEmpty(membresPublic)}">Aucun membre existant : seul votre compte sera concerné.</span>
+                    <span th:if="${!#lists.isEmpty(membresPublic)}">Membres concernés :</span>
+                    <ul th:if="${!#lists.isEmpty(membresPublic)}" class="mb-0">
+                        <li th:each="m : ${membresPublic}">
+                            <span th:text="${m.nom}"></span> — <span th:text="${m.email}"></span>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+            <form th:action="@{/intra/licence/societe-globale/activer}" method="post">
+                <button type="submit" class="btn btn-sm btn-primary">Faire de la société globale la racine des partenaires</button>
             </form>
         </div>
     </div>
