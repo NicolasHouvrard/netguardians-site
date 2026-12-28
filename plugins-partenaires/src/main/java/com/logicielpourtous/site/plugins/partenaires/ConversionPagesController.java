@@ -75,6 +75,10 @@ public class ConversionPagesController {
 		}
 		Optional<FicheClient> fiche = ficheConvertible(id, requete, moi.get());
 		if (fiche.isEmpty()) {
+			if (htmx && dejaPartenaireDuParent(id, requete, moi.get())) {
+				// bouton devenu sans objet (client converti) : corps vide, l'emplacement disparait au lieu d'afficher « Indisponible »
+				return new ModelAndView((modele, rq, rs) -> rs.setStatus(200));
+			}
 			return introuvable(htmx);
 		}
 		long client = Long.parseLong(id);
@@ -194,6 +198,27 @@ public class ConversionPagesController {
 			return Optional.empty();
 		}
 		return fiche;
+	}
+
+	/** Vrai seulement si le client est lisible, DIRECT pour la société de session, et déjà partenaire (seul cas du corps vide). */
+	private boolean dejaPartenaireDuParent(String id, HttpServletRequest requete, IdentiteCourante moi) {
+		if (!identifiantValide(id, requete)) {
+			return false;
+		}
+		long client = Long.parseLong(id);
+		try {
+			Optional<FicheClient> fiche = annuaire.fiche(client);
+			if (fiche == null || fiche.isEmpty()) {
+				return false;
+			}
+			FicheClient f = fiche.get();
+			return f.partenaireSocieteId() != null && f.partenaireSocieteId().equals(moi.societeId())
+					&& f.resume() != null && f.resume().societeId() != null && f.resume().societeId() == client
+					&& f.capacites().contains("PARTENAIRE");
+		}
+		catch (SecurityException e) {
+			return false;
+		}
 	}
 
 	private static boolean identifiantValide(String identifiant, HttpServletRequest requete) {

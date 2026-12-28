@@ -147,7 +147,7 @@ class PartenairesPagesControllerTest {
 		var refus = mvc.perform(post("/43/creation").param("autoriser", "true"))
 			.andExpect(status().isConflict())
 			.andExpect(view().name(V + "liste"))
-			.andExpect(model().attributeExists("erreur"))
+			.andExpect(model().attribute("erreur", "Opération impossible pour ce partenaire."))
 			.andReturn();
 		assertFalse(refus.getModelAndView().getModel().toString().contains("detail-secret"));
 	}

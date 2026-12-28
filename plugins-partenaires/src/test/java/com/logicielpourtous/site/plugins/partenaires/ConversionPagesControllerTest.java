@@ -173,7 +173,8 @@ class ConversionPagesControllerTest {
 		MvcResult r = faire(get("/convertir/" + CLIENT));
 		assertThat(r.getResponse().getStatus()).isEqualTo(200);
 		String html = corps(r);
-		assertThat(html).contains("Acme").contains("732829320");
+		assertThat(html).contains("Acme").contains("732829320")
+			.contains("Cette société reste votre cliente et devient aussi votre partenaire ; elle aura son propre espace.");
 		assertThat(html).contains("action=\"/p/partenaires/convertir/42\"").contains("name=\"_csrf\"");
 		assertThat(html).contains("name=\"email\"").contains("name=\"nom\"").contains("name=\"raisonSociale\"");
 		assertThat(html).containsPattern("name=\"raisonSociale\"[^>]*value=\"Acme\"|value=\"Acme\"[^>]*name=\"raisonSociale\"");
@@ -288,10 +289,25 @@ class ConversionPagesControllerTest {
 	}
 
 	@Test
-	void leBoutonEstAbsentSiLaCibleEstDejaPartenaire() throws Exception {
+	void leBoutonSEffaceSansIndisponibleSiLaCibleEstDejaPartenaire() throws Exception {
 		when(ANNUAIRE.fiche(CLIENT)).thenReturn(Optional.of(new FicheClient(
 				new ClientResume(CLIENT, "1", "2", "PARTENAIRE", "X"), SESSION, List.of("CLIENT", "PARTENAIRE"))));
+		MvcResult r = faire(htmx("/convertir/" + CLIENT));
+		assertThat(r.getResponse().getStatus()).isEqualTo(200);
+		assertThat(corps(r)).isEmpty();
+		// la page de conversion et l'envoi restent en 404 identique
+		assertThat(faire(get("/convertir/" + CLIENT)).getResponse().getStatus()).isEqualTo(404);
+		assertThat(faire(envoi("/convertir/" + CLIENT)).getResponse().getStatus()).isEqualTo(404);
+	}
+
+	@Test
+	void leBoutonResteEn404PourClientInconnuDUnAutreOuMalForme() throws Exception {
+		when(ANNUAIRE.fiche(CLIENT)).thenReturn(Optional.empty());
 		assertThat(faire(htmx("/convertir/" + CLIENT)).getResponse().getStatus()).isEqualTo(404);
+		when(ANNUAIRE.fiche(CLIENT)).thenReturn(Optional.of(new FicheClient(
+				new ClientResume(CLIENT, "1", "2", "PARTENAIRE", "X"), 6L, List.of("CLIENT", "PARTENAIRE"))));
+		assertThat(faire(htmx("/convertir/" + CLIENT)).getResponse().getStatus()).isEqualTo(404);
+		assertThat(faire(htmx("/convertir/abc")).getResponse().getStatus()).isEqualTo(404);
 	}
 
 	@Test

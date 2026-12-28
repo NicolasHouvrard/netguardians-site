@@ -355,6 +355,16 @@ class PluginPartenairesIT {
 
 	// ---- (e) texte hostile : toujours échappé ----------------------------------------------------------------------
 
+	// ---- (e) texte hostile : toujours échappé ----------------------------------------------------------------------
+
+	@Test
+	void e_le_texte_hostile_est_affiche_comme_du_texte_jamais_comme_une_balise() throws Exception {
+		creerPartenaire(HOSTILE_RAISON, HOSTILE_NOM, null);
+
+		String liste = page("/p/partenaires/liste", admin);
+		assertThat(liste).contains("&lt;script&gt;alert(1)&lt;/script&gt;").doesNotContain("<script>alert(1)");
+	}
+
 	// ---- (f2) liste des clients d'un partenaire -----------------------------------------------------------------
 
 	@Test

@@ -45,7 +45,7 @@ public class PartenairesPagesController {
 	private static final String MSG_SIREN_INVALIDE = "SIREN invalide : 9 chiffres avec clé de contrôle correcte";
 	private static final String MSG_EMAIL_INVALIDE = "Adresse e-mail invalide (255 caractères au plus, un seul @, sans espace)";
 	private static final String MSG_NOM = "Nom obligatoire (255 caractères au plus)";
-	private static final String MSG_INTERRUPTEUR = "Opération refusée : le partenaire parent doit déjà avoir ce droit.";
+	private static final String MSG_INTERRUPTEUR = "Opération impossible pour ce partenaire.";
 	private static final String MSG_TVA = "Le numéro de TVA ne correspond pas au SIREN.";
 	private static final String MSG_INVALIDE = "Données invalides : vérifiez les champs saisis.";
 	private static final String MSG_DROIT = "Droit invalide, ou modèle qui deviendrait vide.";
