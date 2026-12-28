@@ -22,6 +22,8 @@ public class FicheSocieteActive {
     public record FicheSociete(Long id, String siren, String tva, boolean particulier, List<String> capacites,
             String tenantNom) {}
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(FicheSocieteActive.class);
+
     private final IdentiteContrat identite;
     private final SocieteIdentiteRepository registre;
     private final CapaciteSocieteRepository capacites;
@@ -36,6 +38,17 @@ public class FicheSocieteActive {
     /** Vide si la session n'a pas de société active, si elle est inconnue, ou si elle n'est ni partenaire ni globale. */
     @Transactional(readOnly = true)
     public Optional<FicheSociete> courante() {
+        try {
+            return lire();
+        }
+        catch (RuntimeException e) {
+            // Echec ferme : page « non lie » plutot qu'une erreur 500 ; seul le type de l'erreur est journalise.
+            log.warn("Fiche de la societe active illisible ({}), refusee", e.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
+
+    private Optional<FicheSociete> lire() {
         Long societeId;
         try {
             societeId = identite.courante().societeId();

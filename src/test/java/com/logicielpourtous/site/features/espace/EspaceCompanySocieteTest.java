@@ -112,7 +112,7 @@ class EspaceCompanySocieteTest {
         String html = mockMvc.perform(get("/espace/company").with(user(compte(null, societeId, "GESTIONNAIRE"))))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(html).doesNotContain(siren);
+        assertThat(html).doesNotContain(siren).contains("Compte non lié à un client");
     }
 
     @Test
@@ -120,5 +120,41 @@ class EspaceCompanySocieteTest {
         capacite("PARTENAIRE");
         mockMvc.perform(get("/espace/company").with(user(compte(null, societeId, "CLIENT"))))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void societeGlobaleSeule_voitLaFicheSociete() throws Exception {
+        capacite("GLOBALE");
+        String html = mockMvc.perform(get("/espace/company").with(user(compte(null, societeId, "GESTIONNAIRE"))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(html).contains(siren, "GLOBALE");
+    }
+
+    @Test
+    void roleAdminSansFiche_resteRedirigeVersAccueil_sansConsulterLeRegistre() throws Exception {
+        capacite("PARTENAIRE");
+        mockMvc.perform(get("/espace/company").with(user(compte(null, societeId, "ADMIN"))))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl("/accueil"));
+    }
+
+    @Test
+    void parametreSocieteIdEtVueClientEnSession_sontIgnoresPourUnCompteNonInterne() throws Exception {
+        capacite("PARTENAIRE");
+        SocieteIdentite autre = new SocieteIdentite();
+        String sirenAutre = String.valueOf(700_000_000L + (System.nanoTime() % 99_999_999L));
+        autre.setSiren(sirenAutre);
+        autre.setTva("FR" + sirenAutre);
+        Long autreId = registre.saveAndFlush(autre).getId();
+        jdbc.update("INSERT INTO public.societe_capacites (societe_id, capacite, cree_a) VALUES (?, 'PARTENAIRE', now())", autreId);
+        Customer c = new Customer();
+        c.setCompanyName("Fiche Etrangere " + UUID.randomUUID());
+        c = customerRepository.saveAndFlush(c);
+        org.springframework.mock.web.MockHttpSession session = new org.springframework.mock.web.MockHttpSession();
+        session.setAttribute("portalViewClientId", c.getId());
+        String html = mockMvc.perform(get("/espace/company").param("societeId", String.valueOf(autreId))
+                        .session(session).with(user(compte(null, societeId, "GESTIONNAIRE"))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(html).contains(siren).doesNotContain(sirenAutre).doesNotContain("Fiche Etrangere");
     }
 }

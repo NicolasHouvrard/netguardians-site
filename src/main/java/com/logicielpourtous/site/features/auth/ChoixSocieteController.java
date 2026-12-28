@@ -203,9 +203,9 @@ public class ChoixSocieteController {
         boolean active = a.getId().equals(compte.appartenanceActiveId()) && !compte.selectionRequise();
         String nom = a.getTenant().getName();
         String fiche = nomDeFiche(a);
-        if (a.getSocieteId() == null && a.getCustomerId() == null) {
+        if (a.getSocieteId() == null && a.getCustomerId() == null && estAdministration(a)) {
             return new SocieteProposee(a.getId(), nom, fiche, active, "Administration du serveur",
-                    "Intranet et réglages du serveur");
+                    "Intranet et réglages — " + nom);
         }
         if (a.getSocieteId() != null && estPartenaire(a.getSocieteId())) {
             String designation = nom != null && !nom.isBlank() ? nom
@@ -214,6 +214,14 @@ public class ChoixSocieteController {
                     "Espace partenaire");
         }
         return new SocieteProposee(a.getId(), nom, fiche, active);
+    }
+
+    /** Appartenance qui porte un role d'administration (ADMIN, ADMIN_SERVEUR, USER interne ou role de type ESN). */
+    private static boolean estAdministration(Appartenance a) {
+        return a.getRoles().stream().anyMatch(r -> {
+            String nom = r.getName() == null ? "" : r.getName().replaceFirst("^ROLE_", "");
+            return "ESN".equals(r.getType()) || nom.equals("ADMIN") || nom.equals("ADMIN_SERVEUR") || nom.equals("USER");
+        });
     }
 
     /** Echec ferme : au moindre doute, la societe n'est pas presentee comme partenaire. */

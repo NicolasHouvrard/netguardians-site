@@ -136,9 +136,9 @@ class ChoixSocieteControllerTest {
         String html = mockMvc.perform(get("/choisir-societe").with(user(multiSocietes(null))))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        // Alpha : appartenance sans societe ni fiche = administration du serveur ; Beta : societe cliente (libelle actuel).
-        assertThat(html).contains("Administration du serveur", beta.getName());
-        assertThat(html).contains("Fiche Dupont");
+        // Alpha : administration du serveur (avec le nom du tenant) ; Beta : societe cliente (libelle historique + fiche).
+        assertThat(bloc(html, idAlpha)).contains("Administration du serveur", "Intranet et réglages — " + alpha.getName());
+        assertThat(bloc(html, idBeta)).contains(beta.getName(), "Fiche Dupont").doesNotContain("Administration du serveur");
         assertThat(html).contains("name=\"_csrf\"");
         assertThat(html).contains("value=\"" + idAlpha + "\"", "value=\"" + idBeta + "\"");
     }
@@ -156,7 +156,7 @@ class ChoixSocieteControllerTest {
         u.setTenant(alpha);
         u.setRoles(new java.util.HashSet<>(Set.of(admin)));
         u = userRepository.save(u);
-        enregistrer(u, alpha, null, admin);
+        Long idAdmin = enregistrer(u, alpha, null, admin).getId();
         Appartenance partenaire = enregistrer(u, beta, null, gest);
         com.logicielpourtous.site.features.identite.SocieteIdentite soc =
                 new com.logicielpourtous.site.features.identite.SocieteIdentite();
@@ -172,8 +172,9 @@ class ChoixSocieteControllerTest {
         String html = mockMvc.perform(get("/choisir-societe").with(user(enAttente)))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(html).contains("Administration du serveur", "Intranet et réglages du serveur");
-        assertThat(html).contains("Société partenaire — " + beta.getName(), "Espace partenaire");
+        assertThat(bloc(html, idAdmin)).contains("Administration du serveur", "Intranet et réglages — " + alpha.getName());
+        assertThat(bloc(html, partenaire.getId())).contains("Société partenaire — " + beta.getName(), "Espace partenaire")
+                .doesNotContain("Administration du serveur");
     }
 
     @Test
@@ -421,5 +422,49 @@ class ChoixSocieteControllerTest {
                 HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
         return ctx.getAuthentication().getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority).collect(Collectors.toSet());
+    }
+
+    /** Formulaire (bouton) du selecteur dont le champ cache porte cet identifiant d'appartenance. */
+    private static String bloc(String html, Long appartenanceId) {
+        String marque = "name=\"appartenanceId\" value=\"" + appartenanceId + "\"";
+        int i = html.indexOf(marque);
+        assertThat(i).as("bouton de l'appartenance " + appartenanceId).isGreaterThanOrEqualTo(0);
+        return html.substring(i, html.indexOf("</form>", i));
+    }
+
+    private String selecteur(CustomUserDetails c) throws Exception {
+        return mockMvc.perform(get("/choisir-societe").with(user(c))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    private User autrePersonne(Tenant t) {
+        User u = new User();
+        u.setEmail("autre-" + UUID.randomUUID() + "@exemple.fr");
+        u.setPassword("x");
+        u.setFullName("Autre");
+        u.setActive(true);
+        u.setTenant(t);
+        return userRepository.save(u);
+    }
+
+    @Test
+    void deuxAdministrations_sontDistinguees_parLeNomDuTenant() throws Exception {
+        Role admin = role("ADMIN", "ESN");
+        User u = autrePersonne(alpha);
+        Long a = enregistrer(u, alpha, null, admin).getId();
+        Long b = enregistrer(u, beta, null, admin).getId();
+        String html = selecteur((CustomUserDetails) userDetailsService.charger(u.getEmail(), null));
+        assertThat(bloc(html, a)).contains("Administration du serveur", "Intranet et réglages — " + alpha.getName());
+        assertThat(bloc(html, b)).contains("Administration du serveur", "Intranet et réglages — " + beta.getName());
+    }
+
+    @Test
+    void sansSocieteNiFiche_sansRoleAdministration_gardeLeLibelleHistorique() throws Exception {
+        Role gest = role("GESTIONNAIRE", "CLIENT");
+        User u = autrePersonne(alpha);
+        Long a = enregistrer(u, alpha, null, gest).getId();
+        enregistrer(u, beta, ficheId, gest);
+        String html = selecteur((CustomUserDetails) userDetailsService.charger(u.getEmail(), null));
+        assertThat(bloc(html, a)).contains(alpha.getName()).doesNotContain("Administration du serveur");
     }
 }
