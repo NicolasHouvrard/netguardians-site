@@ -50,6 +50,15 @@ class PluginDemandesIT {
 	static final java.util.concurrent.atomic.AtomicReference<java.util.Optional<Long>> PARTENAIRE_PRINCIPAL = new java.util.concurrent.atomic.AtomicReference<>(
 			java.util.Optional.empty());
 
+	/** Identité de la requête simulée ; vide : aucune identité (refus). */
+	static final java.util.concurrent.atomic.AtomicReference<com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante> IDENTITE = new java.util.concurrent.atomic.AtomicReference<>();
+
+	/** Droits par « utilisateur/société ». */
+	static final java.util.Map<String, Set<String>> DROITS = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/** Société cliente -> société du partenaire auquel elle est rattachée (absente : client inconnu). */
+	static final java.util.Map<Long, Long> PARTENAIRE_DU_CLIENT = new java.util.concurrent.ConcurrentHashMap<>();
+
 	@Configuration
 	@EnableWebMvc
 	static class CoeurWeb {
@@ -61,14 +70,30 @@ class PluginDemandesIT {
 
 		// Contrats du cœur dont dépend le domaine du plugin (le cœur réel les fournit par son contexte parent) : doublures
 		// inertes, ce test n'exerce que la persistance.
+		// Identité et annuaire : doublures PROGRAMMABLES (sans identité ni droit par défaut, comme des mocks nus), pour
+		// le scénario de bout en bout (voir IDENTITE, DROITS et PARTENAIRE_DU_CLIENT).
 		@Bean
 		com.logicielpourtous.site.sdk.IdentiteContrat identiteContrat() {
-			return org.mockito.Mockito.mock(com.logicielpourtous.site.sdk.IdentiteContrat.class);
+			return () -> IDENTITE.get();
 		}
 
 		@Bean
 		com.logicielpourtous.site.sdk.AnnuaireClientsContrat annuaireClientsContrat() {
-			return org.mockito.Mockito.mock(com.logicielpourtous.site.sdk.AnnuaireClientsContrat.class);
+			var annuaire = org.mockito.Mockito.mock(com.logicielpourtous.site.sdk.AnnuaireClientsContrat.class);
+			org.mockito.Mockito.when(annuaire.autorise(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+					org.mockito.ArgumentMatchers.any()))
+				.thenAnswer(i -> DROITS.getOrDefault(i.getArgument(0) + "/" + i.getArgument(1), Set.of())
+					.contains((String) i.getArgument(2)));
+			org.mockito.Mockito.when(annuaire.fiche(org.mockito.ArgumentMatchers.any())).thenAnswer(i -> {
+				Long client = i.getArgument(0);
+				Long partenaire = PARTENAIRE_DU_CLIENT.get(client);
+				return partenaire == null ? java.util.Optional.empty()
+						: java.util.Optional.of(new com.logicielpourtous.site.sdk.AnnuaireClientsContrat.FicheClient(
+								new com.logicielpourtous.site.sdk.AnnuaireClientsContrat.ClientResume(client, null, null,
+										"TEST"),
+								partenaire, List.of()));
+			});
+			return annuaire;
 		}
 
 		@Bean
@@ -97,6 +122,9 @@ class PluginDemandesIT {
 	}
 
 	private Path dossier;
+
+	/** Plus grand identifiant de demande présent à l'installation : seules les lignes au-delà sont celles du test. */
+	private long idDepart = -1;
 
 	private HikariDataSource ds;
 
@@ -134,6 +162,10 @@ class PluginDemandesIT {
 	@BeforeEach
 	void preparer() throws Exception {
 		PARTENAIRE_PRINCIPAL.set(java.util.Optional.empty());
+		IDENTITE.set(null);
+		DROITS.clear();
+		PARTENAIRE_DU_CLIENT.clear();
+		idDepart = -1;
 		BaseDeDonneesDeTest cible = BaseDeDonneesDeTest.courante();
 		Assumptions.assumeTrue(nomDeBase(cible.url()).toLowerCase(java.util.Locale.ROOT).contains("test"),
 				"Base non reconnue comme une base de test (son nom ne contient pas « test ») : le test ne s'exécute pas");
@@ -204,6 +236,9 @@ class PluginDemandesIT {
 		Files.copy(JAR, copie, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
 		ResultatInstallation r = manager.installer(copie);
 		assertThat(r.statut()).as(r.raisons().toString()).isEqualTo(ResultatInstallation.Statut.OK);
+		if (idDepart < 0) {
+			idDepart = jdbc.queryForObject("SELECT coalesce(max(id), 0) FROM plugin_demandes.demande", Long.class);
+		}
 	}
 
 	private int compter(String sql, Object... args) {
@@ -663,10 +698,16 @@ class PluginDemandesIT {
 		return jeton == null ? r : r.param("_jeton", jeton);
 	}
 
-	/** Les demandes de ce test portent des références réelles : on les retire (les messages d'abord) pour garder le schéma jetable. */
+	/**
+	 * Les demandes de ces tests portent des références réelles : on retire UNIQUEMENT celles créées depuis l'installation
+	 * (identifiant au-delà de {@code idDepart}, messages d'abord) pour garder le schéma jetable, sans jamais le vider.
+	 */
 	private void viderLesDemandes() {
-		jdbc.execute("DELETE FROM plugin_demandes.message");
-		jdbc.execute("DELETE FROM plugin_demandes.demande");
+		if (idDepart < 0) {
+			return; // rien n'a été installé : rien n'a été créé
+		}
+		jdbc.update("DELETE FROM plugin_demandes.message WHERE demande_id > ?", idDepart);
+		jdbc.update("DELETE FROM plugin_demandes.demande WHERE id > ?", idDepart);
 	}
 
 	@Test
@@ -742,6 +783,196 @@ class PluginDemandesIT {
 			assertThat(reponse.getStatus()).isEqualTo(200);
 			assertThat(reponse.getContentAsString()).startsWith("plugins/demandes/formulaire-indisponible|");
 			assertThat(compter("SELECT count(*) FROM plugin_demandes.demande")).isZero();
+		}
+		finally {
+			viderLesDemandes();
+		}
+	}
+
+	// ---- scénario complet de bout en bout (vrai jar, vraie base, doublures d'identité et d'annuaire du cœur)
+
+	private static final long P = 1001L, P2 = 1002L, C = 2001L, C2 = 2002L, C3 = 2003L;
+
+	private static final long U_P = 11L, U_P2 = 12L, U_C = 21L, U_C2 = 22L, U_C3 = 23L;
+
+	private static void en(long user, long societe, String... droits) {
+		IDENTITE.set(new com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante(user, Set.of(), societe, null, null));
+		DROITS.put(user + "/" + societe, Set.of(droits));
+	}
+
+	private static void aucuneIdentite() {
+		IDENTITE.set(null);
+	}
+
+	private Object record(Plugin p, String nom, Object... args) throws Exception {
+		for (var c : p.classe("DemandeService$" + nom).getDeclaredConstructors()) {
+			if (c.getParameterCount() == args.length) {
+				return c.newInstance(args);
+			}
+		}
+		throw new NoSuchMethodException(nom);
+	}
+
+	private static List<String> contenus(Plugin p, Object detail) throws Exception {
+		List<String> r = new java.util.ArrayList<>();
+		for (Object m : (List<?>) p.appeler(detail, "messages")) {
+			r.add((String) p.appeler(m, "contenu"));
+		}
+		return r;
+	}
+
+	/** Le refus « introuvable » (même classe, même message) pour un identifiant inconnu comme pour celui d'un autre. */
+	private static void assertIntrouvable(Plugin p, java.util.concurrent.Callable<?> appel, Throwable temoin) {
+		assertThatThrownBy(appel::call).satisfies(e -> {
+			assertThat(e.getClass().getSimpleName()).isEqualTo("Introuvable");
+			assertThat(e.getClass()).isEqualTo(temoin.getClass());
+			assertThat(e.getMessage()).isEqualTo(temoin.getMessage());
+		});
+	}
+
+	@Test
+	void scenario_complet_partenaire_client_formulaire_web_et_contrat_sur_le_vrai_jar() throws Exception {
+		installerOk();
+		Plugin p = plugin();
+		Object service = p.depot("DemandeService");
+		var contrat = registre.obtenir(com.logicielpourtous.site.sdk.DemandesContrat.class);
+		PARTENAIRE_DU_CLIENT.put(C, P);
+		PARTENAIRE_DU_CLIENT.put(C3, P); // autre client du MÊME partenaire
+		PARTENAIRE_DU_CLIENT.put(C2, P2); // client d'un AUTRE partenaire
+		try {
+			// 1. Le partenaire P crée une demande téléphonique pour son client C.
+			en(U_P, P, "demandes.lire", "demandes.creer", "demandes.traiter");
+			Object creee = p.appeler(service, "creerParPartenaire",
+					record(p, "CreationPartenaire", C, "Mme Martin", null, "01 02 03 04 05", "ASSISTANCE",
+							"Imprimante bloquée", "Elle ne répond plus depuis ce matin.", p.valeur("CanalDemande", "TELEPHONE"),
+							null));
+			Long id = (Long) p.appeler(creee, "id");
+			String reference = (String) p.appeler(creee, "reference");
+			var ligne = jdbc.queryForMap("SELECT * FROM plugin_demandes.demande WHERE id = ?", id);
+			assertThat(ligne.get("partenaire_societe_id")).isEqualTo(P);
+			assertThat(ligne.get("client_societe_id")).isEqualTo(C);
+			assertThat(ligne.get("canal")).isEqualTo("TELEPHONE");
+			assertThat(ligne.get("statut")).isEqualTo("NOUVELLE");
+			assertThat(ligne.get("cree_par_user_id")).isEqualTo(U_P);
+
+			// 2. Message public puis note privée.
+			p.appeler(service, "ajouterMessagePartenaire", id, p.valeur("VisibiliteMessage", "PUBLIC"), "Nous passons demain.");
+			p.appeler(service, "ajouterMessagePartenaire", id, p.valeur("VisibiliteMessage", "PRIVE"), "Note interne : pièce en stock.");
+			Object vuP = p.appeler(service, "detailPartenaire", id);
+			assertThat(contenus(p, vuP)).contains("Nous passons demain.", "Note interne : pièce en stock.");
+
+			// 3. Le client de C ne voit que le public ; il répond.
+			en(U_C, C, "demandes.client");
+			Object vuC = p.appeler(service, "detailClient", id);
+			assertThat(contenus(p, vuC)).containsExactly("Nous passons demain.");
+			assertThat(contenus(p, vuC)).noneMatch(c -> c.contains("interne"));
+			p.appeler(service, "ajouterMessageClient", id, "Merci, je serai là.");
+			assertThat(contenus(p, p.appeler(service, "detailClient", id))).containsExactly("Nous passons demain.",
+					"Merci, je serai là.");
+			Object liste = p.appeler(service, "listerPourClient", 0, 20);
+			assertThat((List<?>) p.appeler(liste, "elements")).hasSize(1);
+
+			// 4. Le partenaire termine ; la réponse du client la rouvre (EN_COURS).
+			en(U_P, P, "demandes.lire", "demandes.creer", "demandes.traiter");
+			p.appeler(service, "changerStatut", id, p.valeur("StatutDemande", "TERMINEE"));
+			assertThat(jdbc.queryForObject("SELECT statut FROM plugin_demandes.demande WHERE id = ?", String.class, id))
+				.isEqualTo("TERMINEE");
+			en(U_C, C, "demandes.client");
+			p.appeler(service, "ajouterMessageClient", id, "Finalement, ça recommence.");
+			assertThat(jdbc.queryForObject("SELECT statut FROM plugin_demandes.demande WHERE id = ?", String.class, id))
+				.isEqualTo("EN_COURS");
+
+			// 5. Aucune fuite : un autre partenaire, un autre client du même partenaire, un client d'un autre partenaire.
+			Throwable temoin = null;
+			en(U_P2, P2, "demandes.lire", "demandes.creer", "demandes.traiter");
+			try {
+				p.appeler(service, "detailPartenaire", 987654321L);
+			}
+			catch (Exception e) {
+				temoin = e;
+			}
+			assertThat(temoin).isNotNull();
+			assertIntrouvable(p, () -> p.appeler(service, "detailPartenaire", id), temoin);
+			assertIntrouvable(p, () -> p.appeler(service, "changerStatut", id, p.valeur("StatutDemande", "ANNULEE")), temoin);
+			assertIntrouvable(p, () -> p.appeler(service, "ajouterMessagePartenaire", id,
+					p.valeur("VisibiliteMessage", "PRIVE"), "intrus"), temoin);
+			Object listeP2 = p.appeler(service, "lister", p.classe("DemandeService$FiltreListe").getMethod("tout").invoke(null));
+			assertThat((List<?>) p.appeler(listeP2, "elements")).isEmpty();
+			en(U_C3, C3, "demandes.client");
+			assertIntrouvable(p, () -> p.appeler(service, "detailClient", id), temoin);
+			assertThat((List<?>) p.appeler(p.appeler(service, "listerPourClient", 0, 20), "elements")).isEmpty();
+			en(U_C2, C2, "demandes.client");
+			assertIntrouvable(p, () -> p.appeler(service, "detailClient", id), temoin);
+			assertIntrouvable(p, () -> p.appeler(service, "ajouterMessageClient", id, "intrus"), temoin);
+			assertThat(compter("SELECT count(*) FROM plugin_demandes.message WHERE contenu LIKE '%intrus%'")).isZero();
+			assertThat(jdbc.queryForObject("SELECT statut FROM plugin_demandes.demande WHERE id = ?", String.class, id))
+				.isEqualTo("EN_COURS");
+
+			// 6. Formulaire web : jeton, puis envoi valide => demande au partenaire principal, sans client.
+			aucuneIdentite();
+			PluginGeneration gen = manager.actifs().get("demandes");
+			ProtectionWidgetPublic protection = coeur.getBean(ProtectionWidgetPublic.class);
+			var mvc = passerelle();
+			PARTENAIRE_PRINCIPAL.set(java.util.Optional.of(P));
+			String formulaire = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+				.get("/pub/demandes/formulaire").requestAttr(RoutagePlugins.ATTRIBUT_GENERATION, gen))
+				.andReturn().getResponse().getContentAsString();
+			assertThat(formulaire).startsWith("plugins/demandes/formulaire|null|").doesNotContain("|null|null");
+			String jeton = formulaire.split("\\|")[2];
+			String merci = mvc.perform(envoiPublic(jeton).requestAttr(RoutagePlugins.ATTRIBUT_GENERATION, gen))
+				.andReturn().getResponse().getContentAsString();
+			assertThat(merci).startsWith("plugins/demandes/formulaire-merci|D-");
+			var web = jdbc.queryForMap("SELECT * FROM plugin_demandes.demande WHERE canal = 'SITE_WEB'");
+			assertThat(web.get("partenaire_societe_id")).isEqualTo(P);
+			assertThat(web.get("client_societe_id")).isNull();
+			assertThat(web.get("statut")).isEqualTo("NOUVELLE");
+			assertThat(merci).contains((String) web.get("reference"));
+			assertThat(compter("SELECT count(*) FROM plugin_demandes.demande WHERE canal = 'SITE_WEB'")).isEqualTo(1);
+			// Le partenaire principal la voit (sans client) ; le client C ne la voit pas ; P2 non plus.
+			en(U_P, P, "demandes.lire", "demandes.creer", "demandes.traiter");
+			assertThat((Long) p.appeler(service, "compterEnCoursPartenaire")).isEqualTo(2L);
+			en(U_C, C, "demandes.client");
+			assertThat((List<?>) p.appeler(p.appeler(service, "listerPourClient", 0, 20), "elements")).hasSize(1);
+
+			// 7. Contrat DemandesContrat (identité de la requête) : répond pour un client de P, refuse pour les autres.
+			en(U_P, P, "demandes.lire", "demandes.creer", "demandes.traiter");
+			var resumes = contrat.demandesDuClient(C, 10);
+			assertThat(resumes).hasSize(1);
+			assertThat(resumes.get(0).reference()).isEqualTo(reference);
+			assertThat(resumes.get(0).statut()).isEqualTo("EN_COURS");
+			assertThat(contrat.compterEnCours(C)).isEqualTo(1);
+			assertThatThrownBy(() -> contrat.demandesDuClient(C2, 10)).isInstanceOf(SecurityException.class);
+			assertThatThrownBy(() -> contrat.compterEnCours(C2)).isInstanceOf(SecurityException.class);
+			assertThatThrownBy(() -> contrat.creerDemande(new com.logicielpourtous.site.sdk.DemandesContrat.CreationDemande(
+					C2, "DEVIS", "t", "d", "COURRIEL"))).isInstanceOf(SecurityException.class);
+			var viaContrat = contrat.creerDemande(new com.logicielpourtous.site.sdk.DemandesContrat.CreationDemande(C,
+					"DEVIS", "Devis pour un poste", "Un poste de plus.", "COURRIEL"));
+			assertThat(jdbc.queryForObject("SELECT canal FROM plugin_demandes.demande WHERE id = ?", String.class,
+					viaContrat.id())).isEqualTo("COURRIEL");
+			assertThat(compter("SELECT count(*) FROM plugin_demandes.message WHERE demande_id = ? AND contenu LIKE '%via contrat%'",
+					viaContrat.id())).isEqualTo(1);
+			// Un utilisateur client n'a pas le droit partenaire : le contrat le refuse sans détail.
+			en(U_C, C, "demandes.client");
+			assertThatThrownBy(() -> contrat.demandesDuClient(C, 10)).isInstanceOf(SecurityException.class);
+			aucuneIdentite();
+			assertThatThrownBy(() -> contrat.demandesDuClient(C, 0)).isInstanceOf(SecurityException.class);
+
+			// 8. Arrêt puis réinstallation : données intactes, migration non rejouée.
+			int avant = compter("SELECT count(*) FROM plugin_demandes.demande");
+			int messagesAvant = compter("SELECT count(*) FROM plugin_demandes.message");
+			assertThat(manager.desinstaller("demandes")).isTrue();
+			assertThatThrownBy(() -> contrat.compterEnCours(C))
+				.isInstanceOf(com.logicielpourtous.site.sdk.ContratIndisponibleException.class);
+			installerOk();
+			assertThat(compter("SELECT count(*) FROM plugin_demandes.flyway_schema_history_demandes WHERE success AND type = 'SQL'"))
+				.isEqualTo(1);
+			assertThat(compter("SELECT count(*) FROM plugin_demandes.demande")).isEqualTo(avant);
+			assertThat(compter("SELECT count(*) FROM plugin_demandes.message")).isEqualTo(messagesAvant);
+			Plugin p2 = plugin();
+			en(U_P, P, "demandes.lire", "demandes.creer", "demandes.traiter");
+			assertThat(contenus(p2, p2.appeler(p2.depot("DemandeService"), "detailPartenaire", id)))
+				.contains("Nous passons demain.", "Finalement, ça recommence.");
+			assertThat(contrat.compterEnCours(C)).isEqualTo(2);
 		}
 		finally {
 			viderLesDemandes();

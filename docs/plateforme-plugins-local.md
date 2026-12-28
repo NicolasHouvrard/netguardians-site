@@ -122,6 +122,19 @@ Exemple : `DemandesContrat` (créer une demande, lister les dernières demandes 
 cours), fourni par le plugin `demandes` ; refus par `SecurityException` sans détail, saisie invalide par
 `IllegalArgumentException`, `limite` bornée à 50, canal de création limité à `TELEPHONE` ou `COURRIEL`.
 
+Un plugin peut aussi **consommer** les contrats fournis par le cœur. `PartenairePrincipalContrat.societeId()` (lecture
+seule, sans identité, utilisable hors requête et donc depuis un widget public anonyme) donne la société du partenaire
+principal du serveur, ou vide s'il n'y en a pas (aucun, choix ambigu ou partenaire bloqué) ; il ne lève jamais d'exception.
+Le plugin `demandes` s'en sert pour rattacher les demandes du formulaire web.
+
+### Droits livrés par migration
+
+Les droits d'un plugin (`demandes.lire`, `demandes.creer`, `demandes.traiter`, `demandes.client`) ne sont **pas** créés par le
+plugin : ils sont livrés par une migration du **cœur** (V40), qui les ajoute aux modèles de droits des nouveaux partenaires
+et clients et aux plafonds des sociétés existantes, sans rien retirer. Conséquence pour le déploiement : **déployer d'abord
+le cœur qui contient la migration, puis installer le jar du plugin** ; sans elle, personne n'a ces droits et le plugin
+refuse tout. Le détail est dans `plugins-demandes/README.md`.
+
 ### Contrat de la route
 
 - La route renvoie un **fragment HTML**, jamais un document complet.
