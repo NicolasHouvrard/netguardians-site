@@ -137,6 +137,8 @@ class ClientsPagesControllerTest {
 			.andExpect(model().attribute("fiche", f))
 			.andExpect(model().attribute("moduleActif", "clients"));
 		mvc.perform(get("/9/fiche").param("ok", "cree")).andExpect(model().attributeExists("succes"));
+		mvc.perform(get("/9/fiche").param("ok", "converti"))
+			.andExpect(model().attribute("succes", "Le client est maintenant un partenaire."));
 		mvc.perform(get("/9/fiche").param("ok", "<script>")).andExpect(model().attributeDoesNotExist("succes"));
 	}
 

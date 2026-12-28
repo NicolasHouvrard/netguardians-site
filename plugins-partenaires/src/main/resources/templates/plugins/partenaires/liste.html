@@ -9,13 +9,15 @@
         <h1 class="h4 mb-0">Partenaires</h1>
         <div class="d-flex gap-2">
             <a class="btn btn-outline-secondary" th:href="@{/p/partenaires/modele}">Modèle de droits</a>
-            <a class="btn btn-primary" th:href="@{/p/partenaires/nouveau}">Créer un partenaire</a>
         </div>
     </div>
+    <p class="text-muted">Un partenaire se crée depuis la fiche d'un de vos clients : ouvrez la fiche du client, puis
+        « En faire un partenaire ». Ici, l'interrupteur accorde ou retire à un partenaire le droit de créer lui-même des
+        partenaires.</p>
     <p class="text-muted" th:if="${#lists.isEmpty(partenaires)}">Aucun partenaire pour le moment.</p>
     <table class="table table-hover align-middle" th:unless="${#lists.isEmpty(partenaires)}">
         <thead>
-        <tr><th>Identifiant</th><th>SIREN</th><th>Raison sociale</th><th>État</th><th></th></tr>
+        <tr><th>Identifiant</th><th>SIREN</th><th>Raison sociale</th><th>État</th><th>Peut créer des partenaires</th><th></th></tr>
         </thead>
         <tbody>
         <tr th:each="p : ${partenaires}">
@@ -23,6 +25,14 @@
             <td th:text="${p.siren()}">123456789</td>
             <td th:text="${p.raisonSociale()}">Société</td>
             <td th:text="${p.etat()}">ACTIF</td>
+            <td>
+                <form method="post" th:action="@{/p/partenaires/{id}/creation(id=${p.societeId()})}" class="d-inline">
+                    <input type="hidden" name="autoriser" th:value="${!p.peutCreerPartenaires()}">
+                    <span th:text="${p.peutCreerPartenaires()} ? 'Oui' : 'Non'">Non</span>
+                    <button type="submit" class="btn btn-sm btn-outline-secondary"
+                            th:text="${p.peutCreerPartenaires()} ? 'Retirer' : 'Accorder'">Accorder</button>
+                </form>
+            </td>
             <td class="text-end">
                 <a class="btn btn-sm btn-outline-secondary"
                    th:href="@{/p/partenaires/{id}/clients(id=${p.societeId()})}">Clients</a>

@@ -138,6 +138,9 @@ class PluginPartenairesIT {
 	private AnnuaireClientsContrat annuaire;
 
 	@Autowired
+	private com.logicielpourtous.site.sdk.GestionPartenairesContrat gestion;
+
+	@Autowired
 	private TenantRepository tenants;
 
 	@Autowired
@@ -257,12 +260,17 @@ class PluginPartenairesIT {
 
 		String sirenNeuf = siren();
 		String emailNeuf = email();
+		// La création isolée n'existe plus : ni page, ni route d'envoi, même pour l'admin.
 		MockHttpServletRequestBuilder creation = post("/p/partenaires/").param("siren", sirenNeuf)
 				.param("raisonSociale", "Refuse SARL").param("email", emailNeuf).param("nom", "Zoe Refus");
-		mvc.perform(creation.with(user(gestionnaire)).with(csrf())).andExpect(status().isForbidden());
+		mvc.perform(creation.with(user(admin)).with(csrf())).andExpect(status().isNotFound());
+		mvc.perform(get("/p/partenaires/nouveau").with(user(admin))).andExpect(status().isNotFound());
 		// Le non-admin ne peut pas non plus modifier le modèle ni créer un client pour un partenaire.
 		mvc.perform(post("/p/partenaires/modele/ajouter").param("droit", "clients.exporter").with(user(gestionnaire))
 				.with(csrf())).andExpect(status().isForbidden());
+		// Interrupteur du droit de créer des partenaires : le Maître seul.
+		mvc.perform(post("/p/partenaires/" + societeIdPartenaire(sirenExistant) + "/creation").param("autoriser", "true")
+				.with(user(gestionnaire)).with(csrf())).andExpect(status().isForbidden());
 		mvc.perform(post("/p/partenaires/" + societeIdPartenaire(sirenExistant) + "/clients").param("siren", siren())
 				.param("email", email()).param("nom", "Refuse").with(user(gestionnaire)).with(csrf()))
 				.andExpect(status().isForbidden());
@@ -270,13 +278,13 @@ class PluginPartenairesIT {
 		// Anonyme : redirigé vers /login (GET comme POST), rien n'est écrit.
 		mvc.perform(get("/p/partenaires/liste")).andExpect(status().isFound())
 				.andExpect(header().string("Location", endsWith("/login")));
-		mvc.perform(post("/p/partenaires/").param("siren", sirenNeuf).param("raisonSociale", "Anon SARL")
-				.param("email", emailNeuf).param("nom", "Anon").with(csrf())).andExpect(status().isFound())
+		mvc.perform(post("/p/partenaires/modele/ajouter").param("droit", "clients.exporter").with(csrf()))
+				.andExpect(status().isFound())
 				.andExpect(header().string("Location", endsWith("/login")));
 
 		// L'admin lui-même : sans jeton CSRF, l'écriture est refusée par la chaîne de sécurité.
-		mvc.perform(post("/p/partenaires/").param("siren", sirenNeuf).param("raisonSociale", "Sans jeton SARL")
-				.param("email", emailNeuf).param("nom", "Sans Jeton").with(user(admin))).andExpect(status().isForbidden());
+		mvc.perform(post("/p/partenaires/" + societeIdPartenaire(sirenExistant) + "/creation").param("autoriser", "true")
+				.with(user(admin))).andExpect(status().isForbidden());
 		mvc.perform(post("/p/partenaires/modele/ajouter").param("droit", "clients.exporter").with(user(admin)))
 				.andExpect(status().isForbidden());
 
@@ -288,7 +296,7 @@ class PluginPartenairesIT {
 		// Pages de formulaire (comportement actuel documenté) : le non-admin obtient un formulaire VIDE, 200, sans donnée
 		// de partenaire ; l'anonyme est renvoyé au login.
 		long id = societeIdPartenaire(sirenExistant);
-		for (String url : new String[] { "/p/partenaires/nouveau", "/p/partenaires/" + id + "/clients/nouveau" }) {
+		for (String url : new String[] { "/p/partenaires/" + id + "/clients/nouveau" }) {
 			MockHttpServletResponse form = mvc.perform(get(url).with(user(gestionnaire))).andReturn().getResponse();
 			assertThat(form.getStatus()).as(url).isEqualTo(200);
 			assertThat(form.getContentAsString()).as(url).contains("<form").contains("name=\"email\"")
@@ -343,131 +351,9 @@ class PluginPartenairesIT {
 
 	// ---- (d) doublons et saisies invalides : rien n'est écrit --------------------------------------------------------
 
-	@Test
-	void d_doublons_et_saisies_invalides_donnent_409_ou_400_sans_rien_ecrire() throws Exception {
-		Map<String, String> p = creerPartenaire("Premier SARL", "Premier Manager", null);
-		Compteurs avant = compteurs();
-
-		// Même SIREN, autre e-mail : 409 avec message fixe.
-		MockHttpServletResponse r = envoyer(p.get("siren"), "Doublon SARL", email(), "Deux Deux");
-		assertThat(r.getStatus()).isEqualTo(409);
-		assertThat(r.getContentAsString()).contains("Ce SIREN est déjà enregistré.");
-		// Même e-mail, autre SIREN : 409.
-		r = envoyer(siren(), "Doublon Mail SARL", p.get("email"), "Trois Trois");
-		assertThat(r.getStatus()).isEqualTo(409);
-		assertThat(r.getContentAsString()).contains("Cette adresse e-mail est déjà utilisée : cochez");
-		// SIREN invalide, raison sociale trop longue : 400.
-		r = envoyer("123", "Invalide SARL", email(), "Quatre Quatre");
-		assertThat(r.getStatus()).isEqualTo(400);
-		assertThat(r.getContentAsString()).contains("SIREN invalide : 9 chiffres avec clé de contrôle correcte");
-		r = envoyer(siren(), "R".repeat(256), email(), "Cinq Cinq");
-		assertThat(r.getStatus()).isEqualTo(400);
-		assertThat(r.getContentAsString()).contains("Raison sociale obligatoire");
-
-		assertThat(compteurs()).isEqualTo(avant);
-	}
-
 	// ---- (d2) compte existant : rattachement explicite ou 409 sans rien écrire -------------------------------------------
 
-	@Test
-	void partenaire_cree_avec_le_compte_existant_de_l_admin() throws Exception {
-		// Profil réel de l'administrateur : UNE appartenance existante, dans le tenant du Maître, sans société.
-		jdbc.update("UPDATE appartenances SET societe_id = NULL WHERE user_id = ?", adminUser.getId());
-		Long appartenanceOrigine = jdbc.queryForObject("SELECT id FROM appartenances WHERE user_id = ?", Long.class,
-				adminUser.getId());
-		String sirenNeuf = siren();
-		long usersAvant = compter("users");
-		List<String> rolesAvant = rolesDe(adminUser.getEmail());
-		Map<String, Object> compteAvant = jdbc.queryForMap(
-				"SELECT tenant_id, full_name, password FROM users WHERE id = ?", adminUser.getId());
-
-		MockHttpServletResponse r = mvc.perform(post("/p/partenaires/").param("siren", sirenNeuf)
-				.param("raisonSociale", "Rattache SARL").param("email", adminUser.getEmail()).param("nom", "Admin Rattache")
-				.param("rattacherCompteExistant", "on").with(user(admin)).with(csrf())).andReturn().getResponse();
-		assertThat(r.getStatus()).isEqualTo(302);
-		assertThat(r.getHeader("Location")).endsWith("/p/partenaires/liste?ok=partenaire");
-
-		long societeId = societeIdPartenaire(sirenNeuf);
-		Long tenantPartenaire = jdbc.queryForObject("SELECT proprietaire_tenant_id FROM societes_identites WHERE id = ?",
-				Long.class, societeId);
-		assertThat(compter("users")).as("aucun nouvel utilisateur").isEqualTo(usersAvant);
-		assertThat(jdbc.queryForObject("SELECT count(*) FROM appartenances WHERE user_id = ?", Long.class,
-				adminUser.getId())).as("deux appartenances").isEqualTo(2L);
-		Long appartenancePartenaire = jdbc.queryForObject(
-				"SELECT id FROM appartenances WHERE user_id = ? AND societe_id = ?", Long.class, adminUser.getId(),
-				societeId);
-		assertThat(jdbc.queryForObject("SELECT tenant_id FROM appartenances WHERE id = ?", Long.class,
-				appartenancePartenaire)).isEqualTo(tenantPartenaire);
-		assertThat(jdbc.queryForList("SELECT r.name FROM appartenances_roles ar JOIN roles r ON r.id = ar.role_id "
-				+ "WHERE ar.appartenance_id = ?", String.class, appartenancePartenaire))
-				.containsExactly("ROLE_GESTIONNAIRE");
-		assertThat(jdbc.queryForMap("SELECT tenant_id, full_name, password FROM users WHERE id = ?", adminUser.getId()))
-				.isEqualTo(compteAvant);
-		assertThat(rolesDe(adminUser.getEmail())).containsExactlyInAnyOrderElementsOf(rolesAvant).contains("ROLE_ADMIN");
-
-		// Session : choix de la société du partenaire, puis de l'appartenance d'origine.
-		CustomUserDetails choixPartenaire = tx.execute(s -> (CustomUserDetails) detailsService
-				.charger(adminUser.getEmail(), appartenancePartenaire));
-		assertThat(choixPartenaire.selectionRequise()).isFalse();
-		assertThat(identiteDe(choixPartenaire).societeId()).isEqualTo(societeId);
-		CustomUserDetails choixOrigine = tx.execute(s -> (CustomUserDetails) detailsService
-				.charger(adminUser.getEmail(), appartenanceOrigine));
-		assertThat(identiteDe(choixOrigine).roles()).contains("ROLE_ADMIN");
-		// Sans choix : l'écran de choix de société est exigé (deux appartenances).
-		CustomUserDetails sansChoix = tx.execute(s -> (CustomUserDetails) detailsService.charger(adminUser.getEmail(),
-				null));
-		assertThat(sansChoix.selectionRequise()).isTrue();
-	}
-
-	@Test
-	void compte_sans_appartenance_donne_409_et_rien_n_est_ecrit() throws Exception {
-		jdbc.update("DELETE FROM appartenances_roles WHERE appartenance_id IN (SELECT id FROM appartenances WHERE user_id = ?)",
-				adminUser.getId());
-		jdbc.update("DELETE FROM appartenances WHERE user_id = ?", adminUser.getId());
-		Compteurs avant = compteurs();
-		String sirenNeuf = siren();
-
-		MockHttpServletResponse r = mvc.perform(post("/p/partenaires/").param("siren", sirenNeuf)
-				.param("raisonSociale", "Sans Societe SARL").param("email", adminUser.getEmail())
-				.param("nom", "Admin Sans Societe").param("rattacherCompteExistant", "on").with(user(admin)).with(csrf()))
-				.andReturn().getResponse();
-
-		assertThat(r.getStatus()).isEqualTo(409);
-		assertThat(r.getContentAsString()).contains("Ce compte n&#39;appartient à aucune société");
-		assertThat(compteurs()).isEqualTo(avant);
-		assertThat(jdbc.queryForObject("SELECT count(*) FROM societes_identites WHERE siren = ?", Long.class, sirenNeuf))
-				.isZero();
-	}
-
-	@Test
-	void adresse_existante_sans_la_case_donne_409_et_rien_n_est_ecrit() throws Exception {
-		Compteurs avant = compteurs();
-		String sirenNeuf = siren();
-		MockHttpServletResponse r = envoyer(sirenNeuf, "Sans Case SARL", adminUser.getEmail(), "Admin Sans Case");
-		assertThat(r.getStatus()).isEqualTo(409);
-		assertThat(r.getContentAsString()).contains("cochez");
-		assertThat(compteurs()).isEqualTo(avant);
-		assertThat(jdbc.queryForObject("SELECT count(*) FROM societes_identites WHERE siren = ?", Long.class, sirenNeuf))
-				.isZero();
-	}
-
 	// ---- (e) texte hostile : toujours échappé ----------------------------------------------------------------------
-
-	@Test
-	void e_le_texte_hostile_est_affiche_comme_du_texte_jamais_comme_une_balise() throws Exception {
-		Map<String, String> p = creerPartenaire(HOSTILE_RAISON, HOSTILE_NOM, null);
-
-		String liste = page("/p/partenaires/liste", admin);
-		assertThat(liste).contains("&lt;script&gt;alert(1)&lt;/script&gt;").doesNotContain("<script>alert(1)");
-
-		// Formulaire réaffiché (SIREN en doublon -> 409) : la saisie revient échappée.
-		MockHttpServletResponse r = envoyer(p.get("siren"), HOSTILE_RAISON, email(), HOSTILE_NOM);
-		assertThat(r.getStatus()).isEqualTo(409);
-		String form = r.getContentAsString();
-		tousLesFormulairesPortentLeJeton("formulaire réaffiché", form);
-		assertThat(form).contains("&lt;script&gt;alert(1)&lt;/script&gt;").contains("&quot;&gt;&lt;img src=x onerror=1&gt;")
-				.doesNotContain("<script>alert(1)").doesNotContain("<img src=x onerror=1>");
-	}
 
 	// ---- (f2) liste des clients d'un partenaire -----------------------------------------------------------------
 
@@ -605,6 +491,47 @@ class PluginPartenairesIT {
 		assertThat(modeleActuel()).containsExactly(dernier);
 	}
 
+	// ---- (j) conversion depuis la fiche client : routes gardées, liste explicative et interrupteur ---------------------
+
+	@Test
+	void j_la_conversion_est_gardee_et_la_liste_explique_la_conversion_avec_un_interrupteur_par_partenaire() throws Exception {
+		Map<String, String> p = creerPartenaire("Convertisseur SARL", "Convertisseur Manager", null);
+		long id = societeIdPartenaire(p.get("siren"));
+		Compteurs avant = compteurs();
+
+		// Sans société de session partenaire ni droit : 403 fixe, jamais une page de conversion, avec ou sans HTMX.
+		for (CustomUserDetails compte : List.of(gestionnaire, admin)) {
+			MockHttpServletResponse page = mvc.perform(get("/p/partenaires/convertir/" + id).with(user(compte))).andReturn()
+					.getResponse();
+			assertThat(page.getStatus()).isEqualTo(403);
+			assertThat(page.getContentAsString()).doesNotContain("name=\"raisonSociale\"").doesNotContain("Convertisseur SARL");
+			MockHttpServletResponse bouton = mvc.perform(get("/p/partenaires/convertir/" + id).header("HX-Request", "true")
+					.with(user(compte))).andReturn().getResponse();
+			assertThat(bouton.getStatus()).isEqualTo(403);
+			assertThat(bouton.getContentAsString()).doesNotContain("En faire un partenaire");
+			MockHttpServletResponse envoi = mvc.perform(post("/p/partenaires/convertir/" + id).param("email", email())
+					.param("nom", "Zoe").param("raisonSociale", "Acme").with(user(compte)).with(csrf())).andReturn()
+					.getResponse();
+			assertThat(envoi.getStatus()).isEqualTo(403);
+		}
+		mvc.perform(get("/p/partenaires/convertir/" + id)).andExpect(status().isFound())
+				.andExpect(header().string("Location", endsWith("/login")));
+		mvc.perform(post("/p/partenaires/convertir/" + id).param("email", email()).param("nom", "Zoe")
+				.param("raisonSociale", "Acme").with(user(admin))).andExpect(status().isForbidden());
+
+		// La liste ne propose plus de création isolée : texte d'aide et interrupteur (jeton CSRF vérifié par page()).
+		String liste = page("/p/partenaires/liste", admin);
+		assertThat(liste).contains("En faire un partenaire").contains("/p/partenaires/" + id + "/creation")
+				.doesNotContain("/p/partenaires/nouveau").doesNotContain("Créer un partenaire");
+
+		// Interrupteur : identifiant inconnu => 404 sans écriture ; valeur ambiguë => 400.
+		mvc.perform(post("/p/partenaires/999999999/creation").param("autoriser", "true").with(user(admin)).with(csrf()))
+				.andExpect(status().isNotFound());
+		mvc.perform(post("/p/partenaires/" + id + "/creation").param("autoriser", "peut-etre").with(user(admin)).with(csrf()))
+				.andExpect(status().isBadRequest());
+		assertThat(compteurs()).isEqualTo(avant);
+	}
+
 	// ---- (i) mise à jour à chaud puis désinstallation ----------------------------------------------------------------
 
 	@Test
@@ -612,16 +539,15 @@ class PluginPartenairesIT {
 		Map<String, String> p = creerPartenaire("Chaud Partenaire SARL", "Chaud Manager", null);
 		assertThat(page("/p/partenaires/liste", admin)).contains("Chaud Partenaire SARL");
 
-		Path v2 = JarPartenairesReel.deriver(RACINE.resolve("jar-" + UUID.randomUUID()), "1.2.0", "Partenaires V2");
+		Path v2 = JarPartenairesReel.deriver(RACINE.resolve("jar-" + UUID.randomUUID()), "1.3.0", "Partenaires V2");
 		installer(v2);
 
 		MockHttpServletResponse liste = mvc.perform(get("/p/partenaires/liste").with(user(admin))).andReturn()
 				.getResponse();
 		assertThat(liste.getStatus()).as("X-Plugin=" + liste.getHeader("X-Plugin") + " actifs=" + manager.actifs().keySet() + " corps=" + liste.getContentAsString()).isEqualTo(200);
-		assertThat(liste.getHeader("X-Plugin")).startsWith("partenaires@1.2.0#");
+		assertThat(liste.getHeader("X-Plugin")).startsWith("partenaires@1.3.0#");
 		assertThat(liste.getContentAsString()).contains("Chaud Partenaire SARL").contains("<body class=\"socle\">");
 		assertThat(page("/accueil", admin)).contains("Partenaires V2").contains("href=\"/p/partenaires/liste\"");
-		assertThat(page("/p/partenaires/nouveau", admin)).contains("<form");
 		assertThat(page("/p/partenaires/modele", admin)).contains("clients.creer");
 		assertThat(page("/p/partenaires/" + societeIdPartenaire(p.get("siren")) + "/clients/nouveau", admin))
 			.contains("<form");
@@ -642,24 +568,24 @@ class PluginPartenairesIT {
 	// ---- aides -------------------------------------------------------------------------------------------------------
 
 	/** POST du formulaire de création (en admin, avec jeton) : la réponse brute. */
-	private MockHttpServletResponse envoyer(String siren, String raisonSociale, String email, String nom) throws Exception {
-		return mvc.perform(post("/p/partenaires/").param("siren", siren).param("raisonSociale", raisonSociale)
-				.param("email", email).param("nom", nom).with(user(admin)).with(csrf())).andReturn().getResponse();
-	}
-
-	/** Crée un partenaire par la page (302 attendu) ; renvoie siren, email et nom utilisés. */
-	private Map<String, String> creerPartenaire(String raisonSociale, String nom, String tva) throws Exception {
+	/** Crée un partenaire par le contrat du cœur, en tant qu'admin du Maître (la création isolée n'a plus de page) ; renvoie siren, email et nom. */
+	private Map<String, String> creerPartenaire(String raisonSociale, String nom, String tva) {
 		String siren = siren();
 		String email = email();
-		MockHttpServletRequestBuilder req = post("/p/partenaires/").param("siren", siren)
-			.param("raisonSociale", raisonSociale)
-			.param("email", email)
-			.param("nom", nom);
-		if (tva != null) {
-			req = req.param("tva", tva);
+		try {
+			// contexte NEUF : ne jamais modifier celui du harnais de test (il fuirait vers les requêtes MockMvc suivantes)
+			var contexte = SecurityContextHolder.createEmptyContext();
+			contexte.setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+					admin, null, admin.getAuthorities()));
+			SecurityContextHolder.setContext(contexte);
+			var r = gestion.creerPartenaire(
+					new com.logicielpourtous.site.sdk.GestionPartenairesContrat.CreationPartenaire(siren, tva, raisonSociale,
+							email, nom));
+			assertThat(r.issue()).isEqualTo("CREE");
 		}
-		mvc.perform(req.with(user(admin)).with(csrf())).andExpect(status().isFound())
-				.andExpect(header().string("Location", endsWith("/p/partenaires/liste?ok=partenaire")));
+		finally {
+			SecurityContextHolder.clearContext();
+		}
 		return Map.of("siren", siren, "email", email, "nom", nom);
 	}
 

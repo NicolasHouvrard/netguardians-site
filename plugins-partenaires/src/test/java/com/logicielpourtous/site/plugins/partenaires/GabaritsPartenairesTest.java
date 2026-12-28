@@ -1,11 +1,16 @@
 package com.logicielpourtous.site.plugins.partenaires;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.InputStream;
+import com.logicielpourtous.site.sdk.ConformiteContribution;
+import com.logicielpourtous.site.sdk.Emplacements;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -16,7 +21,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class GabaritsPartenairesTest {
 
 	@ParameterizedTest
-	@ValueSource(strings = { "liste", "partenaire-form", "client-form", "modele", "refuse", "erreur", "clients" })
+	@ValueSource(strings = { "liste", "client-form", "modele", "refuse", "erreur", "clients", "convertir", "convertir-refuse" })
 	void gabaritConforme(String vue) throws Exception {
 		String chemin = "/templates/plugins/partenaires/" + vue + ".html";
 		String html;
@@ -38,7 +43,7 @@ class GabaritsPartenairesTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "partenaire-form", "client-form" })
+	@ValueSource(strings = { "client-form" })
 	void champSirenAssezLongPourLesEspaces(String vue) throws Exception {
 		try (InputStream in = getClass().getResourceAsStream("/templates/plugins/partenaires/" + vue + ".html")) {
 			String html = new String(in.readAllBytes(), StandardCharsets.UTF_8);
@@ -49,7 +54,7 @@ class GabaritsPartenairesTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "partenaire-form", "client-form" })
+	@ValueSource(strings = { "client-form" })
 	void formulairesAfficheLesErreursParChamp(String vue) throws Exception {
 		try (InputStream in = getClass().getResourceAsStream("/templates/plugins/partenaires/" + vue + ".html")) {
 			String html = new String(in.readAllBytes(), StandardCharsets.UTF_8);
@@ -85,17 +90,52 @@ class GabaritsPartenairesTest {
 		}
 	}
 
-	@Test
-	void formulairePartenaireContientLaCaseDecocheeParDefautEtGardeSonEtat() throws Exception {
-		try (InputStream in = getClass().getResourceAsStream("/templates/plugins/partenaires/partenaire-form.html")) {
-			String html = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-			Matcher m = Pattern.compile("<input[^>]*name=\"rattacherCompteExistant\"[^>]*>").matcher(html);
-			assertTrue(m.find(), "case rattacherCompteExistant absente");
-			assertTrue(m.group().contains("type=\"checkbox\""));
-			assertFalse(m.group().matches("(?s).*\schecked(\s|=|/|>).*"), "ne doit pas etre cochee en dur");
-			assertTrue(m.group().contains("th:checked=\"${saisie['rattacherCompteExistant'] != null}\""));
-			assertTrue(html.contains("Rattacher le compte existant si cette adresse a déjà un compte"));
+	private static String lire(String vue) throws Exception {
+		try (InputStream in = GabaritsPartenairesTest.class.getResourceAsStream("/templates/plugins/partenaires/" + vue + ".html")) {
+			assertNotNull(in, vue + " absent");
+			return new String(in.readAllBytes(), StandardCharsets.UTF_8);
 		}
+	}
+
+	@Test
+	void leFormulaireDeCreationIsoleeEstSupprimeEtPlusAucunLienNyMene() throws Exception {
+		assertNull(GabaritsPartenairesTest.class.getResource("/templates/plugins/partenaires/partenaire-form.html"));
+		for (String vue : new String[] { "liste", "clients", "client-form", "modele", "refuse", "erreur", "convertir", "convertir-refuse" }) {
+			assertFalse(lire(vue).contains("/p/partenaires/nouveau"), vue);
+			assertFalse(lire(vue).contains("Créer un partenaire"), vue);
+		}
+	}
+
+	@Test
+	void laListeExpliqueLaConversionEtPorteUnInterrupteurParPartenaire() throws Exception {
+		String html = lire("liste");
+		assertTrue(html.contains("En faire un partenaire"), "texte d'aide : la fiche client propose la conversion");
+		assertTrue(html.contains("peutCreerPartenaires()"));
+		assertTrue(html.contains("/creation(id=${p.societeId()})"));
+		assertTrue(html.contains("name=\"autoriser\""));
+		assertFalse(html.contains("th:utext"));
+	}
+
+	@Test
+	void leBoutonEstUnFragmentConformeAuContratDesContributions() throws Exception {
+		String html = lire("ext-bouton");
+		assertEquals(List.of(), ConformiteContribution.violations(html, Emplacements.Type.BOUTONS));
+		for (String vue : new String[] { "ext-introuvable", "ext-refuse" }) {
+			assertEquals(List.of(), ConformiteContribution.violations(lire(vue), null), vue);
+		}
+	}
+
+	@Test
+	void laPageDeConversionPostParThActionEtSansChampDePartenaire() throws Exception {
+		String html = lire("convertir");
+		assertTrue(html.contains("th:action=\"@{/p/partenaires/convertir/{id}(id=${clientId})}\""));
+		for (String champ : new String[] { "email", "nom", "raisonSociale" }) {
+			assertTrue(html.contains("name=\"" + champ + "\""), champ);
+		}
+		assertFalse(html.toLowerCase().contains("name=\"partenaire"));
+		assertFalse(html.toLowerCase().contains("type=\"hidden\""));
+		// seul th:text / th:value : jamais de HTML non echappe
+		assertFalse(html.contains("th:utext"));
 	}
 
 }

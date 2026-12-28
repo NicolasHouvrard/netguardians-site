@@ -337,7 +337,11 @@ public class ClientsPagesController {
 	}
 
 	private static String succes(String ok) {
-		return "cree".equals(ok) ? "Client créé." : null;
+		return switch (ok == null ? "" : ok) {
+			case "cree" -> "Client créé.";
+			case "converti" -> "Le client est maintenant un partenaire.";
+			default -> null;
+		};
 	}
 
 }

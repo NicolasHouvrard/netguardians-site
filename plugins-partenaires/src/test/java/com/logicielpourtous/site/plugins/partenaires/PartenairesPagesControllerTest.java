@@ -18,9 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.logicielpourtous.site.sdk.AnnuaireClientsContrat.CreationClient;
 import com.logicielpourtous.site.sdk.AnnuaireClientsContrat.ResultatCreation;
 import com.logicielpourtous.site.sdk.GestionPartenairesContrat;
-import com.logicielpourtous.site.sdk.GestionPartenairesContrat.CreationPartenaire;
 import com.logicielpourtous.site.sdk.GestionPartenairesContrat.PartenaireResume;
-import com.logicielpourtous.site.sdk.GestionPartenairesContrat.ResultatPartenaire;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,21 +45,6 @@ class PartenairesPagesControllerTest {
 		View vide = (m, rq, rs) -> {
 		};
 		mvc = MockMvcBuilders.standaloneSetup(new PartenairesPagesController(contrat)).setViewResolvers((nom, loc) -> nom.startsWith("redirect:") ? new org.springframework.web.servlet.view.RedirectView(nom.substring(9)) : vide).build();
-	}
-
-	private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder pOk(String... surcharges) {
-		java.util.Map<String, String> p = new java.util.LinkedHashMap<>(java.util.Map.of("siren", "732829320", "tva", "FR44732829320",
-				"raisonSociale", "Acme", "email", "a@b.fr", "nom", "Jean"));
-		for (int i = 0; i < surcharges.length; i += 2) {
-			p.put(surcharges[i], surcharges[i + 1]);
-		}
-		var r = post("/");
-		p.forEach((k, v) -> {
-			if (v != null) {
-				r.param(k, v);
-			}
-		});
-		return r;
 	}
 
 	private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder cOk(long id,
@@ -98,101 +81,87 @@ class PartenairesPagesControllerTest {
 	void okConnuDonneUnMessageFixeEtOkInconnuAucun() throws Exception {
 		when(contrat.listerPartenaires()).thenReturn(List.of());
 		mvc.perform(get("/liste").param("ok", "client")).andExpect(model().attributeExists("succes"));
-		mvc.perform(get("/liste").param("ok", "partenaire")).andExpect(model().attributeExists("succes"));
+		mvc.perform(get("/liste").param("ok", "creation")).andExpect(model().attributeExists("succes"));
+		mvc.perform(get("/liste").param("ok", "partenaire")).andExpect(model().attributeDoesNotExist("succes"));
 		mvc.perform(get("/liste").param("ok", "<script>")).andExpect(model().attributeDoesNotExist("succes"));
 		mvc.perform(get("/liste")).andExpect(model().attributeDoesNotExist("succes"));
 	}
 
 	// (b) creation partenaire
 
+	// la creation isolee d'un partenaire n'existe plus : un partenaire naît de la conversion d'un client
+
 	@Test
-	void creerPartenaireCreeRedirige() throws Exception {
-		when(contrat.creerPartenaire(any())).thenReturn(new ResultatPartenaire("CREE", 5L));
-		mvc.perform(post("/").param("siren", "732829320")
-			.param("tva", "FR44732829320")
-			.param("raisonSociale", "Acme")
-			.param("email", "a@b.fr")
-			.param("nom", "Jean"))
-			.andExpect(status().is3xxRedirection())
-			.andExpect(redirectedUrl("/p/partenaires/liste?ok=partenaire"));
-		ArgumentCaptor<CreationPartenaire> c = ArgumentCaptor.forClass(CreationPartenaire.class);
-		verify(contrat).creerPartenaire(c.capture());
-		assertEquals(new CreationPartenaire("732829320", "FR44732829320", "Acme", "a@b.fr", "Jean"), c.getValue());
+	void laRouteDeCreationIsoleeNExisteQuePlus() throws Exception {
+		mvc.perform(get("/nouveau")).andExpect(status().isNotFound());
+		mvc.perform(post("/").param("siren", "732829320").param("raisonSociale", "Acme").param("email", "a@b.fr").param("nom", "Jean"))
+			.andExpect(status().isNotFound());
+		verifyNoInteractions(contrat);
+	}
+
+	// interrupteur : droit de creer des partenaires (le Maitre seul : garde du contrat)
+
+	@Test
+	void interrupteurAccordeEtRetireAvecLIdentifiantDuChemin() throws Exception {
+		mvc.perform(post("/42/creation").param("autoriser", "true").param("partenaireSocieteId", "999"))
+			.andExpect(redirectedUrl("/p/partenaires/liste?ok=creation"));
+		mvc.perform(post("/42/creation").param("autoriser", "false")).andExpect(redirectedUrl("/p/partenaires/liste?ok=creation"));
+		verify(contrat).autoriserCreationPartenaires(42L, true);
+		verify(contrat).autoriserCreationPartenaires(42L, false);
+		verify(contrat, org.mockito.Mockito.times(2)).autoriserCreationPartenaires(any(), org.mockito.ArgumentMatchers.anyBoolean());
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "SIREN_DEJA_CONNU", "EMAIL_DEJA_UTILISE" })
-	void doublonsDonnent409AvecSaisieEtMessageFixe(String issue) throws Exception {
-		when(contrat.creerPartenaire(any())).thenReturn(new ResultatPartenaire(issue, null));
-		mvc.perform(pOk("raisonSociale", "<b>X</b>"))
-			.andExpect(status().isConflict())
-			.andExpect(view().name(V + "partenaire-form"))
-			.andExpect(model().attributeExists("erreur"))
-			.andExpect(model().attribute("saisie", org.hamcrest.Matchers.hasEntry("siren", "732829320")))
-			.andExpect(model().attribute("saisie", org.hamcrest.Matchers.hasEntry("raisonSociale", "<b>X</b>")));
-	}
-
-	@Test
-	void la_case_cochee_transmet_true_au_contrat_et_decochee_false() throws Exception {
-		when(contrat.creerPartenaire(any())).thenReturn(new ResultatPartenaire("CREE", 5L));
-		mvc.perform(pOk("rattacherCompteExistant", "on")).andExpect(status().is3xxRedirection());
-		mvc.perform(pOk()).andExpect(status().is3xxRedirection());
-		mvc.perform(pOk("rattacherCompteExistant", "false")).andExpect(status().is3xxRedirection());
-		ArgumentCaptor<CreationPartenaire> c = ArgumentCaptor.forClass(CreationPartenaire.class);
-		verify(contrat, org.mockito.Mockito.times(3)).creerPartenaire(c.capture());
-		assertEquals(true, c.getAllValues().get(0).rattacherCompteExistant());
-		assertEquals(false, c.getAllValues().get(1).rattacherCompteExistant());
-		assertEquals(false, c.getAllValues().get(2).rattacherCompteExistant());
-	}
-
-	@Test
-	void message_d_adresse_deja_utilisee_dit_de_cocher_la_case() throws Exception {
-		when(contrat.creerPartenaire(any())).thenReturn(new ResultatPartenaire("EMAIL_DEJA_UTILISE", null));
-		mvc.perform(pOk("rattacherCompteExistant", "on"))
-			.andExpect(status().isConflict())
-			.andExpect(model().attribute("erreur",
-					"Cette adresse e-mail est déjà utilisée : cochez « Rattacher le compte existant » pour en faire le manager de ce partenaire."))
-			.andExpect(model().attribute("saisie", org.hamcrest.Matchers.hasEntry("rattacherCompteExistant", "on")));
-	}
-
-	@Test
-	void compte_sans_societe_donne_409_texte_fixe_et_garde_la_saisie_et_la_case() throws Exception {
-		when(contrat.creerPartenaire(any())).thenReturn(new ResultatPartenaire("COMPTE_SANS_SOCIETE", null));
-		mvc.perform(pOk("rattacherCompteExistant", "on"))
-			.andExpect(status().isConflict())
-			.andExpect(view().name(V + "partenaire-form"))
-			.andExpect(model().attribute("erreur",
-					"Ce compte n'appartient à aucune société : il ne peut pas être rattaché comme manager."))
-			.andExpect(model().attribute("saisie", org.hamcrest.Matchers.hasEntry("rattacherCompteExistant", "on")))
-			.andExpect(model().attribute("saisie", org.hamcrest.Matchers.hasEntry("siren", "732829320")));
-	}
-
-	@Test
-	void demandeInvalideDonne400SansDetailInterne() throws Exception {
-		when(contrat.creerPartenaire(any())).thenThrow(new IllegalArgumentException("Le SIREN est invalide."));
-		var r = mvc.perform(pOk())
-			.andExpect(status().isBadRequest())
-			.andExpect(view().name(V + "partenaire-form"))
-			.andReturn();
-		assertEquals("Le SIREN est invalide.", r.getModelAndView().getModel().get("erreur"));
-	}
-
-	@Test
-	void issueInattendueDonne500() throws Exception {
-		when(contrat.creerPartenaire(any())).thenReturn(new ResultatPartenaire("???", null));
-		mvc.perform(pOk()).andExpect(status().isInternalServerError()).andExpect(view().name(V + "erreur"));
-	}
-
-	@Test
-	void nouveauAfficheLeFormulaire() throws Exception {
-		mvc.perform(get("/nouveau")).andExpect(status().isOk()).andExpect(view().name(V + "partenaire-form"));
+	@ValueSource(strings = { "", "oui", "TRUE", "1", "on" })
+	void interrupteurRefuseUneValeurAmbigue(String valeur) throws Exception {
+		mvc.perform(post("/42/creation").param("autoriser", valeur)).andExpect(status().isBadRequest());
+		mvc.perform(post("/42/creation")).andExpect(status().isBadRequest());
 		verifyNoInteractions(contrat);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "abc", "1;2", "0", "1234567890123456", "-1", "1.5" })
+	void interrupteurIdentifiantInvalide404SansContrat(String id) throws Exception {
+		mvc.perform(post("/" + id + "/creation").param("autoriser", "true")).andExpect(status().isNotFound());
+		verifyNoInteractions(contrat);
+	}
+
+	@Test
+	void interrupteurReserveAuMaitreParLeContrat() throws Exception {
+		org.mockito.Mockito.doThrow(new SecurityException("detail-secret")).when(contrat)
+			.autoriserCreationPartenaires(any(), org.mockito.ArgumentMatchers.anyBoolean());
+		var r = mvc.perform(post("/42/creation").param("autoriser", "true"))
+			.andExpect(status().isForbidden())
+			.andExpect(view().name(V + "refuse"))
+			.andReturn();
+		assertFalse(r.getResponse().getContentAsString().contains("detail-secret"));
+	}
+
+	@Test
+	void interrupteurPartenaireInconnuDonne404EtOperationRefuseeDonne409SansDetail() throws Exception {
+		org.mockito.Mockito.doThrow(new IllegalArgumentException("detail-secret")).when(contrat).autoriserCreationPartenaires(42L, true);
+		var inconnu = mvc.perform(post("/42/creation").param("autoriser", "true")).andExpect(status().isNotFound()).andReturn();
+		assertFalse(inconnu.getModelAndView().getModel().toString().contains("detail-secret"));
+		org.mockito.Mockito.doThrow(new IllegalStateException("detail-secret")).when(contrat).autoriserCreationPartenaires(43L, true);
+		when(contrat.listerPartenaires()).thenReturn(List.of());
+		var refus = mvc.perform(post("/43/creation").param("autoriser", "true"))
+			.andExpect(status().isConflict())
+			.andExpect(view().name(V + "liste"))
+			.andExpect(model().attributeExists("erreur"))
+			.andReturn();
+		assertFalse(refus.getModelAndView().getModel().toString().contains("detail-secret"));
+	}
+
+	@Test
+	void listeOkCreationDonneUnMessageFixe() throws Exception {
+		when(contrat.listerPartenaires()).thenReturn(List.of());
+		mvc.perform(get("/liste").param("ok", "creation")).andExpect(model().attributeExists("succes"));
 	}
 
 	// (c) refus et erreurs
 
 	private ResultActions[] toutesLesRoutes() throws Exception {
-		return new ResultActions[] { mvc.perform(get("/liste")), mvc.perform(pOk()),
+		return new ResultActions[] { mvc.perform(get("/liste")), mvc.perform(post("/12/creation").param("autoriser", "true")),
 				mvc.perform(cOk(12)), mvc.perform(get("/modele")),
 				mvc.perform(post("/modele/ajouter").param("droit", "clients.exporter")),
 				mvc.perform(post("/modele/retirer").param("droit", "clients.exporter")), mvc.perform(get("/12/clients")) };
@@ -200,7 +169,7 @@ class PartenairesPagesControllerTest {
 
 	private void toutLeContratLeve(RuntimeException e) {
 		when(contrat.listerPartenaires()).thenThrow(e);
-		when(contrat.creerPartenaire(any())).thenThrow(e);
+		org.mockito.Mockito.doThrow(e).when(contrat).autoriserCreationPartenaires(any(), org.mockito.ArgumentMatchers.anyBoolean());
 		when(contrat.creerClientPourPartenaire(any())).thenThrow(e);
 		when(contrat.modeleDroits()).thenThrow(e);
 		when(contrat.listerClientsDuPartenaire(org.mockito.ArgumentMatchers.anyLong())).thenThrow(e);
@@ -406,84 +375,7 @@ class PartenairesPagesControllerTest {
 		assertEquals(new CreationClient(42L, true, null, null, false, "c@d.fr", "Zoe"), c.getValue());
 	}
 
-	@Test
-	void tvaPartenaireVideTransmetNull() throws Exception {
-		when(contrat.creerPartenaire(any())).thenReturn(new ResultatPartenaire("CREE", 5L));
-		mvc.perform(post("/").param("siren", "732829320")
-			.param("tva", "")
-			.param("raisonSociale", "Acme")
-			.param("email", "a@b.fr")
-			.param("nom", "Jean")).andExpect(redirectedUrl("/p/partenaires/liste?ok=partenaire"));
-		ArgumentCaptor<CreationPartenaire> c = ArgumentCaptor.forClass(CreationPartenaire.class);
-		verify(contrat).creerPartenaire(c.capture());
-		assertEquals(new CreationPartenaire("732829320", null, "Acme", "a@b.fr", "Jean"), c.getValue());
-	}
-
 	// validation par champ dans le plugin : le contrat n'est pas appele
-
-	private void refuseChampPartenaire(String champ, String valeur) throws Exception {
-		var r = mvc.perform(pOk(champ, valeur))
-			.andExpect(status().isBadRequest())
-			.andExpect(view().name(V + "partenaire-form"))
-			.andReturn();
-		@SuppressWarnings("unchecked")
-		java.util.Map<String, String> e = (java.util.Map<String, String>) r.getModelAndView().getModel().get("erreursChamps");
-		org.junit.jupiter.api.Assertions.assertNotNull(e, champ + "=" + valeur);
-		org.junit.jupiter.api.Assertions.assertTrue(e.containsKey(champ), champ + "=" + valeur + " -> " + e);
-		org.junit.jupiter.api.Assertions.assertEquals(1, e.size(), e.toString());
-		org.junit.jupiter.api.Assertions.assertTrue(r.getModelAndView().getModel().containsKey("saisie"));
-		verifyNoInteractions(contrat);
-	}
-
-	@ParameterizedTest
-	@ValueSource(strings = { "123456789", "12", "abcdefghi", "7328293201", "", "   " })
-	void sirenPartenaireInvalide(String v) throws Exception {
-		refuseChampPartenaire("siren", v);
-	}
-
-	@ParameterizedTest
-	@ValueSource(strings = { "", "  ", "a@@b.fr", "a b@c.fr", "@b.fr", "a@", "ab.fr" })
-	void emailPartenaireInvalide(String v) throws Exception {
-		refuseChampPartenaire("email", v);
-	}
-
-	@Test
-	void emailPartenaireTropLong() throws Exception {
-		refuseChampPartenaire("email", "a".repeat(251) + "@b.fr");
-	}
-
-	@ParameterizedTest
-	@ValueSource(strings = { "", "   " })
-	void nomEtRaisonSocialePartenaireVides(String v) throws Exception {
-		refuseChampPartenaire("nom", v);
-		org.mockito.Mockito.clearInvocations(contrat);
-		refuseChampPartenaire("raisonSociale", v);
-	}
-
-	@Test
-	void nomEtRaisonSocialePartenaireTropLongs() throws Exception {
-		refuseChampPartenaire("nom", "a".repeat(256));
-		refuseChampPartenaire("raisonSociale", "a".repeat(256));
-	}
-
-	@Test
-	void sirenAvecEspacesAccepteEtTransmisSansEspaces() throws Exception {
-		when(contrat.creerPartenaire(any())).thenReturn(new ResultatPartenaire("CREE", 5L));
-		mvc.perform(pOk("siren", "732 829 320", "nom", "a".repeat(255)))
-			.andExpect(redirectedUrl("/p/partenaires/liste?ok=partenaire"));
-		ArgumentCaptor<CreationPartenaire> c = ArgumentCaptor.forClass(CreationPartenaire.class);
-		verify(contrat).creerPartenaire(c.capture());
-		assertEquals("732829320", c.getValue().siren());
-	}
-
-	@Test
-	void plusieursChampsInvalidesSontTousSignales() throws Exception {
-		var r = mvc.perform(pOk("siren", "1", "email", "x", "nom", "")).andExpect(status().isBadRequest()).andReturn();
-		java.util.Map<?, ?> e = (java.util.Map<?, ?>) r.getModelAndView().getModel().get("erreursChamps");
-		assertEquals(Set.of("siren", "email", "nom"), e.keySet());
-		assertEquals("SIREN invalide : 9 chiffres avec clé de contrôle correcte", e.get("siren"));
-		verifyNoInteractions(contrat);
-	}
 
 	private void refuseChampClient(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder req,
 			String champ) throws Exception {
@@ -529,30 +421,10 @@ class PartenairesPagesControllerTest {
 	void messageNoyauVideOuTropLongRepliSurLeTexteGenerique() throws Exception {
 		for (IllegalArgumentException e : List.of(new IllegalArgumentException((String) null),
 				new IllegalArgumentException("  "), new IllegalArgumentException("x".repeat(201)))) {
-			org.mockito.Mockito.doThrow(e).when(contrat).creerPartenaire(any());
-			var r = mvc.perform(pOk()).andExpect(status().isBadRequest()).andReturn();
+			org.mockito.Mockito.doThrow(e).when(contrat).creerClientPourPartenaire(any());
+			var r = mvc.perform(cOk(42)).andExpect(status().isBadRequest()).andReturn();
 			assertEquals("Données invalides : vérifiez les champs saisis.", r.getModelAndView().getModel().get("erreur"));
 		}
-	}
-
-	@Test
-	void tvaIncoherenteAvecLeSirenRefusee() throws Exception {
-		refuseChampPartenaire("tva", "FR00732829320");
-		var r = mvc.perform(pOk("tva", "DE123456789")).andExpect(status().isBadRequest()).andReturn();
-		assertEquals("Le numéro de TVA ne correspond pas au SIREN.",
-				((java.util.Map<?, ?>) r.getModelAndView().getModel().get("erreursChamps")).get("tva"));
-		verifyNoInteractions(contrat);
-	}
-
-	@Test
-	void tvaNormaliseeEtVideDonneNull() throws Exception {
-		when(contrat.creerPartenaire(any())).thenReturn(new ResultatPartenaire("CREE", 5L));
-		mvc.perform(pOk("tva", "fr 44.732-829-320")).andExpect(status().is3xxRedirection());
-		mvc.perform(pOk("tva", " ")).andExpect(status().is3xxRedirection());
-		ArgumentCaptor<CreationPartenaire> c = ArgumentCaptor.forClass(CreationPartenaire.class);
-		verify(contrat, org.mockito.Mockito.times(2)).creerPartenaire(c.capture());
-		assertEquals("FR44732829320", c.getAllValues().get(0).tva());
-		assertEquals(null, c.getAllValues().get(1).tva());
 	}
 
 	@Test

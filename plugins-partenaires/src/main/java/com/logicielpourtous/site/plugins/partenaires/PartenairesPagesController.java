@@ -3,8 +3,6 @@ package com.logicielpourtous.site.plugins.partenaires;
 import com.logicielpourtous.site.sdk.AnnuaireClientsContrat.CreationClient;
 import com.logicielpourtous.site.sdk.AnnuaireClientsContrat.ResultatCreation;
 import com.logicielpourtous.site.sdk.GestionPartenairesContrat;
-import com.logicielpourtous.site.sdk.GestionPartenairesContrat.CreationPartenaire;
-import com.logicielpourtous.site.sdk.GestionPartenairesContrat.ResultatPartenaire;
 import com.logicielpourtous.site.sdk.ManifestePlugin;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
@@ -42,15 +40,12 @@ public class PartenairesPagesController {
 	private static final String BASE = "/p/partenaires";
 	private static final Pattern IDENTIFIANT = Pattern.compile("^[0-9]{1,15}$");
 
-	private static final String MSG_SIREN = "Ce SIREN est déjà enregistré.";
-	private static final String MSG_EMAIL_PARTENAIRE = "Cette adresse e-mail est déjà utilisée : cochez « Rattacher le compte existant » pour en faire le manager de ce partenaire.";
-	private static final String MSG_COMPTE_SANS_SOCIETE = "Ce compte n'appartient à aucune société : il ne peut pas être rattaché comme manager.";
 	private static final String MSG_CLIENT_CONNU = "société déjà connue, une demande d'accès a été envoyée à son manager";
 	private static final String MSG_CLIENT_EMAIL = "cette adresse e-mail est déjà utilisée";
 	private static final String MSG_SIREN_INVALIDE = "SIREN invalide : 9 chiffres avec clé de contrôle correcte";
 	private static final String MSG_EMAIL_INVALIDE = "Adresse e-mail invalide (255 caractères au plus, un seul @, sans espace)";
 	private static final String MSG_NOM = "Nom obligatoire (255 caractères au plus)";
-	private static final String MSG_RAISON = "Raison sociale obligatoire (255 caractères au plus)";
+	private static final String MSG_INTERRUPTEUR = "Opération refusée : le partenaire parent doit déjà avoir ce droit.";
 	private static final String MSG_TVA = "Le numéro de TVA ne correspond pas au SIREN.";
 	private static final String MSG_INVALIDE = "Données invalides : vérifiez les champs saisis.";
 	private static final String MSG_DROIT = "Droit invalide, ou modèle qui deviendrait vide.";
@@ -72,63 +67,41 @@ public class PartenairesPagesController {
 
 	// ---- partenaire
 
-	@GetMapping("/nouveau")
-	public String nouveau(Model model) {
-		habiller(model, "Créer un partenaire", null);
-		model.addAttribute("saisie", Map.of());
-		model.addAttribute("erreursChamps", Map.of());
-		return V + "partenaire-form";
-	}
-
-	@PostMapping("/")
-	public ModelAndView creerPartenaire(@RequestParam(name = "siren", required = false) String siren,
-			@RequestParam(name = "tva", required = false) String tva,
-			@RequestParam(name = "raisonSociale", required = false) String raisonSociale,
-			@RequestParam(name = "email", required = false) String email,
-			@RequestParam(name = "nom", required = false) String nom,
-			@RequestParam(name = "rattacherCompteExistant", required = false) String rattacher) {
-		boolean rattacherCompte = rattacher != null && !rattacher.isBlank() && !"false".equalsIgnoreCase(rattacher);
-		Map<String, String> saisie = new LinkedHashMap<>();
-		saisie.put("siren", siren);
-		saisie.put("tva", tva);
-		saisie.put("raisonSociale", raisonSociale);
-		saisie.put("email", email);
-		saisie.put("nom", nom);
-		saisie.put("rattacherCompteExistant", rattacherCompte ? "on" : null);
-		Map<String, String> erreurs = new LinkedHashMap<>();
-		String sirenNormalise = verifierSiren(siren, true, erreurs);
-		String tvaNormalisee = verifierTva(tva, sirenNormalise, erreurs);
-		verifierTexte("raisonSociale", raisonSociale, MSG_RAISON, erreurs);
-		verifierEmail(email, erreurs);
-		verifierTexte("nom", nom, MSG_NOM, erreurs);
-		if (!erreurs.isEmpty()) {
-			return refus("partenaire-form", "Créer un partenaire", saisie, erreurs, null);
+	/**
+	 * Interrupteur du droit « creer des partenaires » d'un partenaire. Reserve au Maitre : la garde est celle du contrat
+	 * (SecurityException => 403 fixe). L'identifiant vient du chemin seul ; la valeur est « true » ou « false » exactement.
+	 */
+	@PostMapping("/{partenaireId}/creation")
+	public ModelAndView interrupteurCreation(@PathVariable("partenaireId") String partenaireId,
+			HttpServletRequest requete, @RequestParam(name = "autoriser", required = false) String autoriser) {
+		if (!valide(partenaireId, requete)) {
+			return introuvable();
 		}
-		ResultatPartenaire r;
+		if (!"true".equals(autoriser) && !"false".equals(autoriser)) {
+			ModelAndView mav = new ModelAndView(V + "erreur");
+			mav.setStatus(HttpStatus.BAD_REQUEST);
+			mav.addObject("titre", "Erreur");
+			mav.addObject("moduleActif", "partenaires");
+			return mav;
+		}
 		try {
-			r = contrat.creerPartenaire(new CreationPartenaire(sirenNormalise, tvaNormalisee, raisonSociale, email, nom,
-					rattacherCompte));
+			contrat.autoriserCreationPartenaires(Long.parseLong(partenaireId), "true".equals(autoriser));
 		}
 		catch (IllegalArgumentException e) {
-			return formulaire("partenaire-form", "Créer un partenaire", saisie, messageNoyau(e), HttpStatus.BAD_REQUEST,
-					null);
+			JOURNAL.log(Level.WARNING, "Partenaire introuvable pour l'interrupteur de creation : {0}", e.getMessage());
+			return introuvable();
 		}
-		String issue = r == null ? null : r.issue();
-		if ("CREE".equals(issue)) {
-			return new ModelAndView("redirect:" + BASE + "/liste?ok=partenaire");
+		catch (IllegalStateException e) {
+			JOURNAL.log(Level.WARNING, "Interrupteur de creation refuse : {0}", e.getMessage());
+			ModelAndView mav = new ModelAndView(V + "liste");
+			mav.setStatus(HttpStatus.CONFLICT);
+			mav.addObject("partenaires", contrat.listerPartenaires());
+			mav.addObject("titre", "Partenaires");
+			mav.addObject("moduleActif", "partenaires");
+			mav.addObject("erreur", MSG_INTERRUPTEUR);
+			return mav;
 		}
-		if ("SIREN_DEJA_CONNU".equals(issue)) {
-			return formulaire("partenaire-form", "Créer un partenaire", saisie, MSG_SIREN, HttpStatus.CONFLICT, null);
-		}
-		if ("EMAIL_DEJA_UTILISE".equals(issue)) {
-			return formulaire("partenaire-form", "Créer un partenaire", saisie, MSG_EMAIL_PARTENAIRE,
-					HttpStatus.CONFLICT, null);
-		}
-		if ("COMPTE_SANS_SOCIETE".equals(issue)) {
-			return formulaire("partenaire-form", "Créer un partenaire", saisie, MSG_COMPTE_SANS_SOCIETE,
-					HttpStatus.CONFLICT, null);
-		}
-		throw new IllegalStateException("Issue de creation inattendue.");
+		return new ModelAndView("redirect:" + BASE + "/liste?ok=creation");
 	}
 
 	// ---- client d'un partenaire (l'identifiant du partenaire vient uniquement du chemin)
@@ -277,7 +250,6 @@ public class PartenairesPagesController {
 
 	// ---- utilitaires
 
-	/** Identifiant numerique, et aucun parametre de chemin (;) dans l adresse brute (Spring les retire avant la liaison). */
 	/** Un champ de formulaire laisse vide arrive en chaine vide : le contrat attend null. */
 	private static String videEnNull(String valeur) {
 		return valeur == null || valeur.isBlank() ? null : valeur;
@@ -287,8 +259,10 @@ public class PartenairesPagesController {
 		return new ArrayList<>(new TreeSet<>(contrat.modeleDroits()));
 	}
 
+	/** Identifiant numerique, et aucun parametre de chemin (;) dans l adresse brute (Spring les retire avant la liaison). */
 	private static boolean valide(String identifiant, HttpServletRequest requete) {
-		return identifiant != null && !requete.getRequestURI().contains(";") && IDENTIFIANT.matcher(identifiant).matches();
+		return identifiant != null && !requete.getRequestURI().contains(";") && IDENTIFIANT.matcher(identifiant).matches()
+				&& Long.parseLong(identifiant) != 0L;
 	}
 
 	private static boolean droitValide(String droit) {
@@ -409,7 +383,7 @@ public class PartenairesPagesController {
 		model.addAttribute("titre", titre);
 		model.addAttribute("moduleActif", "partenaires");
 		String succes = switch (ok == null ? "" : ok) {
-			case "partenaire" -> "Partenaire créé.";
+			case "creation" -> "Droit de créer des partenaires mis à jour.";
 			case "client" -> "Client créé.";
 			case "modele" -> "Modèle de droits mis à jour.";
 			default -> null;

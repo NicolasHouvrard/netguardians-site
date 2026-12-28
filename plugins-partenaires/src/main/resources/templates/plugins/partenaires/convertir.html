@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{socle/layout}">
+<body>
+<div class="socle-zone" layout:fragment="contenu">
+    <div class="alert alert-danger" role="alert" th:if="${erreur != null}" th:text="${erreur}">Erreur</div>
+    <h1 class="h4 mb-3">Faire de ce client un partenaire</h1>
+    <dl class="row col-md-8">
+        <dt class="col-sm-3">Société</dt>
+        <dd class="col-sm-9" th:text="${nomClient}">Société</dd>
+        <dt class="col-sm-3">SIREN</dt>
+        <dd class="col-sm-9" th:text="${sirenClient}">123456789</dd>
+    </dl>
+    <p class="text-muted col-md-8">
+        Indiquez le contact désigné : si cette adresse est celle d'un membre de la société, il devient le gestionnaire du
+        partenaire ; sinon un compte est créé pour lui.
+    </p>
+    <form method="post" th:action="@{/p/partenaires/convertir/{id}(id=${clientId})}" class="col-md-6">
+        <div class="mb-3">
+            <label class="form-label" for="raisonSociale">Raison sociale</label>
+            <input class="form-control" id="raisonSociale" name="raisonSociale" maxlength="255" th:value="${saisie['raisonSociale']}">
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="nom">Nom du contact désigné</label>
+            <input class="form-control" id="nom" name="nom" maxlength="255" th:value="${saisie['nom']}">
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="email">Adresse e-mail du contact désigné</label>
+            <input class="form-control" id="email" name="email" type="email" maxlength="255" th:value="${saisie['email']}">
+        </div>
+        <button type="submit" class="btn btn-primary">Convertir en partenaire</button>
+        <a class="btn btn-link" th:href="@{/p/clients/{id}/fiche(id=${clientId})}">Annuler</a>
+    </form>
+</div>
+</body>
+</html>
