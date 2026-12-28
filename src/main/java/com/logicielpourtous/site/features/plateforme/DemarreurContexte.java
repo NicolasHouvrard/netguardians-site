@@ -58,6 +58,23 @@ public class DemarreurContexte {
 		return new ResultatMigration(resultat.migrationsExecuted, resultat.targetSchemaVersion);
 	}
 
+	/**
+	 * Gestionnaire de transactions JPA d'un plugin. Il ne lie pas de connexion JDBC au DataSource : le cœur a son propre
+	 * gestionnaire JPA sur le même DataSource, et deux gestionnaires JPA qui se lient chacun la connexion refusent de
+	 * s'imbriquer (« Pre-bound JDBC Connection found »), que le plugin appelle un contrat du cœur depuis une de ses
+	 * transactions ou l'inverse. Sans cette liaison, chaque gestionnaire ne pilote que sa propre transaction JPA
+	 * (connexion propre à son EntityManager) : une transaction de plugin ne partage donc pas celle du cœur. Un plugin ne
+	 * doit pas attendre d'un accès JDBC direct (hors JPA) qu'il rejoigne sa transaction JPA.
+	 */
+	private static final class GestionnairePlugin extends JpaTransactionManager {
+
+		@Override
+		public DataSource getDataSource() {
+			return null;
+		}
+
+	}
+
 	/** Démarre le contexte enfant du plugin ; le chargeur de la génération est le chargeur de contexte pendant le refresh. */
 	public ConfigurableApplicationContext demarrer(PluginGeneration gen, ManifestePlugin m) {
 		AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext();
@@ -74,7 +91,7 @@ public class DemarreurContexte {
 					"validate"));
 			return emf;
 		});
-		ctx.registerBean("transactionManager", JpaTransactionManager.class, () -> new JpaTransactionManager());
+		ctx.registerBean("transactionManager", JpaTransactionManager.class, () -> new GestionnairePlugin());
 		Thread courant = Thread.currentThread();
 		ClassLoader precedent = courant.getContextClassLoader();
 		courant.setContextClassLoader(gen.loader);

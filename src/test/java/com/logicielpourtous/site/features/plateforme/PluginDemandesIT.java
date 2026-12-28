@@ -59,9 +59,61 @@ class PluginDemandesIT {
 	/** Société cliente -> société du partenaire auquel elle est rattachée (absente : client inconnu). */
 	static final java.util.Map<Long, Long> PARTENAIRE_DU_CLIENT = new java.util.concurrent.ConcurrentHashMap<>();
 
+	/** Source de données du cœur de la doublure (la même que celle du plugin, comme en production). */
+	static volatile javax.sql.DataSource SOURCE_COEUR;
+
+	/**
+	 * Entité sans table propre, seulement pour que l'unité de persistance du cœur de la doublure soit valide : le cœur
+	 * réel a son propre gestionnaire de transactions JPA sur le MÊME DataSource que les plugins.
+	 */
+	@jakarta.persistence.Entity
+	@jakarta.persistence.Table(name = "pg_class", schema = "pg_catalog")
+	static class EntiteDuCoeur {
+
+		@jakarta.persistence.Id
+		Long oid;
+
+	}
+
+	/** Contrat du cœur rendu transactionnel (gestionnaire JPA du cœur), comme le sont les services réels du cœur. */
+	static <T> T transactionnel(T cible, Class<T> contrat,
+			org.springframework.transaction.PlatformTransactionManager tm) {
+		var usine = new org.springframework.aop.framework.ProxyFactory(cible);
+		usine.setInterfaces(contrat);
+		usine.addAdvice(new org.springframework.transaction.interceptor.TransactionInterceptor(tm,
+				new org.springframework.transaction.interceptor.MatchAlwaysTransactionAttributeSource()));
+		@SuppressWarnings("unchecked")
+		T proxy = (T) usine.getProxy();
+		return proxy;
+	}
+
 	@Configuration
 	@EnableWebMvc
 	static class CoeurWeb {
+
+		@Bean(destroyMethod = "")
+		javax.sql.DataSource sourceDuCoeur() {
+			return SOURCE_COEUR;
+		}
+
+		@Bean
+		org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean entityManagerFactory(
+				javax.sql.DataSource sourceDuCoeur) {
+			var emf = new org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean();
+			emf.setDataSource(sourceDuCoeur);
+			emf.setPersistenceUnitName("coeur-de-la-doublure");
+			emf.setManagedTypes(
+					org.springframework.orm.jpa.persistenceunit.PersistenceManagedTypes.of(EntiteDuCoeur.class.getName()));
+			emf.setJpaVendorAdapter(new org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter());
+			emf.setJpaPropertyMap(java.util.Map.of("hibernate.hbm2ddl.auto", "none"));
+			return emf;
+		}
+
+		@Bean
+		org.springframework.orm.jpa.JpaTransactionManager transactionManager(
+				jakarta.persistence.EntityManagerFactory entityManagerFactory) {
+			return new org.springframework.orm.jpa.JpaTransactionManager(entityManagerFactory);
+		}
 
 		@Bean
 		RoutagePlugins routagePlugins() {
@@ -78,7 +130,8 @@ class PluginDemandesIT {
 		}
 
 		@Bean
-		com.logicielpourtous.site.sdk.AnnuaireClientsContrat annuaireClientsContrat() {
+		com.logicielpourtous.site.sdk.AnnuaireClientsContrat annuaireClientsContrat(
+				org.springframework.transaction.PlatformTransactionManager transactionManager) {
 			var annuaire = org.mockito.Mockito.mock(com.logicielpourtous.site.sdk.AnnuaireClientsContrat.class);
 			org.mockito.Mockito.when(annuaire.autorise(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
 					org.mockito.ArgumentMatchers.any()))
@@ -93,12 +146,14 @@ class PluginDemandesIT {
 										"TEST"),
 								partenaire, List.of()));
 			});
-			return annuaire;
+			return transactionnel(annuaire, com.logicielpourtous.site.sdk.AnnuaireClientsContrat.class, transactionManager);
 		}
 
 		@Bean
-		com.logicielpourtous.site.sdk.PartenairePrincipalContrat partenairePrincipalContrat() {
-			return () -> PARTENAIRE_PRINCIPAL.get();
+		com.logicielpourtous.site.sdk.PartenairePrincipalContrat partenairePrincipalContrat(
+				org.springframework.transaction.PlatformTransactionManager transactionManager) {
+			return transactionnel((com.logicielpourtous.site.sdk.PartenairePrincipalContrat) () -> PARTENAIRE_PRINCIPAL.get(),
+					com.logicielpourtous.site.sdk.PartenairePrincipalContrat.class, transactionManager);
 		}
 
 		// Protection des envois anonymes du cœur (réelle) : sans elle, la passerelle /pub ne sert aucun POST.
@@ -188,6 +243,7 @@ class PluginDemandesIT {
 		}
 		// Schéma jetable du plugin (son historique Flyway y vit aussi) : repartir d'un état vierge.
 		supprimerSchemaSiSur();
+		SOURCE_COEUR = ds;
 		coeur = new AnnotationConfigWebApplicationContext();
 		coeur.setServletContext(new MockServletContext());
 		coeur.register(CoeurWeb.class);
@@ -977,6 +1033,52 @@ class PluginDemandesIT {
 			assertThat(contenus(p2, p2.appeler(p2.depot("DemandeService"), "detailPartenaire", id)))
 				.contains("Nous passons demain.", "Finalement, ça recommence.");
 			assertThat(contrat.compterEnCours(C)).isEqualTo(2);
+		}
+		finally {
+			viderLesDemandes();
+		}
+	}
+
+	/**
+	 * Les transactions du plugin et celles du cœur (deux gestionnaires JPA sur le même DataSource) s'imbriquent dans les
+	 * deux sens : le plugin appelle un contrat du cœur depuis sa propre transaction (annuaire, partenaire principal), et
+	 * le cœur appelle le contrat du plugin depuis une transaction du cœur.
+	 */
+	@Test
+	void les_transactions_du_plugin_et_du_coeur_s_imbriquent_dans_les_deux_sens() throws Exception {
+		installerOk();
+		Plugin p = plugin();
+		Object service = p.depot("DemandeService");
+		var contrat = registre.obtenir(com.logicielpourtous.site.sdk.DemandesContrat.class);
+		var tmCoeur = coeur.getBean(org.springframework.transaction.PlatformTransactionManager.class);
+		var coeurTx = new org.springframework.transaction.support.TransactionTemplate(tmCoeur);
+		PARTENAIRE_DU_CLIENT.put(C, P);
+		PARTENAIRE_PRINCIPAL.set(java.util.Optional.of(P));
+		try {
+			en(U_P, P, "demandes.lire", "demandes.creer", "demandes.traiter");
+			// Plugin -> cœur : annuaire.autorise et annuaire.fiche depuis la transaction du plugin.
+			Object creee = p.appeler(service, "creerParPartenaire",
+					record(p, "CreationPartenaire", C, "Mme Martin", null, "01 02 03 04 05", "ASSISTANCE", "Imprimante",
+							"Elle ne répond plus.", p.valeur("CanalDemande", "TELEPHONE"), null));
+			assertThat(creee).isNotNull();
+			assertThat((Long) p.appeler(service, "compterEnCoursPartenaire")).isEqualTo(1L);
+			// Plugin -> cœur : second contrat, PartenairePrincipalContrat, depuis la transaction du plugin (envoi public).
+			PluginGeneration gen = manager.actifs().get("demandes");
+			aucuneIdentite();
+			String merci = passerelle()
+				.perform(envoiPublic(coeur.getBean(ProtectionWidgetPublic.class).emettre("demandes", "formulaire"))
+					.requestAttr(RoutagePlugins.ATTRIBUT_GENERATION, gen))
+				.andReturn().getResponse().getContentAsString();
+			assertThat(merci).startsWith("plugins/demandes/formulaire-merci|D-");
+			// Cœur -> plugin : le contrat du plugin appelé depuis une transaction du cœur (lecture puis écriture).
+			en(U_P, P, "demandes.lire", "demandes.creer", "demandes.traiter");
+			Integer enCours = coeurTx.execute(s -> contrat.compterEnCours(C));
+			assertThat(enCours).isEqualTo(1);
+			var viaContrat = coeurTx.execute(s -> contrat.creerDemande(
+					new com.logicielpourtous.site.sdk.DemandesContrat.CreationDemande(C, "DEVIS", "Un devis", "Un poste.",
+							"COURRIEL")));
+			assertThat(jdbc.queryForObject("SELECT canal FROM plugin_demandes.demande WHERE id = ?", String.class,
+					viaContrat.id())).isEqualTo("COURRIEL");
 		}
 		finally {
 			viderLesDemandes();
