@@ -471,8 +471,8 @@ class DemandeServiceTest {
 
 	/** Un représentant de chaque plage interdite dans un champ d'UNE ligne. */
 	private static final char[] FORMAT_UNE_LIGNE = { '\u202A', '\u202B', '\u202C', '\u202D', '\u202E', '\u2066',
-			'\u2067', '\u2068', '\u2069', '\u200B', '\u200C', '\u200D', '\u200E', '\u200F', '\u2028', '\u2029',
-			'\uFEFF' };
+			'\u2067', '\u2068', '\u2069', '\u200B', '\u200E', '\u200F', '\u2028', '\u2029', '\uFEFF', '\u061C',
+			'\u2060', '\u2061', '\u2062', '\u2063', '\u2064' };
 
 	/** La bidirectionnalité est refusée même dans un texte multiligne. */
 	private static final char[] BIDI = { '\u202A', '\u202B', '\u202C', '\u202D', '\u202E', '\u2066', '\u2067',
@@ -517,6 +517,15 @@ class DemandeServiceTest {
 					"a" + c + "b"))).as("message U+" + Integer.toHexString(c)).isInstanceOf(DonneeInvalide.class);
 		}
 		aucunAcces();
+	}
+
+	@Test
+	void lesLiaisonsDeLargeurNulleNecessairesAuxEcrituresSontAcceptees() {
+		// U+200C (demi-espace persan) et U+200D (liaison indienne) ne sont plus refusés
+		DemandeVue v = service.creerParPartenaire(new CreationPartenaire(null, "می\u200Cخواهم", null, null, "AUTRE",
+				"क\u094D\u200Dष", "D", CanalDemande.TELEPHONE, null));
+		assertThat(v.demandeurNom()).contains("\u200C");
+		assertThat(v.titre()).contains("\u200D");
 	}
 
 	@Test
@@ -572,6 +581,38 @@ class DemandeServiceTest {
 			.filter(m -> m.getDemandeId().equals(demandeId))
 			.map(Message::getContenu)
 			.collect(java.util.stream.Collectors.joining("|"));
+	}
+
+	// ---- clients proposés (listes de choix du partenaire) : réservés au droit clients.lire ou demandes.traiter
+
+	@Test
+	void lesClientsProposesExigentLeDroitClientsLireOuTraiter() {
+		when(annuaire.clientsDuPartenaire(MOI)).thenReturn(List.of(
+				new ClientResume(CLIENT_A, null, null, "PARTENAIRE", "Acme"), new ClientResume(CLIENT_B, null, null, "PARTENAIRE", null)));
+		// demandes.lire et demandes.creer seuls : liste vide, l'annuaire n'est pas même interrogé
+		enPartenaire("demandes.lire", "demandes.creer");
+		assertThat(service.clientsProposes()).isEmpty();
+		org.mockito.Mockito.verify(annuaire, never()).clientsDuPartenaire(anyLong());
+		// clients.lire
+		enPartenaire("demandes.lire", "clients.lire");
+		assertThat(service.clientsProposes()).extracting(DemandeService.ClientPropose::societeId)
+			.containsExactly(CLIENT_A, CLIENT_B);
+		assertThat(service.clientsProposes().get(0).nom()).isEqualTo("Acme");
+		// demandes.traiter (choix de rattachement)
+		enPartenaire("demandes.lire", "demandes.traiter");
+		assertThat(service.clientsProposes()).hasSize(2);
+	}
+
+	@Test
+	void lesClientsProposesSontVidesSansIdentiteOuSiLAnnuaireRefuse() {
+		when(identite.courante()).thenThrow(new IllegalStateException("hors requête"));
+		assertThat(service.clientsProposes()).isEmpty();
+		org.mockito.Mockito.reset(identite);
+		enPartenaire("demandes.lire", "clients.lire");
+		when(annuaire.clientsDuPartenaire(MOI)).thenThrow(new SecurityException("refus"));
+		assertThat(service.clientsProposes()).isEmpty();
+		org.mockito.Mockito.doReturn(null).when(annuaire).clientsDuPartenaire(MOI);
+		assertThat(service.clientsProposes()).isEmpty();
 	}
 
 	// ---- création web

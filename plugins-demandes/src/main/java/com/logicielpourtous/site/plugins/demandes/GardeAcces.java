@@ -1,6 +1,7 @@
 package com.logicielpourtous.site.plugins.demandes;
 
 import com.logicielpourtous.site.sdk.AnnuaireClientsContrat;
+import com.logicielpourtous.site.sdk.AnnuaireClientsContrat.ClientResume;
 import com.logicielpourtous.site.sdk.AnnuaireClientsContrat.FicheClient;
 import com.logicielpourtous.site.sdk.IdentiteContrat;
 import com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante;
@@ -31,6 +32,9 @@ public class GardeAcces {
 	public static final String TRAITER = "demandes.traiter";
 
 	public static final String CLIENT = "demandes.client";
+
+	/** Droit du plugin clients qui protège la liste des clients d'un partenaire. */
+	public static final String CLIENTS_LIRE = "clients.lire";
 
 	private final IdentiteContrat identite;
 
@@ -112,6 +116,17 @@ public class GardeAcces {
 			throw new Introuvable();
 		}
 		return clientSocieteId;
+	}
+
+	/** Clients du partenaire (annuaire) ; liste vide si l'annuaire refuse ou ne répond pas. */
+	public java.util.List<ClientResume> clientsDuPartenaire(Partenaire partenaire) {
+		try {
+			java.util.List<ClientResume> l = annuaire.clientsDuPartenaire(partenaire.societeId());
+			return l == null ? java.util.List.of() : l;
+		}
+		catch (SecurityException e) {
+			return java.util.List.of();
+		}
 	}
 
 	private Moi moi() {

@@ -62,6 +62,13 @@ public class DemandesContratImpl implements DemandesContrat {
 	}
 
 	@Override
+	public DemandeResume demande(long demandeId) {
+		DemandeVue v = traduire(() -> service.demandePartenaire(demandeId));
+		return new DemandeResume(v.id(), v.reference(), v.titre(), v.type(), v.statut() == null ? null : v.statut().name(),
+				v.creeLe());
+	}
+
+	@Override
 	public int compterEnCours(long clientSocieteId) {
 		long n = traduire(() -> service.compterEnCours(clientSocieteId));
 		return (int) Math.min(n, Integer.MAX_VALUE);

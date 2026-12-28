@@ -86,7 +86,10 @@ partenaire » et « d'un autre client » donnent la **même 404**. La fiche de l
   coordonnées du demandeur.
 - Une demande annulée n'accepte plus de message. Une réponse du client sur une demande `TERMINEE` la remet `EN_COURS`.
 - Les textes sont du texte brut, affichés échappés ; les caractères de contrôle et les caractères de format Unicode
-  trompeurs (bidirectionnalité, largeur nulle, séparateurs de ligne) sont refusés, avec un message d'erreur neutre.
+  trompeurs (bidirectionnalité, largeur nulle, séparateurs de ligne, opérateurs invisibles) sont refusés, avec un message
+  d'erreur neutre. Les liaisons U+200C et U+200D restent permises (persan, écritures indiennes).
+- Les listes de choix de clients (filtre, création, rattachement) ne sont proposées qu'à qui a `clients.lire` ou
+  `demandes.traiter` ; sinon l'écran n'affiche que « Société n° X ».
 
 ## Formulaire web public (`pub.1`)
 
@@ -100,7 +103,9 @@ cœur, pour des visiteurs **anonymes**. Protections :
   échappée ; réponse identique que le courriel corresponde ou non à un compte (aucun rapprochement, aucun courriel envoyé) ;
 - la demande est créée au nom du **partenaire principal** (`PartenairePrincipalContrat`), canal `SITE_WEB`, **sans client**,
   statut `NOUVELLE` ; sans partenaire principal (absent, ambigu, bloqué ou en erreur) : page « service indisponible » et
-  aucune écriture. Le partenaire la rattache ensuite à un client.
+  aucune écriture. Le partenaire la rattache ensuite à un client. **Sur un serveur dont le partenaire principal n'a pas la
+  capacité partenaire (par exemple la société globale du Maître), le formulaire répond « service indisponible »** : le
+  noyau ne propose jamais une société sans cette capacité comme partenaire principal.
 
 ## Contributions aux écrans des autres (`ContributionsController`)
 
@@ -130,6 +135,9 @@ du cœur (un proxy stable ; `ContratIndisponibleException` quand le plugin n'est
   refus de sécurité passe avant la validation de la limite. Le résumé (`DemandeResume`) donne identifiant, référence, titre,
   type, statut, date : ni message, ni description, ni coordonnées.
 - `compterEnCours(client)` : nouvelles + en cours.
+- `demande(demandeId)` : résumé d'UNE demande (même `DemandeResume`), droit `demandes.lire`, chargée par partenaire de
+  l'identité ; inconnue, d'un autre partenaire ou refusée : la même `SecurityException`. Sert à un plugin branché sur
+  `demande.fiche.*` à re-contrôler que la demande appartient bien au partenaire de l'utilisateur.
 
 **Identité** : le contrat ne reçoit ni utilisateur ni partenaire ; il lit l'identité de la **requête en cours** et applique
 le droit sur la société de cette identité, puis le rattachement du client à ce partenaire. **Limites** : il n'a donc de sens

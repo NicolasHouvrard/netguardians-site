@@ -13,8 +13,6 @@ import com.logicielpourtous.site.plugins.demandes.DemandeService.DemandeVue;
 import com.logicielpourtous.site.plugins.demandes.DemandeService.DetailPartenaire;
 import com.logicielpourtous.site.plugins.demandes.DemandeService.MessageVue;
 import com.logicielpourtous.site.plugins.demandes.DemandeService.PageResultat;
-import com.logicielpourtous.site.sdk.AnnuaireClientsContrat;
-import com.logicielpourtous.site.sdk.AnnuaireClientsContrat.ClientResume;
 import com.logicielpourtous.site.sdk.IdentiteContrat;
 import com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante;
 import java.time.Instant;
@@ -50,7 +48,6 @@ class RenduDemandesPartenaireTest {
 
 	static final DemandeService SERVICE = mock(DemandeService.class);
 	static final IdentiteContrat IDENTITE = mock(IdentiteContrat.class);
-	static final AnnuaireClientsContrat ANNUAIRE = mock(AnnuaireClientsContrat.class);
 
 	public record ElementFactice(String libelle, String url, String plugin, int ordre) {
 	}
@@ -68,7 +65,7 @@ class RenduDemandesPartenaireTest {
 
 		@Bean
 		DemandesPartenaireController controleur() {
-			return new DemandesPartenaireController(SERVICE, IDENTITE, ANNUAIRE);
+			return new DemandesPartenaireController(SERVICE, IDENTITE);
 		}
 
 		@Bean
@@ -134,10 +131,9 @@ class RenduDemandesPartenaireTest {
 
 	@BeforeEach
 	void preparer() {
-		reset(SERVICE, IDENTITE, ANNUAIRE);
+		reset(SERVICE, IDENTITE);
 		when(IDENTITE.courante()).thenReturn(new IdentiteCourante(USER, Set.of("PARTENAIRE"), MOI, 1L, null));
-		when(ANNUAIRE.clientsDuPartenaire(MOI))
-			.thenReturn(List.of(new ClientResume(9L, "732829320", null, "PARTENAIRE", "Acme " + XSS)));
+		when(SERVICE.clientsProposes()).thenReturn(List.of(new DemandeService.ClientPropose(9L, "Acme " + XSS)));
 		AnnotationConfigWebApplicationContext ctx = new AnnotationConfigWebApplicationContext();
 		ctx.setServletContext(new MockServletContext());
 		ctx.register(Config.class);
@@ -316,6 +312,17 @@ class RenduDemandesPartenaireTest {
 			.contains("href=\"/p/demandes/nouvelle\"")
 			.doesNotContain("Page précédente");
 		assertThat(html).contains("&lt;script&gt;x&lt;/script&gt;");
+	}
+
+	@Test
+	void sansDroitSurLesClientsLaListeNAfficheQueLeNumeroDeSociete() throws Exception {
+		// le service ne propose aucun client (pas de clients.lire) : ni nom ni liste de choix, seulement « Société n° X »
+		when(SERVICE.clientsProposes()).thenReturn(List.of());
+		when(SERVICE.lister(any())).thenReturn(new PageResultat<>(List.of(demande(9L, USER)), 0, 20, 1));
+		String html = page(get("/liste"));
+		assertThat(html).doesNotContain("Acme").contains("Société n° 9");
+		String formulaire = page(get("/nouvelle"));
+		assertThat(formulaire).doesNotContain("Acme");
 	}
 
 	@Test

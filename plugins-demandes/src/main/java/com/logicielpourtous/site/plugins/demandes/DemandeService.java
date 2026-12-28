@@ -37,8 +37,8 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Limites connues : le plafond de 500 messages se vérifie avant l'écriture sans verrou (deux réponses simultanées
  * pourraient le dépasser de peu) ; les messages système (journal d'audit) ne comptent pas dans les 500 mais un plafond dur
- * de 2000 messages arrête le journal ; une réponse client sur une demande non terminée n'écrit pas la demande, donc ne
- * déclenche pas le verrou optimiste (un message peut alors arriver sur une demande annulée entre-temps).</p>
+ * de 2000 messages arrête le journal  ; chaque message touche et enregistre la demande avant d'être écrit (verrou optimiste), donc un
+ * message concurrent à une annulation est refusé (« réessayez ») au lieu d'arriver sur une demande annulée.</p>
  */
 @Service
 public class DemandeService {
@@ -164,7 +164,36 @@ public class DemandeService {
 	public record DetailClient(DemandeClientVue demande, List<MessageClientVue> messages) {
 	}
 
+	/** Client proposé dans une liste de choix : identifiant et nom (nul si l'annuaire n'en donne pas). */
+	public record ClientPropose(Long societeId, String nom) {
+	}
+
 	public record PageResultat<T>(List<T> elements, int page, int taille, long total) {
+	}
+
+	// ---- clients proposés
+
+	/**
+	 * Clients du partenaire courant pour les listes de choix (filtre, création, rattachement) : réservés à qui a le droit
+	 * {@code clients.lire} (comme la liste du plugin clients) ou {@code demandes.traiter} (choix de rattachement) ; sinon,
+	 * sans identité ou si l'annuaire refuse : liste vide (l'écran n'affiche alors que « Société n° X »).
+	 */
+	@Transactional(readOnly = true)
+	public List<ClientPropose> clientsProposes() {
+		Optional<Partenaire> p;
+		try {
+			p = garde.partenaireAvecUnDroit(GardeAcces.CLIENTS_LIRE, GardeAcces.TRAITER);
+		}
+		catch (AccesRefuse e) {
+			return List.of();
+		}
+		if (p.isEmpty()) {
+			return List.of();
+		}
+		return garde.clientsDuPartenaire(p.get())
+			.stream()
+			.map(c -> new ClientPropose(c.societeId(), c.nom()))
+			.toList();
 	}
 
 	// ---- création
@@ -484,6 +513,13 @@ public class DemandeService {
 		return new DetailPartenaire(vue(d), lus.stream().map(DemandeService::messageVue).toList(), traite);
 	}
 
+	/** Une demande du partenaire courant, sans ses messages (droit {@code demandes.lire}) ; sinon {@link Introuvable}. */
+	@Transactional(readOnly = true)
+	public DemandeVue demandePartenaire(Long id) {
+		Partenaire p = garde.partenaire(GardeAcces.LIRE);
+		return vue(charger(p, id));
+	}
+
 	/** Détail pour le client : UNIQUEMENT les messages publics (la requête fige la visibilité). */
 	@Transactional(readOnly = true)
 	public DetailClient detailClient(Long id) {
@@ -648,15 +684,18 @@ public class DemandeService {
 	}
 
 	/**
-	 * Caractères de FORMAT Unicode qui trompent l'affichage : bidirectionnalité (U+202A à U+202E, U+2066 à U+2069),
-	 * toujours refusée ; en plus, pour un champ d'une ligne, largeur nulle et marques directionnelles (U+200B à U+200F),
-	 * séparateurs de ligne et de paragraphe (U+2028, U+2029) et marque d'ordre des octets (U+FEFF).
+	 * Caractères de FORMAT Unicode qui trompent l'affichage : bidirectionnalité (U+202A à U+202E, U+2066 à U+2069 et la
+	 * marque U+061C), toujours refusée ; en plus, pour un champ d'une ligne, largeur nulle (U+200B), marques directionnelles
+	 * (U+200E, U+200F), opérateurs invisibles (U+2060 à U+2064), séparateurs de ligne et de paragraphe (U+2028, U+2029) et
+	 * marque d'ordre des octets (U+FEFF). U+200C et U+200D restent permis : ils sont nécessaires au persan et aux écritures
+	 * indiennes.
 	 */
 	private static boolean aCaractereDeFormat(String t, boolean multiligne) {
 		for (int i = 0; i < t.length(); i++) {
 			char c = t.charAt(i);
-			boolean bidi = (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069);
-			boolean invisible = (c >= 0x200b && c <= 0x200f) || c == 0x2028 || c == 0x2029 || c == 0xfeff;
+			boolean bidi = (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c == 0x061c;
+			boolean invisible = c == 0x200b || c == 0x200e || c == 0x200f || (c >= 0x2060 && c <= 0x2064)
+					|| c == 0x2028 || c == 0x2029 || c == 0xfeff;
 			if (bidi || (invisible && !multiligne)) {
 				return true;
 			}

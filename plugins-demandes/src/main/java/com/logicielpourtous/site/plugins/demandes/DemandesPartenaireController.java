@@ -6,8 +6,6 @@ import com.logicielpourtous.site.plugins.demandes.DemandeService.DetailPartenair
 import com.logicielpourtous.site.plugins.demandes.DemandeService.FiltreListe;
 import com.logicielpourtous.site.plugins.demandes.DemandeService.MessageVue;
 import com.logicielpourtous.site.plugins.demandes.DemandeService.PageResultat;
-import com.logicielpourtous.site.sdk.AnnuaireClientsContrat;
-import com.logicielpourtous.site.sdk.AnnuaireClientsContrat.ClientResume;
 import com.logicielpourtous.site.sdk.IdentiteContrat;
 import com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante;
 import jakarta.servlet.http.HttpServletRequest;
@@ -66,13 +64,10 @@ public class DemandesPartenaireController {
 
 	private final DemandeService service;
 	private final IdentiteContrat identite;
-	private final AnnuaireClientsContrat annuaire;
 
-	public DemandesPartenaireController(DemandeService service, IdentiteContrat identite,
-			AnnuaireClientsContrat annuaire) {
+	public DemandesPartenaireController(DemandeService service, IdentiteContrat identite) {
 		this.service = service;
 		this.identite = identite;
-		this.annuaire = annuaire;
 	}
 
 	// ---- liste
@@ -485,18 +480,13 @@ public class DemandesPartenaireController {
 
 	// ---- affichage seulement : jamais une décision d'accès (le service a déjà contrôlé ou contrôlera)
 
-	/** Clients du partenaire courant (identité), pour les listes de choix ; vide si l'identité ou l'annuaire manque. */
+	/**
+	 * Clients proposés dans les listes de choix, tels que le service les autorise (droit {@code clients.lire} ou
+	 * {@code demandes.traiter}) ; vide sinon. Aucune règle ici.
+	 */
 	private List<Map<String, String>> clientsProposes() {
-		Long societe = societeCourante();
 		List<Map<String, String>> l = new ArrayList<>();
-		if (societe == null) {
-			return l;
-		}
-		List<ClientResume> clients = annuaire.clientsDuPartenaire(societe);
-		if (clients == null) {
-			return l;
-		}
-		for (ClientResume c : clients) {
+		for (DemandeService.ClientPropose c : service.clientsProposes()) {
 			Map<String, String> m = new LinkedHashMap<>();
 			m.put("id", String.valueOf(c.societeId()));
 			m.put("libelle", c.nom() == null || c.nom().isBlank() ? "Société n° " + c.societeId() : c.nom());
@@ -511,11 +501,6 @@ public class DemandesPartenaireController {
 			m.put(c.get("id"), c.get("libelle"));
 		}
 		return m;
-	}
-
-	private Long societeCourante() {
-		IdentiteCourante moi = identiteOuNull();
-		return moi == null ? null : moi.societeId();
 	}
 
 	private Long utilisateurCourant() {

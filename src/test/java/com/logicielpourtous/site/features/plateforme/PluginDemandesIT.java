@@ -941,6 +941,10 @@ class PluginDemandesIT {
 			assertThat(resumes.get(0).reference()).isEqualTo(reference);
 			assertThat(resumes.get(0).statut()).isEqualTo("EN_COURS");
 			assertThat(contrat.compterEnCours(C)).isEqualTo(1);
+			assertThat(contrat.demande(id).reference()).isEqualTo(reference);
+			en(U_P2, P2, "demandes.lire", "demandes.creer", "demandes.traiter");
+			assertThatThrownBy(() -> contrat.demande(id)).isInstanceOf(SecurityException.class);
+			en(U_P, P, "demandes.lire", "demandes.creer", "demandes.traiter");
 			assertThatThrownBy(() -> contrat.demandesDuClient(C2, 10)).isInstanceOf(SecurityException.class);
 			assertThatThrownBy(() -> contrat.compterEnCours(C2)).isInstanceOf(SecurityException.class);
 			assertThatThrownBy(() -> contrat.creerDemande(new com.logicielpourtous.site.sdk.DemandesContrat.CreationDemande(

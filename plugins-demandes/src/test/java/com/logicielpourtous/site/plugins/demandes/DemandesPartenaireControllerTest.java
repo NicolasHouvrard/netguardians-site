@@ -24,8 +24,6 @@ import com.logicielpourtous.site.plugins.demandes.DemandeService.DetailPartenair
 import com.logicielpourtous.site.plugins.demandes.DemandeService.FiltreListe;
 import com.logicielpourtous.site.plugins.demandes.DemandeService.MessageVue;
 import com.logicielpourtous.site.plugins.demandes.DemandeService.PageResultat;
-import com.logicielpourtous.site.sdk.AnnuaireClientsContrat;
-import com.logicielpourtous.site.sdk.AnnuaireClientsContrat.ClientResume;
 import com.logicielpourtous.site.sdk.IdentiteContrat;
 import com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante;
 import java.time.Instant;
@@ -54,20 +52,17 @@ class DemandesPartenaireControllerTest {
 
 	private DemandeService service;
 	private IdentiteContrat identite;
-	private AnnuaireClientsContrat annuaire;
 	private MockMvc mvc;
 
 	@BeforeEach
 	void preparer() {
 		service = mock(DemandeService.class);
 		identite = mock(IdentiteContrat.class);
-		annuaire = mock(AnnuaireClientsContrat.class);
 		when(identite.courante()).thenReturn(new IdentiteCourante(USER, Set.of("PARTENAIRE"), MOI, 1L, null));
-		when(annuaire.clientsDuPartenaire(MOI))
-			.thenReturn(List.of(new ClientResume(9L, "732829320", null, "PARTENAIRE", "Acme")));
+		when(service.clientsProposes()).thenReturn(List.of(new DemandeService.ClientPropose(9L, "Acme")));
 		View vide = (m, rq, rs) -> {
 		};
-		mvc = MockMvcBuilders.standaloneSetup(new DemandesPartenaireController(service, identite, annuaire))
+		mvc = MockMvcBuilders.standaloneSetup(new DemandesPartenaireController(service, identite))
 			.setViewResolvers((nom, loc) -> nom.startsWith("redirect:") ? new RedirectView(nom.substring(9)) : vide)
 			.build();
 	}
@@ -119,7 +114,8 @@ class DemandesPartenaireControllerTest {
 		sansDroit();
 		mvc.perform(get("/nouvelle")).andExpect(status().isForbidden());
 		mvc.perform(get("/liste")).andExpect(status().isForbidden());
-		verifyNoInteractions(annuaire);
+		// aucune liste de clients n'est réclamée tant que le contrôle d'accès de la page échoue
+		verify(service, never()).clientsProposes();
 	}
 
 	// ---- 404 identique
@@ -205,8 +201,7 @@ class DemandesPartenaireControllerTest {
 		ArgumentCaptor<FiltreListe> c = ArgumentCaptor.forClass(FiltreListe.class);
 		verify(service).lister(c.capture());
 		assertThat(c.getValue()).isEqualTo(new FiltreListe(null, false, null, null, 0, 20));
-		verify(annuaire).clientsDuPartenaire(MOI);
-		verify(annuaire, never()).clientsDuPartenaire(999L);
+		verify(service, org.mockito.Mockito.atLeastOnce()).clientsProposes();
 	}
 
 	@Test
@@ -263,7 +258,7 @@ class DemandesPartenaireControllerTest {
 			.andExpect(view().name(V + "nouvelle"))
 			.andExpect(model().attributeExists("saisie", "clients", "types", "canaux"));
 		verify(service).exigerDroitCreation();
-		verify(annuaire).clientsDuPartenaire(MOI);
+		verify(service).clientsProposes();
 	}
 
 	@SuppressWarnings("unchecked")
@@ -275,7 +270,7 @@ class DemandesPartenaireControllerTest {
 	@Test
 	void formulaireDeCreationPreRemplitLeClientSeulementSiLIdentifiantEstBienFormeEtDansLaListeDuPartenaire() throws Exception {
 		assertThat(clientPreRempli("9")).isEqualTo("9");
-		// hors de la liste des clients du partenaire (annuaire) : jamais pre-rempli ; creation re-controlee par le service
+		// hors de la liste des clients du partenaire (service) : jamais pre-rempli ; creation re-controlee par le service
 		assertThat(clientPreRempli("5555")).isNull();
 		assertThat(clientPreRempli("abc")).isNull();
 		assertThat(clientPreRempli("9;x")).isNull();

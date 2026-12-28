@@ -4,7 +4,8 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * Contrat « demandes » fourni par le plugin des demandes et consommé par le noyau. L'identité de l'appelant vient de la
+ * Contrat « demandes » fourni par le plugin des demandes et consommé par les autres plugins (le plugin des demandes le fournit, il ne le
+ * consomme pas). L'identité de l'appelant vient de la
  * requête en cours : aucune méthode ne reçoit d'identifiant d'utilisateur. Le fournisseur revérifie lui-même le droit
  * de l'appelant et le rattachement du client.
  *
@@ -20,6 +21,14 @@ public interface DemandesContrat {
 
 	/** Dernières demandes du client ; {@code limite} est bornée à 50 par le fournisseur. */
 	List<DemandeResume> demandesDuClient(long clientSocieteId, int limite);
+
+	/**
+	 * Résumé d'UNE demande du partenaire de l'identité de la requête (droit {@code demandes.lire}) : permet à un plugin
+	 * branché sur la fiche d'une demande de vérifier qu'elle appartient bien à ce partenaire. Demande inconnue, d'un autre
+	 * partenaire ou accès refusé : la même {@link SecurityException}, sans détail. Aucune donnée privée (ni message, ni
+	 * description, ni coordonnées du demandeur).
+	 */
+	DemandeResume demande(long demandeId);
 
 	/** Nombre de demandes en cours du client. */
 	int compterEnCours(long clientSocieteId);

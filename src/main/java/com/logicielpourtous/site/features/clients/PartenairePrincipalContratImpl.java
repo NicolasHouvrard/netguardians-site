@@ -8,7 +8,8 @@ import com.logicielpourtous.site.sdk.PartenairePrincipalContrat;
 
 /**
  * Fournisseur cœur du partenaire principal : le partenaire par défaut du serveur, sauf s'il est introuvable (toute
- * exception) ou bloqué. Un partenaire limité reste présent ; sans état connu, il est présent. Ne lève jamais.
+ * exception), bloqué ou sans capacité PARTENAIRE (la société globale n'en a jamais : elle n'est jamais proposée comme
+ * partenaire principal). Un partenaire limité reste présent ; sans état connu, il est présent. Ne lève jamais.
  */
 @Component
 class PartenairePrincipalContratImpl implements PartenairePrincipalContrat {
@@ -17,16 +18,20 @@ class PartenairePrincipalContratImpl implements PartenairePrincipalContrat {
 
 	private final EtatPartenaireRepository etats;
 
-	PartenairePrincipalContratImpl(PartenaireReferentService referent, EtatPartenaireRepository etats) {
+	private final CapaciteSocieteRepository capacites;
+
+	PartenairePrincipalContratImpl(PartenaireReferentService referent, EtatPartenaireRepository etats,
+			CapaciteSocieteRepository capacites) {
 		this.referent = referent;
 		this.etats = etats;
+		this.capacites = capacites;
 	}
 
 	@Override
 	public Optional<Long> societeId() {
 		try {
 			Long id = referent.partenaireDefaut();
-			if (id == null) {
+			if (id == null || !capacites.existsBySocieteIdAndCapacite(id, TypeCapacite.PARTENAIRE)) {
 				return Optional.empty();
 			}
 			boolean bloque = etats.findById(id).map(e -> "BLOQUE".equals(e.getEtat())).orElse(false);

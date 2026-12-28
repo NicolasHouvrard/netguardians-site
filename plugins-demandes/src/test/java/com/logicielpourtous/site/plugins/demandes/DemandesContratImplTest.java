@@ -238,6 +238,33 @@ class DemandesContratImplTest {
 			.noneMatch(c -> c.contains("via contrat"));
 	}
 
+	// ---- une demande par identifiant
+
+	@Test
+	void demandeRendLeResumeSansDonneePriveeDUneDemandeDuPartenaire() {
+		long id = demandes.poser(MOI, CLIENT_A, "Mienne", StatutDemande.NOUVELLE).getId();
+		DemandeResume r = contrat.demande(id);
+		assertThat(r.id()).isEqualTo(id);
+		assertThat(r.titre()).isEqualTo("Mienne");
+		assertThat(r.statut()).isEqualTo("NOUVELLE");
+		assertThat(r.reference()).startsWith("D-");
+	}
+
+	@Test
+	void demandeInconnueOuDUnAutrePartenaireOuSansDroitDonneLeMemeRefus() {
+		long etrangere = demandes.poser(AUTRE_PARTENAIRE, CLIENT_A, "Etrangere", StatutDemande.NOUVELLE).getId();
+		long mienne = demandes.poser(MOI, CLIENT_A, "Mienne", StatutDemande.NOUVELLE).getId();
+		List<String> erreurs = new ArrayList<>();
+		erreurs.add(refus(() -> contrat.demande(etrangere)));
+		erreurs.add(refus(() -> contrat.demande(424242L)));
+		erreurs.add(refus(() -> contrat.demande(-1L)));
+		enPartenaire("demandes.creer"); // sans le droit de lecture
+		erreurs.add(refus(() -> contrat.demande(mienne)));
+		when(identite.courante()).thenThrow(new IllegalStateException("hors requête"));
+		erreurs.add(refus(() -> contrat.demande(mienne)));
+		assertThat(erreurs).hasSize(5).containsOnly(erreurs.get(0));
+	}
+
 	// ---- lecture
 
 	@Test
