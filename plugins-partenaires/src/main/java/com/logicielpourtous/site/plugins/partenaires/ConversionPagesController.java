@@ -96,7 +96,6 @@ public class ConversionPagesController {
 	@PostMapping("/convertir/{id}")
 	public ModelAndView convertir(@PathVariable("id") String id, HttpServletRequest requete,
 			@RequestParam(name = "email", required = false) String email,
-			@RequestParam(name = "nom", required = false) String nom,
 			@RequestParam(name = "raisonSociale", required = false) String raisonSociale) {
 		Optional<IdentiteCourante> moi = moi();
 		if (moi.isEmpty()) {
@@ -109,15 +108,14 @@ public class ConversionPagesController {
 		long client = Long.parseLong(id);
 		Map<String, String> saisie = new LinkedHashMap<>();
 		saisie.put("email", email);
-		saisie.put("nom", nom);
 		saisie.put("raisonSociale", raisonSociale);
-		if (!texteValide(nom) || !texteValide(raisonSociale) || !emailValide(email)) {
+		if (!texteValide(raisonSociale) || !emailValide(email)) {
 			return page(client, fiche.get(), saisie, MSG_NEUTRE, HttpStatus.BAD_REQUEST);
 		}
 		ResultatConversion resultat;
 		try {
-			// le contrat déduit le partenaire appelant de l'identité courante : aucun identifiant de partenaire n'est transmis
-			resultat = conversion.convertir(client, email, nom, raisonSociale);
+			// le nom n'est plus saisi (aucun compte créé : le contact est un membre existant) ; le contrat déduit le partenaire appelant de l'identité courante : aucun identifiant de partenaire n'est transmis
+			resultat = conversion.convertir(client, email, "", raisonSociale);
 		}
 		catch (RuntimeException e) {
 			// contrat indisponible (503) ou erreur imprévue : même message ; seule la classe est journalisée (jamais de saisie)

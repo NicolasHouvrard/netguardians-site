@@ -129,6 +129,20 @@ class ConversionPartenaireContratImplTest {
         return u;
     }
 
+    /** Adresse d'un membre existant et actif de la société donnée (jamais de création de compte sur ce chemin). */
+    private String membreDe(Long societeId) {
+        String mail = email();
+        compte(mail, societeId, false);
+        return mail;
+    }
+
+    /** Passe par le dépôt : le contexte de persistance de la transaction de test garde sinon l'entité active. */
+    private void desactiver(String mail) {
+        User u = users.findAllByEmailIgnoreCase(mail).get(0);
+        u.setActive(false);
+        users.saveAndFlush(u);
+    }
+
     private static String email() {
         return "contrat-" + UUID.randomUUID() + "@example.test";
     }
@@ -148,7 +162,8 @@ class ConversionPartenaireContratImplTest {
 
     @Test
     void unPartenaireAutoriseConvertitSonClientDirect() {
-        String mail = email();
+        String mail = membreDe(client);
+        long comptes = compter("users");
 
         ResultatConversion r = contrat.convertir(client, mail, "Alice", "Fils SARL");
 
@@ -162,6 +177,12 @@ class ConversionPartenaireContratImplTest {
         assertThat(compter("appartenances a JOIN appartenances_roles ar ON ar.appartenance_id = a.id JOIN roles r ON "
                 + "r.id = ar.role_id WHERE a.user_id = " + manager.getId() + " AND a.societe_id = " + client
                 + " AND r.name = 'ROLE_GESTIONNAIRE_PARTENAIRE'")).isEqualTo(1L);
+        // Aucun compte créé ; deux appartenances seulement (client existante + partenaire dans le tenant du fils), sans doublon.
+        assertThat(compter("users")).isEqualTo(comptes);
+        assertThat(compter("appartenances WHERE user_id = " + manager.getId() + " AND societe_id = " + client))
+                .isEqualTo(2L);
+        assertThat(compter("appartenances WHERE user_id = " + manager.getId() + " AND societe_id = " + client
+                + " AND tenant_id = " + fils)).isEqualTo(1L);
         // Droits : modèle ∩ plafond du parent, jamais partenaires.creer.
         assertThat(jdbc.queryForList("SELECT droit FROM plafonds_client WHERE client_societe_id = ?", String.class,
                 client)).containsExactly("clients.lire");
@@ -176,7 +197,7 @@ class ConversionPartenaireContratImplTest {
         Long clientDAutre = clientDe(autre);
         long t = compter("tenants"), s = compter("societes_identites");
 
-        assertThat(contrat.convertir(clientDAutre, email(), "Alice", "X SARL")).isEqualTo(REFUSE);
+        assertThat(contrat.convertir(clientDAutre, membreDe(clientDAutre), "Alice", "X SARL")).isEqualTo(REFUSE);
 
         assertThat(partenaire(clientDAutre)).isFalse();
         assertRienEcrit(t, s);
@@ -187,7 +208,7 @@ class ConversionPartenaireContratImplTest {
         droitsService.accorderAuRole(parent, ManagersService.ROLE_MANAGER_PARTENAIRE, Set.of());
         long t = compter("tenants"), s = compter("societes_identites");
 
-        assertThat(contrat.convertir(client, email(), "Alice", "X SARL")).isEqualTo(REFUSE);
+        assertThat(contrat.convertir(client, membreDe(client), "Alice", "X SARL")).isEqualTo(REFUSE);
 
         assertThat(partenaire(client)).isFalse();
         assertRienEcrit(t, s);
@@ -199,7 +220,7 @@ class ConversionPartenaireContratImplTest {
         when(identite.courante()).thenReturn(new IdentiteCourante(simple.getId(), Set.of(), parent, tenant.getId(),
                 "MASTER"));
 
-        assertThat(contrat.convertir(client, email(), "Alice", "X SARL")).isEqualTo(REFUSE);
+        assertThat(contrat.convertir(client, membreDe(client), "Alice", "X SARL")).isEqualTo(REFUSE);
         assertThat(partenaire(client)).isFalse();
     }
 
@@ -207,7 +228,7 @@ class ConversionPartenaireContratImplTest {
     void uneSocieteDeSessionSansCapacitePartenaireEstRefusee() {
         jdbc.update("DELETE FROM societe_capacites WHERE societe_id = ? AND capacite = 'PARTENAIRE'", parent);
 
-        assertThat(contrat.convertir(client, email(), "Alice", "X SARL")).isEqualTo(REFUSE);
+        assertThat(contrat.convertir(client, membreDe(client), "Alice", "X SARL")).isEqualTo(REFUSE);
         assertThat(jdbc.queryForObject("SELECT proprietaire_tenant_id FROM societes_identites WHERE id = ?", Long.class,
                 client)).isEqualTo(tenant.getId());
     }
@@ -223,14 +244,14 @@ class ConversionPartenaireContratImplTest {
         User u = compte(email(), autre, true);
         when(identite.courante()).thenReturn(new IdentiteCourante(u.getId(), Set.of(), autre, tenant.getId(), "MASTER"));
 
-        assertThat(contrat.convertir(client, email(), "Alice", "X SARL")).isEqualTo(REFUSE);
+        assertThat(contrat.convertir(client, membreDe(client), "Alice", "X SARL")).isEqualTo(REFUSE);
         assertThat(partenaire(client)).isFalse();
     }
 
     @Test
     void uneCibleDejaPartenaireEstRefusee() {
         capacite(client, TypeCapacite.PARTENAIRE);
-        assertThat(contrat.convertir(client, email(), "Alice", "X SARL")).isEqualTo(REFUSE);
+        assertThat(contrat.convertir(client, membreDe(client), "Alice", "X SARL")).isEqualTo(REFUSE);
     }
 
     @Test
@@ -258,7 +279,7 @@ class ConversionPartenaireContratImplTest {
         jdbc.update("UPDATE societes_identites SET proprietaire_tenant_id = ? WHERE id = ?", autre.getId(), parent);
         long t = compter("tenants"), s = compter("societes_identites");
 
-        assertThat(contrat.convertir(client, email(), "Alice", "X SARL")).isEqualTo(REFUSE);
+        assertThat(contrat.convertir(client, membreDe(client), "Alice", "X SARL")).isEqualTo(REFUSE);
 
         assertThat(partenaire(client)).isFalse();
         assertRienEcrit(t, s);
@@ -274,14 +295,68 @@ class ConversionPartenaireContratImplTest {
     @Test
     void sansIdentiteLeRefusEstIdentique() {
         doThrow(new IllegalStateException("aucune identité")).when(identite).courante();
-        assertThat(contrat.convertir(client, email(), "Alice", "X SARL")).isEqualTo(REFUSE);
+        assertThat(contrat.convertir(client, membreDe(client), "Alice", "X SARL")).isEqualTo(REFUSE);
 
         doReturn(null).when(identite).courante();
-        assertThat(contrat.convertir(client, email(), "Alice", "X SARL")).isEqualTo(REFUSE);
+        assertThat(contrat.convertir(client, membreDe(client), "Alice", "X SARL")).isEqualTo(REFUSE);
 
         doReturn(new IdentiteCourante(utilisateur.getId(), Set.of(), null, null, "MASTER")).when(identite).courante();
-        assertThat(contrat.convertir(client, email(), "Alice", "X SARL")).isEqualTo(REFUSE);
+        assertThat(contrat.convertir(client, membreDe(client), "Alice", "X SARL")).isEqualTo(REFUSE);
         assertThat(partenaire(client)).isFalse();
+    }
+
+    @Test
+    void uneAdresseInconnueEstRefuseeSansCreerDeCompte() {
+        long t = compter("tenants"), s = compter("societes_identites"), u = compter("users"),
+                a = compter("appartenances");
+
+        assertThat(contrat.convertir(client, email(), "Alice", "X SARL")).isEqualTo(REFUSE);
+
+        assertThat(partenaire(client)).isFalse();
+        assertRienEcrit(t, s);
+        assertThat(compter("users")).isEqualTo(u);
+        assertThat(compter("appartenances")).isEqualTo(a);
+    }
+
+    @Test
+    void unCompteMembreDUneAutreSocieteEstRefuseSansEcriture() {
+        String mail = membreDe(societe());
+        long t = compter("tenants"), s = compter("societes_identites"), u = compter("users"),
+                a = compter("appartenances");
+
+        assertThat(contrat.convertir(client, mail, "Alice", "X SARL")).isEqualTo(REFUSE);
+
+        assertThat(partenaire(client)).isFalse();
+        assertRienEcrit(t, s);
+        assertThat(compter("users")).isEqualTo(u);
+        assertThat(compter("appartenances")).isEqualTo(a);
+    }
+
+    @Test
+    void unMembreInactifEstRefuseSansEcriture() {
+        String mail = membreDe(client);
+        desactiver(mail);
+        long t = compter("tenants"), s = compter("societes_identites"), u = compter("users"),
+                a = compter("appartenances");
+
+        assertThat(contrat.convertir(client, mail, "Alice", "X SARL")).isEqualTo(REFUSE);
+
+        assertThat(partenaire(client)).isFalse();
+        assertRienEcrit(t, s);
+        assertThat(compter("users")).isEqualTo(u);
+        assertThat(compter("appartenances")).isEqualTo(a);
+    }
+
+    @Test
+    void lesTroisRefusSontIndiscernables() {
+        String inactif = membreDe(client);
+        desactiver(inactif);
+
+        ResultatConversion inconnu = contrat.convertir(client, email(), "Alice", "X SARL");
+        ResultatConversion autre = contrat.convertir(client, membreDe(societe()), "Alice", "X SARL");
+        ResultatConversion off = contrat.convertir(client, inactif, "Alice", "X SARL");
+
+        assertThat(inconnu).isEqualTo(REFUSE).isEqualTo(autre).isEqualTo(off);
     }
 
 }

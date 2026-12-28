@@ -140,7 +140,9 @@ refuse tout. Le détail est dans `plugins-demandes/README.md`.
 
 Le cœur fournit `ConversionPartenaireContrat.convertir(clientSocieteId, email, nom, raisonSociale)` : il transforme une société
 cliente du partenaire appelant en partenaire (capacité PARTENAIRE, tenant et schéma propres, premier gestionnaire désigné par
-`email`). Le contrat ne reçoit **aucun identifiant de partenaire** : l'appelant est la société de la session, et seul un
+`email`). L'adresse doit être celle d'un **membre existant et actif** de la société du client : le cœur ne crée
+jamais de compte sur ce chemin et ignore `nom` (paramètre conservé pour la compatibilité) ; adresse inconnue, membre d'une
+autre société ou compte inactif donnent le même `REFUSE`. Le contrat ne reçoit **aucun identifiant de partenaire** : l'appelant est la société de la session, et seul un
 client **direct** de cette société peut être converti. Tout refus (droit absent, client d'un autre, déjà partenaire, saisie
 invalide) donne la même réponse `REFUSE`, sans détail ; le détail reste au journal du serveur. À appeler hors de toute
 transaction du cœur.

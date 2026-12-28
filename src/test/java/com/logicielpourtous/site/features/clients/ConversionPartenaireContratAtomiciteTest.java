@@ -45,6 +45,8 @@ class ConversionPartenaireContratAtomiciteTest {
     private Long userId;
     private final List<String> sirens = new ArrayList<>();
     private String emailParent;
+    private String emailClient;
+    private Long userClient;
 
     @BeforeEach
     void preparer() {
@@ -68,6 +70,12 @@ class ConversionPartenaireContratAtomiciteTest {
         jdbc.update("INSERT INTO societe_capacites (societe_id, capacite) VALUES (?, 'CLIENT')", client);
         jdbc.update("INSERT INTO liens_clients (client_societe_id, partenaire_societe_id, origine) VALUES (?, ?, 'PARTENAIRE')",
                 client, parent);
+        // Contact désigné : membre existant et actif de la société cliente (jamais de création de compte).
+        emailClient = "atomicite-fils-" + UUID.randomUUID() + "@example.test";
+        userClient = jdbc.queryForObject("INSERT INTO users (email, full_name, password, tenant_id, active) "
+                + "VALUES (?, 'Client', '$2a$10$hashquelconquepourletest', ?, true) RETURNING id", Long.class, emailClient,
+                tenant);
+        jdbc.update("INSERT INTO appartenances (user_id, tenant_id, societe_id) VALUES (?, ?, ?)", userClient, tenant, client);
         when(identite.courante()).thenReturn(new IdentiteCourante(userId, Set.of(), parent, tenant, "MASTER"));
     }
 
@@ -75,8 +83,8 @@ class ConversionPartenaireContratAtomiciteTest {
     void nettoyer() {
         jdbc.update("DELETE FROM appartenances_roles WHERE appartenance_id IN (SELECT id FROM appartenances WHERE user_id = ?)",
                 userId);
-        jdbc.update("DELETE FROM appartenances WHERE user_id = ?", userId);
-        jdbc.update("DELETE FROM users WHERE id = ?", userId);
+        jdbc.update("DELETE FROM appartenances WHERE user_id IN (?, ?)", userId, userClient);
+        jdbc.update("DELETE FROM users WHERE id IN (?, ?)", userId, userClient);
         for (Long id : List.of(client, parent)) {
             jdbc.update("DELETE FROM liens_clients WHERE client_societe_id = ? OR partenaire_societe_id = ?", id, id);
             jdbc.update("DELETE FROM reglages_manager WHERE client_societe_id = ?", id);
@@ -106,7 +114,7 @@ class ConversionPartenaireContratAtomiciteTest {
 
     @Test
     void uneErreurAuMilieuDeLaConversionNEcritRien() {
-        String mail = "atomicite-fils-" + UUID.randomUUID() + "@example.test";
+        String mail = emailClient;
         long tenants = compter("tenants");
         long users = compter("users");
         doThrow(new IllegalStateException("panne simulée")).when(creation).initialiserEtat(any());
@@ -124,7 +132,7 @@ class ConversionPartenaireContratAtomiciteTest {
 
     @Test
     void uneErreurInattendueNeJournalisePasSonMessage() {
-        String mail = "secret-" + UUID.randomUUID() + "@example.test";
+        String mail = emailClient;
         ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory
                 .getLogger(ConversionPartenaireContratImpl.class);
         ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
@@ -146,7 +154,7 @@ class ConversionPartenaireContratAtomiciteTest {
 
     @Test
     void sansLaPanneLaMemeConversionAboutit() {
-        String mail = "atomicite-fils-" + UUID.randomUUID() + "@example.test";
+        String mail = emailClient;
         long tenants = compter("tenants");
 
         assertThat(contrat.convertir(client, mail, "Alice", "Fils SARL").issue()).isEqualTo(Issue.CONVERTI);

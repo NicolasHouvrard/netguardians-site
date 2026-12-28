@@ -130,9 +130,10 @@ class GabaritsPartenairesTest {
 	void laPageDeConversionPostParThActionEtSansChampDePartenaire() throws Exception {
 		String html = lire("convertir");
 		assertTrue(html.contains("th:action=\"@{/p/partenaires/convertir/{id}(id=${clientId})}\""));
-		for (String champ : new String[] { "email", "nom", "raisonSociale" }) {
+		for (String champ : new String[] { "email", "raisonSociale" }) {
 			assertTrue(html.contains("name=\"" + champ + "\""), champ);
 		}
+		assertFalse(html.contains("name=\"nom\""));
 		assertFalse(html.toLowerCase().contains("name=\"partenaire"));
 		assertFalse(html.toLowerCase().contains("type=\"hidden\""));
 		// seul th:text / th:value : jamais de HTML non echappe

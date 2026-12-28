@@ -154,7 +154,7 @@ class ConversionPagesControllerTest {
 	}
 
 	private static MockHttpServletRequestBuilder envoi(String chemin) {
-		return post(chemin).param("email", "contact@exemple.fr").param("nom", "Zoe Martin").param("raisonSociale",
+		return post(chemin).param("email", "contact@exemple.fr").param("raisonSociale",
 				"Acme SAS");
 	}
 
@@ -176,7 +176,7 @@ class ConversionPagesControllerTest {
 		assertThat(html).contains("Acme").contains("732829320")
 			.contains("Cette société reste votre cliente et devient aussi votre partenaire ; elle aura son propre espace.");
 		assertThat(html).contains("action=\"/p/partenaires/convertir/42\"").contains("name=\"_csrf\"");
-		assertThat(html).contains("name=\"email\"").contains("name=\"nom\"").contains("name=\"raisonSociale\"");
+		assertThat(html).contains("name=\"email\"").doesNotContain("name=\"nom\"").contains("Indiquez l'adresse d'un membre existant de cette société ; il deviendra gestionnaire partenaire.").contains("name=\"raisonSociale\"");
 		assertThat(html).containsPattern("name=\"raisonSociale\"[^>]*value=\"Acme\"|value=\"Acme\"[^>]*name=\"raisonSociale\"");
 		// jamais de champ désignant un partenaire ou une société
 		assertThat(html).doesNotContainIgnoringCase("name=\"partenaire").doesNotContainIgnoringCase("name=\"societe");
@@ -351,7 +351,7 @@ class ConversionPagesControllerTest {
 		MvcResult r = faire(envoi("/convertir/" + CLIENT));
 		assertThat(r.getResponse().getStatus()).isEqualTo(302);
 		assertThat(r.getResponse().getHeader("Location")).isEqualTo("/p/clients/42/fiche?ok=converti");
-		verify(CONVERSION).convertir(CLIENT, "contact@exemple.fr", "Zoe Martin", "Acme SAS");
+		verify(CONVERSION).convertir(CLIENT, "contact@exemple.fr", "", "Acme SAS");
 	}
 
 	@Test
@@ -363,7 +363,7 @@ class ConversionPagesControllerTest {
 			.param("clientSocieteId", "7")
 			.param("societeId", "7")
 			.param("id", "7"));
-		verify(CONVERSION).convertir(CLIENT, "contact@exemple.fr", "Zoe Martin", "Acme SAS");
+		verify(CONVERSION).convertir(CLIENT, "contact@exemple.fr", "", "Acme SAS");
 		verify(CONVERSION, never()).convertir(org.mockito.ArgumentMatchers.eq(7L), anyString(), anyString(), anyString());
 		verify(CONVERSION, never()).convertir(org.mockito.ArgumentMatchers.eq(9L), anyString(), anyString(), anyString());
 	}
@@ -393,17 +393,17 @@ class ConversionPagesControllerTest {
 	@ParameterizedTest
 	@ValueSource(strings = { "sans-arobase", "a@b@c.fr", "a b@c.fr", "@c.fr", "a@", "" })
 	void uneAdresseInvalideDonneLeMessageNeutreSansAppelerLeContrat(String email) throws Exception {
-		MvcResult r = faire(post("/convertir/" + CLIENT).param("email", email).param("nom", "Zoe").param("raisonSociale", "Acme"));
+		MvcResult r = faire(post("/convertir/" + CLIENT).param("email", email).param("raisonSociale", "Acme"));
 		assertThat(r.getResponse().getStatus()).isEqualTo(400);
 		assertThat(corps(r)).contains("Vérifiez l&#39;adresse et vos droits.");
 		verifyNoInteractions(CONVERSION);
 	}
 
 	@Test
-	void unNomOuUneRaisonVidesOuTropLongsDonnentLeMessageNeutreSansAppelerLeContrat() throws Exception {
+	void uneRaisonVideOuTropLongueDonneLeMessageNeutreSansAppelerLeContrat() throws Exception {
 		String trop = "x".repeat(256);
-		for (String[] c : new String[][] { { "", "Acme" }, { "Zoe", "" }, { trop, "Acme" }, { "Zoe", trop }, { " ", "Acme" } }) {
-			MvcResult r = faire(post("/convertir/" + CLIENT).param("email", "a@b.fr").param("nom", c[0]).param("raisonSociale", c[1]));
+		for (String c : new String[] { "", trop, " " }) {
+			MvcResult r = faire(post("/convertir/" + CLIENT).param("email", "a@b.fr").param("raisonSociale", c));
 			assertThat(r.getResponse().getStatus()).isEqualTo(400);
 			assertThat(corps(r)).contains("Vérifiez l&#39;adresse et vos droits.");
 		}
@@ -417,11 +417,9 @@ class ConversionPagesControllerTest {
 		when(CONVERSION.convertir(anyLong(), anyString(), anyString(), anyString()))
 			.thenReturn(new ResultatConversion(Issue.REFUSE));
 		MvcResult r = faire(post("/convertir/" + CLIENT).param("email", "\"><img src=x onerror=1>@b.fr")
-			.param("nom", "<script>alert(1)</script>")
-			.param("raisonSociale", "<b onmouseover=1>Acme</b>"));
+			.param("raisonSociale", "<script>alert(1)</script><b onmouseover=1>Acme</b>"));
 		String html = corps(r);
-		assertThat(html).contains("&lt;script&gt;alert(1)&lt;/script&gt;")
-			.contains("&lt;b onmouseover=1&gt;Acme&lt;/b&gt;")
+		assertThat(html).contains("&lt;script&gt;alert(1)&lt;/script&gt;&lt;b onmouseover=1&gt;Acme&lt;/b&gt;")
 			.doesNotContain("<script>alert(1)")
 			.doesNotContain("<img src=x")
 			.doesNotContain("<b onmouseover");

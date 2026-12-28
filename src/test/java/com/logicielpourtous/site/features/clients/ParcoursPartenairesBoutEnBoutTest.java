@@ -119,10 +119,19 @@ class ParcoursPartenairesBoutEnBoutTest {
     /** Client créé par le Maître pour un partenaire (en identité Maître), puis l'identité précédente est perdue. */
     private Long clientDe(Long partenaireId) {
         commeMaitre();
-        var r = gestion.creerClientPourPartenaire(new CreationClient(partenaireId, false, siren(), null, false, email(),
+        String contact = email();
+        var r = gestion.creerClientPourPartenaire(new CreationClient(partenaireId, false, siren(), null, false, contact,
                 "Contact"));
         assertThat(r.issue()).isEqualTo("CREE");
+        contactsDeClients.put(r.societeId(), contact);
         return r.societeId();
+    }
+
+    /** Adresses des contacts créés avec chaque client : membres existants, seuls désignables à la conversion. */
+    private final java.util.Map<Long, String> contactsDeClients = new java.util.HashMap<>();
+
+    private String contactDe(Long client) {
+        return contactsDeClients.get(client);
     }
 
     private boolean partenaire(Long id) {
@@ -166,7 +175,7 @@ class ParcoursPartenairesBoutEnBoutTest {
 
         // 2. Un client est créé pour la racine, puis converti par elle.
         Long client = clientDe(r);
-        String mailFils = email();
+        String mailFils = contactDe(client);
         enSessionSur(admin, r, tenantPublic.getId());
         assertThat(conversion.convertir(client, mailFils, "Alice", "Fils SARL")).isEqualTo(CONVERTI);
         assertThat(partenaire(client)).isTrue();
@@ -180,7 +189,7 @@ class ParcoursPartenairesBoutEnBoutTest {
         User fils = gestionnaireDe(mailFils);
         Long petitClient = clientDe(client);
         enSessionSur(fils, client, tenantDe(client));
-        assertThat(conversion.convertir(petitClient, email(), "Bob", "Petit SARL")).isEqualTo(REFUSE);
+        assertThat(conversion.convertir(petitClient, contactDe(petitClient), "Bob", "Petit SARL")).isEqualTo(REFUSE);
         assertThat(partenaire(petitClient)).isFalse();
 
         // 4. Un partenaire ne convertit pas le client d'un autre (même muni du droit).
@@ -189,13 +198,13 @@ class ParcoursPartenairesBoutEnBoutTest {
         enSessionSur(fils, client, tenantDe(client));
         Long clientDeLaRacine = clientDe(r);
         enSessionSur(fils, client, tenantDe(client));
-        assertThat(conversion.convertir(clientDeLaRacine, email(), "Eve", "Autre SARL")).isEqualTo(REFUSE);
+        assertThat(conversion.convertir(clientDeLaRacine, contactDe(clientDeLaRacine), "Eve", "Autre SARL")).isEqualTo(REFUSE);
         assertThat(partenaire(clientDeLaRacine)).isFalse();
 
         // 5. Le droit accordé, le partenaire convertit son client : sous-partenaire dont les droits sont inclus dans les siens.
         assertThat(droits.autorise(fils.getId(), client, CREER)).isTrue();
         enSessionSur(fils, client, tenantDe(client));
-        String mailPetit = email();
+        String mailPetit = contactDe(petitClient);
         assertThat(conversion.convertir(petitClient, mailPetit, "Bob", "Petit SARL")).isEqualTo(CONVERTI);
         assertThat(partenaire(petitClient)).isTrue();
         Set<String> plafondFils = plafond(client);
@@ -206,7 +215,7 @@ class ParcoursPartenairesBoutEnBoutTest {
         User petit = gestionnaireDe(mailPetit);
         assertThat(droits.autorise(petit.getId(), petitClient, CREER)).isFalse();
         enSessionSur(petit, petitClient, tenantDe(petitClient));
-        assertThat(conversion.convertir(clientDe(petitClient), email(), "Zoe", "Z SARL")).isEqualTo(REFUSE);
+        assertThat(conversion.convertir(clientDe(petitClient), "z@example.test", "Zoe", "Z SARL")).isEqualTo(REFUSE);
 
         // 7. Retirer le droit au partenaire ne touche pas à ses sous-partenaires (comportement actuel : pas de
         // cascade vers les fils ; la décision est laissée au propriétaire du produit).
@@ -221,7 +230,7 @@ class ParcoursPartenairesBoutEnBoutTest {
         assertThat(plafond(petitClient)).isEqualTo(plafondPetit);
         assertThat(tenantDe(petitClient)).isNotNull();
         enSessionSur(fils, client, tenantDe(client));
-        assertThat(conversion.convertir(clientDe(client), email(), "Max", "M SARL")).isEqualTo(REFUSE);
+        assertThat(conversion.convertir(clientDe(client), "m@example.test", "Max", "M SARL")).isEqualTo(REFUSE);
 
         // 8. Rien n'a été retiré à la racine tout au long du parcours.
         assertThat(capacitesDe(r)).containsAll(capacitesRacine);

@@ -12,7 +12,8 @@ public interface ConversionPartenaireContrat {
 	 * Convertit en partenaire une société cliente DIRECTE de la société de session de l'appelant. Tout refus, quelle
 	 * qu'en soit la cause (société inconnue, cliente d'un autre partenaire, déjà partenaire, adresse d'un compte
 	 * étranger, droit manquant, absence d'identité, erreur), donne la même issue {@link Issue#REFUSE} et n'écrit
-	 * rien ; l'appel s'exécute hors de toute transaction du cœur (la conversion a la sienne, tout ou rien) ; le détail n'est visible que dans le journal du serveur.
+	 * rien ; l'adresse doit être celle d'un membre existant et actif de la société du client (jamais de création de
+	 * compte) et {@code nom} est ignoré par le noyau (paramètre conservé pour la compatibilité) ; l'appel s'exécute hors de toute transaction du cœur (la conversion a la sienne, tout ou rien) ; le détail n'est visible que dans le journal du serveur.
 	 */
 	ResultatConversion convertir(long clientSocieteId, String email, String nom, String raisonSociale);
 

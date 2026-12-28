@@ -97,6 +97,18 @@ class ConversionClientEnPartenaireService {
 	 */
 	@Transactional
 	Long convertir(Long societeId, Long partenaireAppelantId, String email, String nom, String raisonSociale) {
+		return convertir(societeId, partenaireAppelantId, email, nom, raisonSociale, false);
+	}
+
+	/**
+	 * Variante explicite. Avec {@code membreExistantSeulement}, le contact désigné doit être un compte existant, actif et
+	 * déjà membre de la société du client : adresse inconnue, compte inactif ou membre d'une autre société sont refusés
+	 * avant toute écriture, aucun compte n'est créé et le nom n'est pas utilisé. Sans cette option (acceptation d'une
+	 * demande de partenariat émise par le client lui-même), le comportement est inchangé.
+	 */
+	@Transactional
+	Long convertir(Long societeId, Long partenaireAppelantId, String email, String nom, String raisonSociale,
+			boolean membreExistantSeulement) {
 		if (societeId == null) {
 			throw new IllegalArgumentException("La société à convertir doit être renseignée.");
 		}
@@ -109,7 +121,7 @@ class ConversionClientEnPartenaireService {
 			throw new IllegalArgumentException("L'adresse e-mail est invalide.");
 		}
 		String contact = nom == null ? "" : nom.strip();
-		if (contact.isEmpty() || contact.length() > MAX) {
+		if (!membreExistantSeulement && (contact.isEmpty() || contact.length() > MAX)) {
 			throw new IllegalArgumentException("Le nom doit être renseigné.");
 		}
 		String raison = raisonSociale == null ? "" : raisonSociale.strip();
@@ -136,7 +148,7 @@ class ConversionClientEnPartenaireService {
 			throw new IllegalStateException("Cette société n'est plus cliente du partenaire appelant.");
 		}
 		User existant = null;
-		if (emailsUtilises.estUtilise(mail)) {
+		if (membreExistantSeulement || emailsUtilises.estUtilise(mail)) {
 			// Seul un membre ACTIF de la société elle-même peut être promu : une adresse qui appartient à un compte
 			// étranger à la société n'ouvre jamais l'accès à ce nouveau partenaire.
 			existant = premierManager.trouverActif(mail).orElse(null);

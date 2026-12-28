@@ -13,8 +13,7 @@
     </dl>
     <p class="col-md-8">Cette société reste votre cliente et devient aussi votre partenaire ; elle aura son propre espace.</p>
     <p class="text-muted col-md-8">
-        Indiquez le contact désigné : si cette adresse est celle d'un membre de la société, il devient le gestionnaire du
-        partenaire ; sinon un compte est créé pour lui.
+        Indiquez l'adresse d'un membre existant de cette société ; il deviendra gestionnaire partenaire.
     </p>
     <form method="post" th:action="@{/p/partenaires/convertir/{id}(id=${clientId})}" class="col-md-6">
         <div class="mb-3">
@@ -22,11 +21,7 @@
             <input class="form-control" id="raisonSociale" name="raisonSociale" maxlength="255" th:value="${saisie['raisonSociale']}">
         </div>
         <div class="mb-3">
-            <label class="form-label" for="nom">Nom du contact désigné</label>
-            <input class="form-control" id="nom" name="nom" maxlength="255" th:value="${saisie['nom']}">
-        </div>
-        <div class="mb-3">
-            <label class="form-label" for="email">Adresse e-mail du contact désigné</label>
+            <label class="form-label" for="email">Adresse e-mail du membre désigné</label>
             <input class="form-control" id="email" name="email" type="email" maxlength="255" th:value="${saisie['email']}">
         </div>
         <button type="submit" class="btn btn-primary">Convertir en partenaire</button>
