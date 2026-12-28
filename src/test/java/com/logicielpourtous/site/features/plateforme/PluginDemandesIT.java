@@ -46,6 +46,10 @@ class PluginDemandesIT {
 
 	private static final String PAQUET = "com.logicielpourtous.site.plugins.demandes.";
 
+	/** Partenaire principal de la doublure du cœur ; vide : « service indisponible » pour le formulaire public. */
+	static final java.util.concurrent.atomic.AtomicReference<java.util.Optional<Long>> PARTENAIRE_PRINCIPAL = new java.util.concurrent.atomic.AtomicReference<>(
+			java.util.Optional.empty());
+
 	@Configuration
 	@EnableWebMvc
 	static class CoeurWeb {
@@ -69,7 +73,25 @@ class PluginDemandesIT {
 
 		@Bean
 		com.logicielpourtous.site.sdk.PartenairePrincipalContrat partenairePrincipalContrat() {
-			return java.util.Optional::empty;
+			return () -> PARTENAIRE_PRINCIPAL.get();
+		}
+
+		// Protection des envois anonymes du cœur (réelle) : sans elle, la passerelle /pub ne sert aucun POST.
+		@Bean
+		ProtectionWidgetPublic protectionWidgetPublic() {
+			return new ProtectionWidgetPublic("secret-de-test-pour-le-formulaire-public-0123456789", 100, 1000, 1000,
+					3_600_000L, 0L, 16_384L, java.time.Clock.systemUTC(), () -> null);
+		}
+
+		// Vue d'essai : écrit le nom de la vue, la référence et le jeton du modèle (les gabarits du plugin sont rendus
+		// par le moteur du cœur, absent de ce cœur minimal ; leur rendu est couvert par le module du plugin).
+		@Bean
+		org.springframework.web.servlet.ViewResolver vueDEssai() {
+			return (nom, locale) -> (model, requete, reponse) -> {
+				reponse.setContentType("text/plain;charset=UTF-8");
+				reponse.getWriter().write(nom + "|" + model.get("reference") + "|" + model.get("jetonPublic") + "|"
+						+ model.get("erreur"));
+			};
 		}
 
 	}
@@ -111,6 +133,7 @@ class PluginDemandesIT {
 
 	@BeforeEach
 	void preparer() throws Exception {
+		PARTENAIRE_PRINCIPAL.set(java.util.Optional.empty());
 		BaseDeDonneesDeTest cible = BaseDeDonneesDeTest.courante();
 		Assumptions.assumeTrue(nomDeBase(cible.url()).toLowerCase(java.util.Locale.ROOT).contains("test"),
 				"Base non reconnue comme une base de test (son nom ne contient pas « test ») : le test ne s'exécute pas");
@@ -620,6 +643,109 @@ class PluginDemandesIT {
 		assertThat(manager.desinstaller("demandes")).isTrue();
 		assertThatThrownBy(() -> proxy.compterEnCours(9L))
 			.isInstanceOf(com.logicielpourtous.site.sdk.ContratIndisponibleException.class);
+	}
+
+	// ---- formulaire web public : passerelle /pub du cœur (protection réelle) + vrai jar + vraie base
+
+	private org.springframework.test.web.servlet.MockMvc passerelle() {
+		return org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(coeur).build();
+	}
+
+	private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder envoiPublic(String jeton) {
+		var r = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/pub/demandes/envoyer")
+			.param("site_web", "")
+			.param("nom", "Visiteur")
+			.param("courriel", "visiteur@example.org")
+			.param("telephone", "")
+			.param("type", "DEVIS")
+			.param("titre", "Un devis")
+			.param("message", "Bonjour, un devis svp.");
+		return jeton == null ? r : r.param("_jeton", jeton);
+	}
+
+	/** Les demandes de ce test portent des références réelles : on les retire (les messages d'abord) pour garder le schéma jetable. */
+	private void viderLesDemandes() {
+		jdbc.execute("DELETE FROM plugin_demandes.message");
+		jdbc.execute("DELETE FROM plugin_demandes.demande");
+	}
+
+	@Test
+	void le_formulaire_public_est_servi_par_la_passerelle_et_cree_une_demande_au_nom_du_partenaire_principal()
+			throws Exception {
+		installerOk();
+		PluginGeneration gen = manager.actifs().get("demandes");
+		ProtectionWidgetPublic protection = coeur.getBean(ProtectionWidgetPublic.class);
+		var mvc = passerelle();
+		try {
+			// Affichage anonyme : la passerelle le sert et le cœur fournit un jeton au modèle.
+			String vue = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+				.get("/pub/demandes/formulaire").requestAttr(RoutagePlugins.ATTRIBUT_GENERATION, gen))
+				.andReturn().getResponse().getContentAsString();
+			assertThat(vue).startsWith("plugins/demandes/formulaire|null|").doesNotContain("|null|null");
+
+			// Envoi valide AVEC le jeton émis : demande créée au nom du partenaire principal, sans client.
+			PARTENAIRE_PRINCIPAL.set(java.util.Optional.of(4242L));
+			String merci = mvc.perform(envoiPublic(protection.emettre("demandes", "formulaire"))
+				.requestAttr(RoutagePlugins.ATTRIBUT_GENERATION, gen)).andReturn().getResponse().getContentAsString();
+			assertThat(merci).startsWith("plugins/demandes/formulaire-merci|D-");
+			assertThat(compter("SELECT count(*) FROM plugin_demandes.demande")).isEqualTo(1);
+			var ligne = jdbc.queryForMap("SELECT * FROM plugin_demandes.demande");
+			assertThat(ligne.get("partenaire_societe_id")).isEqualTo(4242L);
+			assertThat(ligne.get("client_societe_id")).isNull();
+			assertThat(ligne.get("cree_par_user_id")).isNull();
+			assertThat(ligne.get("canal")).isEqualTo("SITE_WEB");
+			assertThat(ligne.get("statut")).isEqualTo("NOUVELLE");
+			assertThat(ligne.get("demandeur_email")).isEqualTo("visiteur@example.org");
+			assertThat(merci).contains((String) ligne.get("reference"));
+		}
+		finally {
+			viderLesDemandes();
+		}
+	}
+
+	@Test
+	void un_envoi_public_sans_jeton_ou_avec_le_champ_piege_est_refuse_par_le_coeur_sans_rien_creer() throws Exception {
+		installerOk();
+		PluginGeneration gen = manager.actifs().get("demandes");
+		ProtectionWidgetPublic protection = coeur.getBean(ProtectionWidgetPublic.class);
+		PARTENAIRE_PRINCIPAL.set(java.util.Optional.of(4242L));
+		var mvc = passerelle();
+		try {
+			var sansJeton = mvc.perform(envoiPublic(null).requestAttr(RoutagePlugins.ATTRIBUT_GENERATION, gen))
+				.andReturn().getResponse();
+			assertThat(sansJeton.getHeader("X-Widget-Refus")).isNotNull();
+			assertThat(sansJeton.getContentAsString()).doesNotContain("formulaire-merci");
+			var jetonInvente = mvc.perform(envoiPublic("pas-un-jeton").requestAttr(RoutagePlugins.ATTRIBUT_GENERATION, gen))
+				.andReturn().getResponse();
+			assertThat(jetonInvente.getHeader("X-Widget-Refus")).isNotNull();
+			// Champ piège rempli : 200 vide, aucun indice pour le robot.
+			var robot = mvc.perform(envoiPublic(protection.emettre("demandes", "formulaire")).param("site_web", "http://spam")
+				.requestAttr(RoutagePlugins.ATTRIBUT_GENERATION, gen)).andReturn().getResponse();
+			assertThat(robot.getStatus()).isEqualTo(200);
+			assertThat(robot.getContentAsString()).isEmpty();
+			assertThat(compter("SELECT count(*) FROM plugin_demandes.demande")).isZero();
+		}
+		finally {
+			viderLesDemandes();
+		}
+	}
+
+	@Test
+	void sans_partenaire_principal_le_formulaire_public_repond_indisponible_sans_rien_creer() throws Exception {
+		installerOk();
+		PluginGeneration gen = manager.actifs().get("demandes");
+		ProtectionWidgetPublic protection = coeur.getBean(ProtectionWidgetPublic.class);
+		PARTENAIRE_PRINCIPAL.set(java.util.Optional.empty());
+		try {
+			var reponse = passerelle().perform(envoiPublic(protection.emettre("demandes", "formulaire"))
+				.requestAttr(RoutagePlugins.ATTRIBUT_GENERATION, gen)).andReturn().getResponse();
+			assertThat(reponse.getStatus()).isEqualTo(200);
+			assertThat(reponse.getContentAsString()).startsWith("plugins/demandes/formulaire-indisponible|");
+			assertThat(compter("SELECT count(*) FROM plugin_demandes.demande")).isZero();
+		}
+		finally {
+			viderLesDemandes();
+		}
 	}
 
 	@Test

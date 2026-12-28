@@ -192,4 +192,25 @@ class GabaritsDemandesTest {
 			}
 		}
 	}
+	// ---- formulaire web public (tache 8)
+
+	@ParameterizedTest
+	@ValueSource(strings = { "formulaire", "formulaire-merci", "formulaire-indisponible" })
+	void lesGabaritsDuFormulairePublicSontConformesAuContratDesWidgetsPublics(String vue) throws Exception {
+		assertEquals(List.of(), ConformiteContribution.violationsWidgetPublic(lire(vue)), vue);
+		assertFalse(lire(vue).contains("th:action"), vue);
+		assertFalse(lire(vue).contains("th:utext"), vue);
+	}
+
+	@Test
+	void leFormulairePublicEnvoieParHtmxVersLAdresseDuNoyau() throws Exception {
+		String html = lire("formulaire");
+		assertTrue(html.contains("th:attr=\"hx-post=${urlEnvoiPublic}\""));
+		assertTrue(html.contains("widget-public :: champs"));
+		assertTrue(html.contains("hx-swap=\"outerHTML\""));
+		assertTrue(html.contains("<form"));
+		// la saisie n'est reaffichee que par th:value / th:text (echappes)
+		assertFalse(html.contains("[(") || html.contains("th:inline"), "pas d'ecriture brute");
+	}
+
 }

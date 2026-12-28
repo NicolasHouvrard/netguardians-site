@@ -1,0 +1,40 @@
+<!--/* Formulaire public de demande (widget du plugin) : fragment htmx, envoi par hx-post vers l'adresse fournie par le noyau. */-->
+<form method="post" th:attr="hx-post=${urlEnvoiPublic}" hx-target="this" hx-swap="outerHTML"
+      hx-disabled-elt="find button[type=submit]" class="demandes-formulaire-public" aria-describedby="demandes-aide">
+    <th:block th:replace="~{socle/fragments/widget-public :: champs}"></th:block>
+    <div class="alert alert-danger" role="alert" th:if="${erreur != null}" th:text="${erreur}">Erreur</div>
+    <p class="form-text" id="demandes-aide">Tous les champs sont obligatoires, sauf le téléphone. Nous vous répondrons à l'adresse indiquée.</p>
+    <div class="mb-3">
+        <label class="form-label" for="nom">Nom</label>
+        <input class="form-control" type="text" id="nom" name="nom" maxlength="200" required autocomplete="name"
+               th:value="${saisie['nom']}">
+    </div>
+    <div class="mb-3">
+        <label class="form-label" for="courriel">Courriel</label>
+        <input class="form-control" type="email" id="courriel" name="courriel" maxlength="254" required autocomplete="email"
+               th:value="${saisie['courriel']}">
+    </div>
+    <div class="mb-3">
+        <label class="form-label" for="telephone">Téléphone (facultatif)</label>
+        <input class="form-control" type="tel" id="telephone" name="telephone" maxlength="40" autocomplete="tel"
+               th:value="${saisie['telephone']}">
+    </div>
+    <div class="mb-3">
+        <label class="form-label" for="type">Type de demande</label>
+        <select class="form-select" id="type" name="type" required>
+            <option th:each="t : ${types}" th:value="${t['code']}" th:text="${t['libelle']}"
+                    th:selected="${saisie['type'] == t['code']}">Type</option>
+        </select>
+    </div>
+    <div class="mb-3">
+        <label class="form-label" for="titre">Titre</label>
+        <input class="form-control" type="text" id="titre" name="titre" maxlength="200" required
+               th:value="${saisie['titre']}">
+    </div>
+    <div class="mb-3">
+        <label class="form-label" for="message">Message</label>
+        <textarea class="form-control" id="message" name="message" rows="6" maxlength="5000" required
+                  th:text="${saisie['message']}"></textarea>
+    </div>
+    <button type="submit" class="btn btn-primary">Envoyer ma demande</button>
+</form>

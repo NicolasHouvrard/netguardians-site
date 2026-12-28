@@ -75,4 +75,21 @@ class ManifesteDemandesTest {
 				m.widgetsPublics().get(0));
 	}
 
+	/** Le widget déclaré au manifeste correspond exactement aux routes du contrôleur public (GET affichage, POST envoi). */
+	@Test
+	void leWidgetPublicCorrespondAuxRoutesDuControleur() throws Exception {
+		WidgetPublicDeclare w = lire().widgetsPublics().get(0);
+		var affichage = FormulairePublicController.class.getDeclaredMethod("afficher");
+		var get = affichage.getAnnotation(org.springframework.web.bind.annotation.GetMapping.class);
+		assertNotNull(get, "afficher doit etre un GetMapping");
+		assertEquals(java.util.List.of(w.cheminAffichage()), java.util.Arrays.asList(get.value()));
+		var envoi = java.util.Arrays.stream(FormulairePublicController.class.getDeclaredMethods())
+			.filter(m -> m.getName().equals("envoyer"))
+			.findFirst()
+			.orElseThrow();
+		var post = envoi.getAnnotation(org.springframework.web.bind.annotation.PostMapping.class);
+		assertNotNull(post, "envoyer doit etre un PostMapping");
+		assertEquals(java.util.List.of(w.cheminEnvoi()), java.util.Arrays.asList(post.value()));
+	}
+
 }
