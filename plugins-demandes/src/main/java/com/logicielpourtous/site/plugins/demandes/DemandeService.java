@@ -43,6 +43,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class DemandeService {
 
+	private static final java.util.logging.Logger JOURNAL = java.util.logging.Logger
+		.getLogger(DemandeService.class.getName());
+
 	static final int TITRE_MAX = 200;
 
 	static final int DESCRIPTION_MAX = 10_000;
@@ -282,6 +285,9 @@ public class DemandeService {
 			throw new DonneeInvalide("Priorité invalide.");
 		}
 		Demande d = charger(p, id);
+		if (d.getPriorite() == priorite) {
+			return vue(d); // aucun changement : ni écriture ni journal
+		}
 		d.setPriorite(priorite);
 		enregistrer(d);
 		return vue(d);
@@ -295,6 +301,9 @@ public class DemandeService {
 		}
 		String valeur = type(type);
 		Demande d = charger(p, id);
+		if (valeur.equals(d.getType())) {
+			return vue(d);
+		}
 		d.setType(valeur);
 		enregistrer(d);
 		return vue(d);
@@ -305,6 +314,9 @@ public class DemandeService {
 		Partenaire p = garde.partenaire(GardeAcces.TRAITER);
 		long client = garde.clientRattache(p, clientSocieteId);
 		Demande d = charger(p, id);
+		if (Long.valueOf(client).equals(d.getClientSocieteId())) {
+			return vue(d); // déjà rattachée à ce client (le rattachement a été vérifié ci-dessus)
+		}
 		d.setClientSocieteId(client);
 		enregistrer(d);
 		journal(d.getId(), p.userId(), "Rattachée au client (société n° " + client + ").");
@@ -315,6 +327,9 @@ public class DemandeService {
 	public DemandeVue sePrendreEnCharge(Long id) {
 		Partenaire p = garde.partenaire(GardeAcces.TRAITER);
 		Demande d = charger(p, id);
+		if (d.getAssigneUserId() != null && d.getAssigneUserId() == p.userId()) {
+			return vue(d);
+		}
 		d.setAssigneUserId(p.userId());
 		enregistrer(d);
 		journal(d.getId(), p.userId(), "Prise en charge par l'utilisateur n° " + p.userId() + ".");
@@ -326,7 +341,10 @@ public class DemandeService {
 	public DemandeVue seLiberer(Long id) {
 		Partenaire p = garde.partenaire(GardeAcces.TRAITER);
 		Demande d = charger(p, id);
-		if (d.getAssigneUserId() == null || d.getAssigneUserId() != p.userId()) {
+		if (d.getAssigneUserId() == null) {
+			return vue(d); // personne n'est assigné : rien à libérer
+		}
+		if (d.getAssigneUserId() != p.userId()) {
 			throw new DonneeInvalide("Cette demande n'est pas prise en charge par vous.");
 		}
 		d.setAssigneUserId(null);
@@ -382,13 +400,19 @@ public class DemandeService {
 				|| messages.compterMessagesDeLaDemande(d.getId()) >= MESSAGES_TOTAL_MAX) {
 			throw new DonneeInvalide("Cette demande a atteint le nombre maximal de messages.");
 		}
+		// Atomicité : la demande est touchée et vidée AVANT l'insertion du message, donc une annulation (ou un autre
+		// message) validée entre-temps fait échouer cette écriture (« réessayez ») au lieu de laisser un message orphelin.
+		boolean rouvre = parLeClient && d.getStatut() == StatutDemande.TERMINEE;
+		if (rouvre) {
+			d.setStatut(StatutDemande.EN_COURS);
+		}
+		d.marquerActivite();
+		enregistrer(d);
 		Message m = new Message(d.getId(), visibilite, texte);
 		m.setAuteurUserId(auteur);
 		m.setAuteurNom(auteurNom);
 		messages.save(m);
-		if (parLeClient && d.getStatut() == StatutDemande.TERMINEE) {
-			d.setStatut(StatutDemande.EN_COURS);
-			enregistrer(d);
+		if (rouvre) {
 			journal(d.getId(), auteur, "Statut : " + StatutDemande.TERMINEE + " → " + StatutDemande.EN_COURS
 					+ " (réponse du client).");
 		}
@@ -478,10 +502,18 @@ public class DemandeService {
 
 	/**
 	 * Message système PRIVE (journal d'audit : qui, quand, quoi) ; jamais visible d'un client. Au plafond dur de
-	 * {@value #MESSAGES_TOTAL_MAX} messages le journal n'écrit plus, mais l'action métier a déjà réussi.
+	 * {@value #MESSAGES_TOTAL_MAX} messages le journal ne s'étend plus : UNE dernière entrée « journal saturé » est écrite
+	 * (une seule fois, elle peut dépasser le plafond d'une ligne) et chaque action non journalisée émet un WARN serveur
+	 * (identifiant de la demande seulement, jamais de texte saisi). L'action métier, elle, reste acceptée.
 	 */
 	private void journal(Long demandeId, Long auteurUserId, String texte) {
 		if (messages.compterMessagesDeLaDemande(demandeId) >= MESSAGES_TOTAL_MAX) {
+			if (messages.compterJournalSature(demandeId) == 0) {
+				Message fin = new Message(demandeId, VisibiliteMessage.PRIVE, Message.JOURNAL_SATURE);
+				fin.setAuteurNom(Message.AUTEUR_SYSTEME);
+				messages.save(fin);
+			}
+			JOURNAL.warning("demande " + demandeId + " : action non journalisée (journal saturé)");
 			return;
 		}
 		Message m = new Message(demandeId, VisibiliteMessage.PRIVE, texte);

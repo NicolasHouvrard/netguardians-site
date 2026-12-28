@@ -40,4 +40,9 @@ public interface MessageRepository extends DepotSansSuppression<Message, Long> {
 			+ "and (m.auteurNom is null or m.auteurNom <> '" + Message.AUTEUR_SYSTEME + "')")
 	long compterMessagesHorsJournal(@org.springframework.data.repository.query.Param("demandeId") Long demandeId);
 
+	/** Nombre d'entrées « journal saturé » de la demande (0 ou 1) : sert à n'écrire cette entrée qu'une fois. */
+	@Query("select count(m) from Message m where m.demandeId = :demandeId and m.auteurNom = '" + Message.AUTEUR_SYSTEME
+			+ "' and m.contenu = '" + Message.JOURNAL_SATURE + "'")
+	long compterJournalSature(@org.springframework.data.repository.query.Param("demandeId") Long demandeId);
+
 }

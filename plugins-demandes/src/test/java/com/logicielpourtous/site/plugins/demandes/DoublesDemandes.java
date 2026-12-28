@@ -244,6 +244,14 @@ final class DoublesDemandes {
 				.count();
 		}
 
+		@Override
+		public synchronized long compterJournalSature(Long demandeId) {
+			return lignes.stream()
+				.filter(m -> m.getDemandeId().equals(demandeId) && Message.AUTEUR_SYSTEME.equals(m.getAuteurNom())
+						&& Message.JOURNAL_SATURE.equals(m.getContenu()))
+				.count();
+		}
+
 		synchronized Message poserSysteme(long demandeId) {
 			Message m = poser(demandeId, VisibiliteMessage.PRIVE, "journal");
 			m.setAuteurNom(Message.AUTEUR_SYSTEME);

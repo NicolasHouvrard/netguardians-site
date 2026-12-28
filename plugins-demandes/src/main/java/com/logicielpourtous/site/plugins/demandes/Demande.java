@@ -111,6 +111,14 @@ public class Demande {
 		majLe = Instant.now();
 	}
 
+	/**
+	 * Marque une activité (message ajouté) : modifie la demande pour que la version avance. Une annulation ou un autre
+	 * message concurrent devient alors un conflit de version détecté AVANT l'insertion du message.
+	 */
+	public void marquerActivite() {
+		this.majLe = Instant.now();
+	}
+
 	public Long getId() {
 		return id;
 	}

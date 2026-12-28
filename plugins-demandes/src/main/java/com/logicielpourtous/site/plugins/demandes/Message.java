@@ -26,6 +26,9 @@ public class Message {
 
 	public static final String AUTEUR_CLIENT = "Client";
 
+	/** Dernière entrée du journal d'une demande dont le journal est plein (texte constant, sans donnée saisie). */
+	public static final String JOURNAL_SATURE = "Journal saturé : les actions suivantes ne sont plus journalisées.";
+
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;

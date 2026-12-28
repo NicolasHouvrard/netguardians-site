@@ -73,7 +73,8 @@ class DepotsSansSuppressionTest {
 			.filter(n -> !n.equals("save"))
 			.sorted()
 			.toList();
-		assertThat(lectures).containsExactly("compterMessagesDeLaDemande", "compterMessagesHorsJournal",
+		assertThat(lectures).containsExactly("compterJournalSature", "compterMessagesDeLaDemande",
+				"compterMessagesHorsJournal",
 				"messagesDeLaDemandePourLePartenaire", "messagesPublicsDeLaDemande");
 		for (Method m : MessageRepository.class.getMethods()) {
 			if (!m.getName().equals("save")) {

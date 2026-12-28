@@ -489,6 +489,13 @@ class PluginDemandesIT {
 		assertThat(p.appeler(messages, "compterMessagesDeLaDemande", id)).isEqualTo(3L);
 		assertThat(p.appeler(messages, "compterMessagesHorsJournal", id)).isEqualTo(2L);
 		p.appeler(p.depot("DemandeRepository"), "flush");
+		// Entrée « journal saturé » : comptée une fois par la requête dédiée.
+		assertThat(p.appeler(messages, "compterJournalSature", id)).isEqualTo(0L);
+		Object fin = p.nouveauMessage(d, "PRIVE", (String) p.classe("Message").getField("JOURNAL_SATURE").get(null));
+		p.appeler(fin, "setAuteurNom", "Système");
+		p.appeler(messages, "save", fin);
+		assertThat(p.appeler(messages, "compterJournalSature", id)).isEqualTo(1L);
+		assertThat(p.appeler(messages, "compterJournalSature", p.appeler(autre, "getId"))).isEqualTo(0L);
 	}
 
 	@Test
@@ -512,6 +519,25 @@ class PluginDemandesIT {
 			.isEqualTo("ANNULEE");
 		assertThat(jdbc.queryForObject("SELECT version FROM plugin_demandes.demande WHERE id = ?", Long.class, id))
 			.isGreaterThan(0L);
+	}
+
+	@Test
+	void un_message_concurrent_a_une_annulation_est_refuse_par_la_base_via_marquerActivite() throws Exception {
+		installerOk();
+		Plugin p = plugin();
+		Object depot = p.depot("DemandeRepository");
+		Object d = demande(p, "D-IT-130001", 7L, "Atomicite", "EN_COURS", 70L, null);
+		Long id = (Long) p.appeler(d, "getId");
+		Object reponse = ((java.util.Optional<?>) p.appeler(depot, "findByIdAndPartenaireSocieteId", id, 7L)).orElseThrow();
+		Object annulation = ((java.util.Optional<?>) p.appeler(depot, "findByIdAndPartenaireSocieteId", id, 7L)).orElseThrow();
+		p.appeler(annulation, "setStatut", p.valeur("StatutDemande", "ANNULEE"));
+		p.appeler(depot, "save", annulation);
+		// La réponse (état périmé, EN_COURS) ne change que « l'activité » : la version avance quand même, donc conflit.
+		p.appeler(reponse, "marquerActivite");
+		assertThatThrownBy(() -> p.appeler(depot, "save", reponse))
+			.isInstanceOf(org.springframework.dao.OptimisticLockingFailureException.class);
+		assertThat(jdbc.queryForObject("SELECT statut FROM plugin_demandes.demande WHERE id = ?", String.class, id))
+			.isEqualTo("ANNULEE");
 	}
 
 	@Test

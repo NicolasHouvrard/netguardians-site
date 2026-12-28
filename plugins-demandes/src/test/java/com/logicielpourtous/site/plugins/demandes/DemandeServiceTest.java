@@ -824,8 +824,40 @@ class DemandeServiceTest {
 		assertThat(messages.lecturesPubliques.get()).isZero();
 	}
 
+	/** Capture les WARN du service (aucune doublure d'enregistreur : le vrai Logger du service). */
+	private static final class CaptureJournal extends java.util.logging.Handler {
+
+		final List<String> messages = new ArrayList<>();
+
+		@Override
+		public void publish(java.util.logging.LogRecord r) {
+			if (r.getLevel() == java.util.logging.Level.WARNING) {
+				messages.add(r.getMessage());
+			}
+		}
+
+		@Override
+		public void flush() {
+		}
+
+		@Override
+		public void close() {
+		}
+
+	}
+
+	private CaptureJournal capter() {
+		CaptureJournal c = new CaptureJournal();
+		java.util.logging.Logger.getLogger(DemandeService.class.getName()).addHandler(c);
+		return c;
+	}
+
+	private void cesserDeCapter(CaptureJournal c) {
+		java.util.logging.Logger.getLogger(DemandeService.class.getName()).removeHandler(c);
+	}
+
 	@Test
-	void plafondDurDe2000MessagesLeJournalSArreteMaisLActionMetierReussit() {
+	void journalSatureUneSeuleEntreeDeSaturationUnWarnParActionEtLActionReussit() {
 		Demande d = demandes.poser(MOI, CLIENT_A, "X", StatutDemande.NOUVELLE);
 		for (int i = 0; i < 1990; i++) {
 			messages.poserSysteme(d.getId());
@@ -833,17 +865,129 @@ class DemandeServiceTest {
 		for (int i = 0; i < 9; i++) {
 			messages.poser(d.getId(), VisibiliteMessage.PUBLIC, "m" + i);
 		}
-		// 1999 messages : le journal écrit le 2000e
+		CaptureJournal capture = capter();
+		try {
+			// 1999 messages : le journal écrit le 2000e
+			service.changerStatut(d.getId(), StatutDemande.EN_COURS);
+			assertThat(messages.lignes).hasSize(2000);
+			assertThat(capture.messages).isEmpty();
+			// saturé : l'action réussit, UNE entrée « journal saturé » (au-delà du plafond d'une ligne), un WARN
+			assertThat(service.changerStatut(d.getId(), StatutDemande.TERMINEE).statut())
+				.isEqualTo(StatutDemande.TERMINEE);
+			assertThat(messages.lignes).hasSize(2001);
+			assertThat(messages.compterJournalSature(d.getId())).isEqualTo(1);
+			assertThat(capture.messages).hasSize(1);
+			// actions suivantes : acceptées, jamais une seconde entrée, un WARN chacune
+			assertThat(service.sePrendreEnCharge(d.getId()).assigneUserId()).isEqualTo(USER);
+			service.rattacherClient(d.getId(), CLIENT_B);
+			assertThat(messages.lignes).hasSize(2001);
+			assertThat(messages.compterJournalSature(d.getId())).isEqualTo(1);
+			assertThat(capture.messages).hasSize(3);
+			// message neutre : l'identifiant de la demande, aucun texte saisi
+			assertThat(capture.messages.get(0)).isEqualTo("demande " + d.getId()
+					+ " : action non journalisée (journal saturé)");
+			// et plus aucun message de discussion
+			assertThatThrownBy(() -> service.ajouterMessagePartenaire(d.getId(), VisibiliteMessage.PRIVE, "n"))
+				.isInstanceOf(DonneeInvalide.class);
+			assertThat(messages.lignes).hasSize(2001);
+		}
+		finally {
+			cesserDeCapter(capture);
+		}
+	}
+
+	@Test
+	void lEntreeDeSaturationEstEcriteUneSeuleFoisMemeSiLeJournalEstDejaSature() {
+		Demande d = demandes.poser(MOI, CLIENT_A, "X", StatutDemande.NOUVELLE);
+		for (int i = 0; i < 2000; i++) {
+			messages.poserSysteme(d.getId());
+		}
+		messages.poserSysteme(d.getId()); // total 2001 sans entrée de saturation
 		service.changerStatut(d.getId(), StatutDemande.EN_COURS);
-		assertThat(messages.lignes).hasSize(2000);
-		// au plafond : l'action réussit, le journal n'écrit plus
-		assertThat(service.changerStatut(d.getId(), StatutDemande.TERMINEE).statut()).isEqualTo(StatutDemande.TERMINEE);
-		assertThat(service.sePrendreEnCharge(d.getId()).assigneUserId()).isEqualTo(USER);
-		assertThat(messages.lignes).hasSize(2000);
-		// et plus aucun message de discussion
-		assertThatThrownBy(() -> service.ajouterMessagePartenaire(d.getId(), VisibiliteMessage.PRIVE, "n"))
-			.isInstanceOf(DonneeInvalide.class);
-		assertThat(messages.lignes).hasSize(2000);
+		service.changerStatut(d.getId(), StatutDemande.TERMINEE);
+		assertThat(messages.compterJournalSature(d.getId())).isEqualTo(1);
+	}
+
+	// ---- actions sans changement : aucun écrit, aucun journal
+
+	@Test
+	void rejouerLaMemeActionNeFaitPasCroitreLeJournal() {
+		long id = creerDemande(null);
+		service.changerStatut(id, StatutDemande.EN_COURS);
+		service.changerPriorite(id, PrioriteDemande.URGENTE);
+		service.changerType(id, "DEVIS");
+		service.sePrendreEnCharge(id);
+		service.rattacherClient(id, CLIENT_A);
+		int messagesApres = messages.lignes.size();
+		int ecrituresApres = demandes.ecritures.get();
+		int flushsApres = demandes.flushs.get();
+		for (int i = 0; i < 5; i++) {
+			service.changerStatut(id, StatutDemande.EN_COURS);
+			service.changerPriorite(id, PrioriteDemande.URGENTE);
+			service.changerType(id, "DEVIS");
+			service.sePrendreEnCharge(id);
+			service.rattacherClient(id, CLIENT_A);
+		}
+		assertThat(messages.lignes).hasSize(messagesApres);
+		assertThat(demandes.ecritures.get()).isEqualTo(ecrituresApres);
+		assertThat(demandes.flushs.get()).isEqualTo(flushsApres);
+	}
+
+	@Test
+	void seLibererSansEtreAssigneEstUnNoOp() {
+		long id = creerDemande(CLIENT_A);
+		int messagesAvant = messages.lignes.size();
+		int ecrituresAvant = demandes.ecritures.get();
+		assertThat(service.seLiberer(id).assigneUserId()).isNull();
+		assertThat(messages.lignes).hasSize(messagesAvant);
+		assertThat(demandes.ecritures.get()).isEqualTo(ecrituresAvant);
+	}
+
+	@Test
+	void unNoOpNeContourneJamaisLesGardes() {
+		long id = creerDemande(null);
+		// même client : le rattachement est vérifié AVANT le no-op
+		service.rattacherClient(id, CLIENT_A);
+		when(annuaire.fiche(CLIENT_A)).thenReturn(Optional.of(fiche(CLIENT_A, AUTRE_PARTENAIRE)));
+		assertThatThrownBy(() -> service.rattacherClient(id, CLIENT_A)).isInstanceOf(Introuvable.class);
+		// sans droit traiter, même une action sans effet est refusée
+		enPartenaire("demandes.lire");
+		assertThatThrownBy(() -> service.changerStatut(id, StatutDemande.NOUVELLE)).isInstanceOf(AccesRefuse.class);
+	}
+
+	// ---- atomicité message / état
+
+	@Test
+	void uneAnnulationValideePendantUneReponseClientSurEnCoursNeConserveAucunMessage() {
+		Demande d = demandes.poser(MOI, CLIENT_A, "X", StatutDemande.EN_COURS);
+		enClient(21L, CLIENT_A, MOI);
+		demandes.conflitAuFlush = () -> d.setStatut(StatutDemande.ANNULEE);
+		assertThatThrownBy(() -> service.ajouterMessageClient(d.getId(), "Bonjour"))
+			.isInstanceOf(DonneeInvalide.class)
+			.hasMessageContaining("réessayez");
+		assertThat(messages.lignes).isEmpty();
+		assertThat(d.getStatut()).isEqualTo(StatutDemande.ANNULEE);
+	}
+
+	@Test
+	void uneAnnulationValideePendantUneReponsePartenaireNeConserveAucunMessage() {
+		Demande d = demandes.poser(MOI, CLIENT_A, "X", StatutDemande.EN_COURS);
+		demandes.conflitAuFlush = () -> d.setStatut(StatutDemande.ANNULEE);
+		assertThatThrownBy(() -> service.ajouterMessagePartenaire(d.getId(), VisibiliteMessage.PUBLIC, "Bonjour"))
+			.isInstanceOf(DonneeInvalide.class)
+			.hasMessageContaining("réessayez");
+		assertThat(messages.lignes).isEmpty();
+	}
+
+	@Test
+	void chaqueMessageTouchePuisVideLaDemandeAvantDEcrire() {
+		Demande d = demandes.poser(MOI, CLIENT_A, "X", StatutDemande.EN_COURS);
+		int avant = demandes.flushs.get();
+		service.ajouterMessagePartenaire(d.getId(), VisibiliteMessage.PUBLIC, "un");
+		enClient(21L, CLIENT_A, MOI);
+		service.ajouterMessageClient(d.getId(), "deux");
+		assertThat(demandes.flushs.get() - avant).isEqualTo(2);
+		assertThat(demandes.ecritures.get()).isEqualTo(2);
 	}
 
 	// ---- mise à jour concurrente (verrou optimiste)
@@ -867,7 +1011,7 @@ class DemandeServiceTest {
 		List<Runnable> actions = List.of(() -> service.changerStatut(d.getId(), StatutDemande.TERMINEE),
 				() -> service.changerPriorite(d.getId(), PrioriteDemande.URGENTE),
 				() -> service.changerType(d.getId(), "DEVIS"), () -> service.rattacherClient(d.getId(), CLIENT_B),
-				() -> service.sePrendreEnCharge(d.getId()));
+				() -> service.sePrendreEnCharge(d.getId()), () -> service.seLiberer(d.getId()));
 		for (Runnable a : actions) {
 			demandes.conflitAuFlush = () -> {
 			};
@@ -914,10 +1058,11 @@ class DemandeServiceTest {
 		long id = creerDemande(CLIENT_A);
 		service.changerStatut(id, StatutDemande.EN_COURS);
 		service.sePrendreEnCharge(id);
-		service.rattacherClient(id, CLIENT_A);
+		service.rattacherClient(id, CLIENT_B);
+		enPartenaire("demandes.lire", "demandes.creer", "demandes.traiter");
 		service.ajouterMessagePartenaire(id, VisibiliteMessage.PUBLIC, "Réponse publique");
 		assertThat(service.detailPartenaire(id).messages().size()).isGreaterThan(4);
-		enClient(21L, CLIENT_A, MOI);
+		enClient(21L, CLIENT_B, MOI);
 		assertThat(service.detailClient(id).messages()).extracting(MessageClientVue::contenu)
 			.containsExactly("Réponse publique");
 	}
