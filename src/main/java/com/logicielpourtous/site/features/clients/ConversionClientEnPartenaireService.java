@@ -25,7 +25,8 @@ import com.logicielpourtous.site.features.user.User;
  * un tenant (et son schéma) devient le sien. La société reste cliente du principal (capacité CLIENT, lien, plafond et
  * droits de client conservés) et ses membres gardent leur espace client : seul le contact désigné reçoit, EN PLUS de
  * son appartenance cliente, une seconde appartenance (même société, tenant du partenaire, rôles manager et manager
- * partenaire). Si l'adresse est inconnue, un compte est créé comme pour tout nouveau partenaire. Les droits de départ
+ * partenaire). Si l'adresse est inconnue, un compte n'est créé que pour une conversion sur demande du client
+ * ({@code convertirSurDemandeDuClient}) ; la conversion décidée par le partenaire exige un membre existant et actif. Les droits de départ
  * du partenaire sont le modèle des partenaires LIMITÉ au plafond du référent (jamais plus que le parent) et sans
  * {@code partenaires.creer} ; ils s'ajoutent au plafond sans le remplacer et ne vont qu'au rôle manager partenaire, donc
  * au seul désigné. Les droits omis sont journalisés (sans texte utilisateur).
@@ -96,19 +97,32 @@ class ConversionClientEnPartenaireService {
 	 *         étranger à la société (rien n'est écrit)
 	 */
 	@Transactional
-	Long convertir(Long societeId, Long partenaireAppelantId, String email, String nom, String raisonSociale) {
-		return convertir(societeId, partenaireAppelantId, email, nom, raisonSociale, false);
+	Long convertirSurDemandeDuClient(Long societeId, Long partenaireAppelantId, String email, String nom,
+			String raisonSociale) {
+		return convertir(societeId, partenaireAppelantId, email, nom, raisonSociale, ModeContact.DEMANDE_DU_CLIENT);
 	}
 
 	/**
-	 * Variante explicite. Avec {@code membreExistantSeulement}, le contact désigné doit être un compte existant, actif et
-	 * déjà membre de la société du client : adresse inconnue, compte inactif ou membre d'une autre société sont refusés
-	 * avant toute écriture, aucun compte n'est créé et le nom n'est pas utilisé. Sans cette option (acceptation d'une
-	 * demande de partenariat émise par le client lui-même), le comportement est inchangé.
+	 * Conversion décidée par le partenaire : le contact désigné doit être un compte existant, actif et déjà membre de la
+	 * société du client. Adresse inconnue, compte inactif ou membre d'une autre société : même refus, avant toute écriture ;
+	 * aucun compte n'est créé et aucun nom n'est utilisé.
 	 */
 	@Transactional
-	Long convertir(Long societeId, Long partenaireAppelantId, String email, String nom, String raisonSociale,
-			boolean membreExistantSeulement) {
+	Long convertirAvecMembreExistant(Long societeId, Long partenaireAppelantId, String email, String raisonSociale) {
+		return convertir(societeId, partenaireAppelantId, email, null, raisonSociale, ModeContact.MEMBRE_EXISTANT);
+	}
+
+	/** Provenance du contact désigné : le mode est toujours explicite, il n'y a pas de valeur par défaut. */
+	private enum ModeContact {
+		/** Le client lui-même a demandé le partenariat : l'adresse peut être nouvelle (compte créé). */
+		DEMANDE_DU_CLIENT,
+		/** Le partenaire décide : seul un membre existant et actif de la société du client est admis. */
+		MEMBRE_EXISTANT
+	}
+
+	private Long convertir(Long societeId, Long partenaireAppelantId, String email, String nom, String raisonSociale,
+			ModeContact mode) {
+		boolean membreExistantSeulement = mode == ModeContact.MEMBRE_EXISTANT;
 		if (societeId == null) {
 			throw new IllegalArgumentException("La société à convertir doit être renseignée.");
 		}
@@ -153,8 +167,9 @@ class ConversionClientEnPartenaireService {
 			// étranger à la société n'ouvre jamais l'accès à ce nouveau partenaire.
 			existant = premierManager.trouverActif(mail).orElse(null);
 			if (existant == null || appartenances.findByUserIdAndSocieteId(existant.getId(), societeId).isEmpty()) {
-				throw new IllegalStateException(
-						"Cette adresse e-mail est déjà utilisée par un compte qui n'appartient pas à la société.");
+				throw new IllegalStateException(membreExistantSeulement
+						? "Le contact désigné n'est pas un membre actif de la société."
+						: "Cette adresse e-mail est déjà utilisée par un compte qui n'appartient pas à la société.");
 			}
 		}
 

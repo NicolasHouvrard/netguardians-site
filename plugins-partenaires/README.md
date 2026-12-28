@@ -1,4 +1,4 @@
-# Plugin `partenaires` (1.2.0)
+# Plugin `partenaires` (1.2.1)
 
 Liste des partenaires du serveur, interrupteur du droit `partenaires.creer` (réservé au Maître) et conversion d'un client en partenaire.
 

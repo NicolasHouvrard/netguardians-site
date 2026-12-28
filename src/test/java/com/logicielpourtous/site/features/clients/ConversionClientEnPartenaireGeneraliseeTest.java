@@ -137,7 +137,7 @@ class ConversionClientEnPartenaireGeneraliseeTest {
     void lePartenaireAppelantQuelconqueConvertitSonClientDirect() {
         String mail = email();
 
-        Long id = conversion.convertir(client, parent, mail, "Alice", "Fils SARL");
+        Long id = conversion.convertirSurDemandeDuClient(client, parent, mail, "Alice", "Fils SARL");
 
         assertThat(id).isEqualTo(client);
         assertThat(capacites.existsBySocieteIdAndCapacite(client, TypeCapacite.PARTENAIRE)).isTrue();
@@ -154,7 +154,7 @@ class ConversionClientEnPartenaireGeneraliseeTest {
 
     @Test
     void lesDroitsDeDepartSontLeModeleLimiteAuPlafondDuParentSansPartenairesCreer() {
-        conversion.convertir(client, parent, email(), "Alice", "Fils SARL");
+        conversion.convertirSurDemandeDuClient(client, parent, email(), "Alice", "Fils SARL");
 
         // Le parent n'a pas demandes.lire : le fils ne l'a pas. partenaires.creer n'est jamais donné.
         assertThat(plafondDe(client)).contains("clients.lire").doesNotContain("demandes.lire", "partenaires.creer");
@@ -165,7 +165,7 @@ class ConversionClientEnPartenaireGeneraliseeTest {
     void unDroitDuModeleQueLeParentPossedeEstTransmis() {
         droitsService.fixerPlafond(parent, Set.of("clients.lire", "demandes.lire", "partenaires.creer"));
 
-        conversion.convertir(client, parent, email(), "Alice", "Fils SARL");
+        conversion.convertirSurDemandeDuClient(client, parent, email(), "Alice", "Fils SARL");
 
         assertThat(plafondDe(client)).contains("clients.lire", "demandes.lire").doesNotContain("partenaires.creer");
         assertThat(reglageDe(client, ManagersService.ROLE_MANAGER_PARTENAIRE)).containsExactlyInAnyOrder("clients.lire",
@@ -178,7 +178,7 @@ class ConversionClientEnPartenaireGeneraliseeTest {
         Long clientDAutre = clientDe(autre);
         long tenantsAvant = compter("tenants");
 
-        assertThatThrownBy(() -> conversion.convertir(clientDAutre, parent, email(), "Alice", "Fils SARL"))
+        assertThatThrownBy(() -> conversion.convertirSurDemandeDuClient(clientDAutre, parent, email(), "Alice", "Fils SARL"))
                 .isInstanceOf(IllegalStateException.class);
 
         assertThat(compter("tenants")).isEqualTo(tenantsAvant);
@@ -189,7 +189,7 @@ class ConversionClientEnPartenaireGeneraliseeTest {
     void uneSocieteSansLienOuSansCapaciteClientEstRefusee() {
         Long sansLien = societe();
         capacite(sansLien, TypeCapacite.CLIENT);
-        assertThatThrownBy(() -> conversion.convertir(sansLien, parent, email(), "Alice", "X SARL"))
+        assertThatThrownBy(() -> conversion.convertirSurDemandeDuClient(sansLien, parent, email(), "Alice", "X SARL"))
                 .isInstanceOf(IllegalStateException.class);
     }
 
@@ -201,7 +201,7 @@ class ConversionClientEnPartenaireGeneraliseeTest {
         jdbc.update("UPDATE liens_clients SET partenaire_societe_id = ? WHERE client_societe_id = ?", simpleClient,
                 sousClient);
 
-        assertThatThrownBy(() -> conversion.convertir(sousClient, simpleClient, email(), "Alice", "X SARL"))
+        assertThatThrownBy(() -> conversion.convertirSurDemandeDuClient(sousClient, simpleClient, email(), "Alice", "X SARL"))
                 .isInstanceOf(IllegalStateException.class);
         assertThat(capacites.existsBySocieteIdAndCapacite(sousClient, TypeCapacite.PARTENAIRE)).isFalse();
     }
@@ -209,7 +209,7 @@ class ConversionClientEnPartenaireGeneraliseeTest {
     @Test
     void uneCibleDejaPartenaireOuGlobaleEstRefusee() {
         capacite(client, TypeCapacite.PARTENAIRE);
-        assertThatThrownBy(() -> conversion.convertir(client, parent, email(), "Alice", "X SARL"))
+        assertThatThrownBy(() -> conversion.convertirSurDemandeDuClient(client, parent, email(), "Alice", "X SARL"))
                 .isInstanceOf(IllegalStateException.class);
     }
 
@@ -219,7 +219,7 @@ class ConversionClientEnPartenaireGeneraliseeTest {
         compte(mail, societe());
         long tenantsAvant = compter("tenants");
 
-        assertThatThrownBy(() -> conversion.convertir(client, parent, mail, "Alice", "X SARL"))
+        assertThatThrownBy(() -> conversion.convertirSurDemandeDuClient(client, parent, mail, "Alice", "X SARL"))
                 .isInstanceOf(IllegalStateException.class);
 
         assertThat(compter("tenants")).isEqualTo(tenantsAvant);
@@ -236,7 +236,7 @@ class ConversionClientEnPartenaireGeneraliseeTest {
         droitsService.fixerPlafond(g, Set.of("demandes.lire", "partenaires.creer"));
         Long clientDeG = clientDe(g);
 
-        conversion.convertir(clientDeG, g, email(), "Alice", "Fils SARL");
+        conversion.convertirSurDemandeDuClient(clientDeG, g, email(), "Alice", "Fils SARL");
 
         assertThat(capacites.existsBySocieteIdAndCapacite(clientDeG, TypeCapacite.PARTENAIRE)).isTrue();
         assertThat(plafondDe(clientDeG)).containsExactly("demandes.lire");
@@ -244,7 +244,7 @@ class ConversionClientEnPartenaireGeneraliseeTest {
 
     @Test
     void sansPartenaireAppelantRienNEstConverti() {
-        assertThatThrownBy(() -> conversion.convertir(client, null, email(), "Alice", "X SARL"))
+        assertThatThrownBy(() -> conversion.convertirSurDemandeDuClient(client, null, email(), "Alice", "X SARL"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 

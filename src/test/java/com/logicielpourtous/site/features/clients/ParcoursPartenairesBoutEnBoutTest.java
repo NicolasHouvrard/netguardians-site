@@ -214,8 +214,9 @@ class ParcoursPartenairesBoutEnBoutTest {
         // 6. Le sous-partenaire n'a pas hérité du droit de créer des partenaires.
         User petit = gestionnaireDe(mailPetit);
         assertThat(droits.autorise(petit.getId(), petitClient, CREER)).isFalse();
+        Long clientDuPetit = clientDe(petitClient); // contact membre : seul le droit manquant peut expliquer le refus
         enSessionSur(petit, petitClient, tenantDe(petitClient));
-        assertThat(conversion.convertir(clientDe(petitClient), "z@example.test", "Zoe", "Z SARL")).isEqualTo(REFUSE);
+        assertThat(conversion.convertir(clientDuPetit, contactDe(clientDuPetit), "Zoe", "Z SARL")).isEqualTo(REFUSE);
 
         // 7. Retirer le droit au partenaire ne touche pas à ses sous-partenaires (comportement actuel : pas de
         // cascade vers les fils ; la décision est laissée au propriétaire du produit).
@@ -229,8 +230,9 @@ class ParcoursPartenairesBoutEnBoutTest {
         assertThat(capacitesDe(petitClient)).isEqualTo(capacitesPetit);
         assertThat(plafond(petitClient)).isEqualTo(plafondPetit);
         assertThat(tenantDe(petitClient)).isNotNull();
+        Long clientDuFils = clientDe(client); // contact membre : seul le retrait du droit peut expliquer le refus
         enSessionSur(fils, client, tenantDe(client));
-        assertThat(conversion.convertir(clientDe(client), "m@example.test", "Max", "M SARL")).isEqualTo(REFUSE);
+        assertThat(conversion.convertir(clientDuFils, contactDe(clientDuFils), "Max", "M SARL")).isEqualTo(REFUSE);
 
         // 8. Rien n'a été retiré à la racine tout au long du parcours.
         assertThat(capacitesDe(r)).containsAll(capacitesRacine);

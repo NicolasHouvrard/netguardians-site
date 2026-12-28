@@ -156,9 +156,9 @@ transaction du cœur.
 - **Retrait du droit** : il n'agit que sur le partenaire visé. Les sous-partenaires déjà créés restent en place, avec leurs
   capacités et leurs droits (pas de cascade vers les fils).
 - **Ordre de déploiement** : chaque serveur tire automatiquement le jar publié sur le Maître. Cœurs de **tous** les serveurs en v1.48 d'abord
-  (v1.47 avant, là où il n'est pas déployé), puis seulement publication du jar `partenaires` 1.2.0 signé. `coeur-min` ne protège de rien tant que
+  (v1.47 avant, là où il n'est pas déployé), puis seulement publication du jar `partenaires` 1.2.1 signé. `coeur-min` ne protège de rien tant que
   `PLATEFORME_VERSION_COEUR` (`version-coeur`) n'est pas renseignée (`0.0.0` par défaut). L'ancien écran « Créer un partenaire » disparaît avec la
-  version 1.2.0 ; la création passe par le bouton « En faire un partenaire » de la fiche d'un client.
+  version 1.2.1 ; la création passe par le bouton « En faire un partenaire » de la fiche d'un client.
 - Après le déploiement : déclarer la racine sur le Maître, puis accorder `partenaires.creer` aux partenaires concernés.
 
 ### Contrat de la route

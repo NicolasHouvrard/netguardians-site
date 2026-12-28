@@ -202,7 +202,7 @@ public class DemandePartenariatService {
         IssueAcceptation issue;
         if (DemandePartenariat.SOURCE_CLIENT.equals(d.getSource())) {
             societeId = reverifierClient(d);
-            conversion.convertir(societeId, principal, d.getEmail(), d.getNomContact(), d.getRaisonSociale());
+            conversion.convertirSurDemandeDuClient(societeId, principal, d.getEmail(), d.getNomContact(), d.getRaisonSociale());
             issue = IssueAcceptation.CONVERTI;
         }
         else if (DemandePartenariat.SOURCE_PRINCIPAL.equals(d.getSource())) {

@@ -68,7 +68,7 @@ class ConversionPartenaireContratImpl implements ConversionPartenaireContrat {
 				return REFUSE;
 			}
 			// Le nom est ignoré : aucun compte n'est créé, le contact doit être un membre existant et actif du client.
-			conversion.convertir(clientSocieteId, session, email, null, raisonSociale, true);
+			conversion.convertirAvecMembreExistant(clientSocieteId, session, email, raisonSociale);
 			return new ResultatConversion(Issue.CONVERTI);
 		}
 		catch (IllegalStateException | IllegalArgumentException e) {
