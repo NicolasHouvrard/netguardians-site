@@ -119,12 +119,13 @@ ce proxy, jamais l'implémentation, et obtient `ContratIndisponibleException` (5
 Le type du contrat appartient au cœur ou au SDK, jamais à un plugin. Le fournisseur doit **re-contrôler lui-même** le
 droit et l'appartenance à partir de l'identité de la requête (jamais d'un identifiant d'utilisateur passé en paramètre).
 Exemple : `DemandesContrat` (créer une demande, lister les dernières demandes d'un client, compter les demandes en
-cours), fourni par le plugin `demandes` ; refus par `SecurityException` sans détail, saisie invalide par
+cours, vérifier par `demande(id)` qu'une demande appartient bien au partenaire de l'utilisateur courant), fourni par le plugin `demandes` ; refus par `SecurityException` sans détail, saisie invalide par
 `IllegalArgumentException`, `limite` bornée à 50, canal de création limité à `TELEPHONE` ou `COURRIEL`.
 
 Un plugin peut aussi **consommer** les contrats fournis par le cœur. `PartenairePrincipalContrat.societeId()` (lecture
 seule, sans identité, utilisable hors requête et donc depuis un widget public anonyme) donne la société du partenaire
-principal du serveur, ou vide s'il n'y en a pas (aucun, choix ambigu ou partenaire bloqué) ; il ne lève jamais d'exception.
+principal du serveur, ou vide s'il n'y en a pas (aucun, choix ambigu, partenaire bloqué, ou société sans la capacité
+partenaire, comme la société globale d'un serveur Maître) ; il ne lève jamais d'exception.
 Le plugin `demandes` s'en sert pour rattacher les demandes du formulaire web.
 
 ### Droits livrés par migration
