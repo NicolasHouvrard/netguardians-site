@@ -184,9 +184,10 @@ class SocieteGlobaleAdminRacineTest {
             t.setSchemaName("public");
             return tenantRepository.saveAndFlush(t);
         });
+        String courriel = "membre-" + UUID.randomUUID() + "@example.test";
         jdbc.update("INSERT INTO users (email, password, full_name, active, tenant_id) VALUES (?, 'x', ?, true, ?)",
-                "membre-" + UUID.randomUUID() + "@example.test", "<img src=x onerror=alert(1)>", pub.getId());
-        Long uid = jdbc.queryForObject("SELECT max(id) FROM users", Long.class);
+                courriel, "<img src=x onerror=alert(1)>", pub.getId());
+        Long uid = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, courriel);
         jdbc.update("INSERT INTO appartenances (user_id, tenant_id, societe_id, cree_a) VALUES (?, ?, ?, now())",
                 uid, pub.getId(), id);
         String html = page();

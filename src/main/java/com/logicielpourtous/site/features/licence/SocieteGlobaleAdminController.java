@@ -25,6 +25,7 @@ import com.logicielpourtous.site.features.commun.ServerRoleProperties;
 import com.logicielpourtous.site.features.identite.NumerosSociete;
 import com.logicielpourtous.site.features.identite.SocieteIdentite;
 import com.logicielpourtous.site.features.identite.SocieteIdentiteRepository;
+import com.logicielpourtous.site.features.user.Appartenance;
 import com.logicielpourtous.site.features.user.AppartenanceRepository;
 import com.logicielpourtous.site.features.user.UserRepository;
 
@@ -38,6 +39,8 @@ import com.logicielpourtous.site.features.user.UserRepository;
 @RequestMapping("/intra/licence/societe-globale")
 @PreAuthorize("hasRole('ADMIN_SERVEUR')")
 public class SocieteGlobaleAdminController {
+
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(SocieteGlobaleAdminController.class);
 
     private static final String PAGE = "redirect:/intra/licence/societe-globale";
 
@@ -117,10 +120,10 @@ public class SocieteGlobaleAdminController {
                            @RequestParam(required = false) String tva, RedirectAttributes ra) {
         requireMaster();
         try {
-            // La raison sociale n'est pas conservee (le registre n'a pas de colonne de nom) : elle n'est pas recueillie.
-            messageIssue(activationRacine.declarerEtActiver(new DeclarationRacine(siren, tva, null)), ra);
+            messageIssue(activationRacine.declarerEtActiver(new DeclarationRacine(siren, tva)), ra);
         } catch (RuntimeException e) {
             // Message fixe : ni detail interne ni saisie reflechie (conflit d'unicite, concurrence, donnee invalide...).
+            LOG.warn("Activation de la racine en échec", e);
             ra.addFlashAttribute("errorMessage", MESSAGE_ECHEC);
         }
         return PAGE;
@@ -132,6 +135,7 @@ public class SocieteGlobaleAdminController {
         try {
             messageIssue(activationRacine.activerRacineExistante(), ra);
         } catch (RuntimeException e) {
+            LOG.warn("Activation de la racine en échec", e);
             ra.addFlashAttribute("errorMessage", MESSAGE_ECHEC);
         }
         return PAGE;
@@ -156,7 +160,7 @@ public class SocieteGlobaleAdminController {
     private List<MembreAffiche> membresDuTenantPublic(Long societeId) {
         List<Long> ids = appartenances.findBySocieteIdOrderById(societeId).stream()
                 .filter(a -> a.getTenant() != null && "public".equals(a.getTenant().getSchemaName()))
-                .map(a -> a.getUserId()).distinct().toList();
+                .map(Appartenance::getUserId).distinct().toList();
         return users.findAllById(ids).stream()
                 .map(u -> new MembreAffiche(u.getFullName(), u.getEmail())).toList();
     }

@@ -114,7 +114,7 @@ class ActivationRacineServiceTest {
     }
 
     private DeclarationRacine declaration() {
-        return new DeclarationRacine(siren(), null, "Racine SAS");
+        return new DeclarationRacine(siren(), null);
     }
 
     private long compter(String table) {
@@ -192,7 +192,7 @@ class ActivationRacineServiceTest {
         Long g = societe();
         String siren = jdbc.queryForObject("SELECT siren FROM societes_identites WHERE id = ?", String.class, g);
 
-        ResultatRacine r = service.declarerEtActiver(new DeclarationRacine(siren, null, "Racine SAS"));
+        ResultatRacine r = service.declarerEtActiver(new DeclarationRacine(siren, null));
 
         assertThat(r).isEqualTo(new ResultatRacine(Issue.ACTIVEE, g));
         assertThat(globale.estGlobaleEtPartenaire(g)).isTrue();
@@ -206,7 +206,7 @@ class ActivationRacineServiceTest {
         ResultatRacine second = service.activerRacineExistante();
         ResultatRacine troisieme = service.declarerEtActiver(new DeclarationRacine(
                 jdbc.queryForObject("SELECT siren FROM societes_identites WHERE id = ?", String.class,
-                        premier.societeId()), null, "Racine SAS"));
+                        premier.societeId()), null));
 
         assertThat(second).isEqualTo(new ResultatRacine(Issue.DEJA_ACTIVE, premier.societeId()));
         assertThat(troisieme).isEqualTo(new ResultatRacine(Issue.DEJA_ACTIVE, premier.societeId()));
@@ -266,7 +266,7 @@ class ActivationRacineServiceTest {
         String siren = jdbc.queryForObject("SELECT siren FROM societes_identites WHERE id = ?", String.class, c);
         List<Long> avant = empreinte();
 
-        assertRefuseSansEcriture(service.declarerEtActiver(new DeclarationRacine(siren, null, "Racine SAS")), avant);
+        assertRefuseSansEcriture(service.declarerEtActiver(new DeclarationRacine(siren, null)), avant);
         assertThat(capacites.existsBySocieteIdAndCapacite(c, TypeCapacite.GLOBALE)).isFalse();
     }
 
@@ -283,9 +283,9 @@ class ActivationRacineServiceTest {
     void uneIdentiteInvalideRefuse() {
         List<Long> avant = empreinte();
 
-        assertRefuseSansEcriture(service.declarerEtActiver(new DeclarationRacine("123456789", null, "Racine SAS")),
+        assertRefuseSansEcriture(service.declarerEtActiver(new DeclarationRacine("123456789", null)),
                 avant);
-        assertRefuseSansEcriture(service.declarerEtActiver(new DeclarationRacine(null, null, "Racine SAS")), avant);
+        assertRefuseSansEcriture(service.declarerEtActiver(new DeclarationRacine(null, null)), avant);
         assertRefuseSansEcriture(service.declarerEtActiver(null), avant);
     }
 
@@ -336,7 +336,7 @@ class ActivationRacineServiceTest {
         String siren = jdbc.queryForObject("SELECT siren FROM societes_identites WHERE id = ?", String.class, p);
         List<Long> avant = empreinte();
 
-        assertRefuseSansEcriture(service.declarerEtActiver(new DeclarationRacine(siren, null, "Racine SAS")), avant);
+        assertRefuseSansEcriture(service.declarerEtActiver(new DeclarationRacine(siren, null)), avant);
         assertThat(capacites.existsBySocieteIdAndCapacite(p, TypeCapacite.GLOBALE)).isFalse();
     }
 
@@ -350,7 +350,7 @@ class ActivationRacineServiceTest {
         String siren = jdbc.queryForObject("SELECT siren FROM societes_identites WHERE id = ?", String.class, c);
         List<Long> avant = empreinte();
 
-        assertRefuseSansEcriture(service.declarerEtActiver(new DeclarationRacine(siren, null, "Racine SAS")), avant);
+        assertRefuseSansEcriture(service.declarerEtActiver(new DeclarationRacine(siren, null)), avant);
         assertThat(capacites.existsBySocieteIdAndCapacite(c, TypeCapacite.GLOBALE)).isFalse();
     }
 

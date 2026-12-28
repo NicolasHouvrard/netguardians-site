@@ -50,11 +50,8 @@ public class ActivationRacineService {
 
 	private static final String SCHEMA_PUBLIC = "public";
 
-	/**
-	 * Société à déclarer au registre puis à activer. La raison sociale n'est pas conservée (le registre n'a pas de
-	 * colonne de nom) : elle est facultative et ignorée.
-	 */
-	public record DeclarationRacine(String siren, String tva, String raisonSociale) {
+	/** Société à déclarer au registre puis à activer (le registre n'a pas de colonne de nom : aucune raison sociale). */
+	public record DeclarationRacine(String siren, String tva) {
 	}
 
 	/** Issues fermées d'une activation. */
