@@ -484,6 +484,20 @@ public class DemandeService {
 		return new DetailClient(vueClient(d), lus);
 	}
 
+	/**
+	 * Demandes à traiter du partenaire courant (widget d'accueil) : NOUVELLE ou EN_COURS, non assignées ou assignées à
+	 * l'utilisateur courant (l'utilisateur et le partenaire viennent de l'identité). {@code taille} est bornée à 50 (20
+	 * par défaut) ; {@code total} compte toutes les demandes concernées, pas seulement celles rendues.
+	 */
+	@Transactional(readOnly = true)
+	public PageResultat<DemandeVue> aTraiter(int taille) {
+		Partenaire p = garde.partenaire(GardeAcces.LIRE);
+		Page<Demande> page = demandes.aTraiterPourPartenaireSocieteId(p.societeId(), EN_COURS, p.userId(),
+				pagination(0, taille));
+		return new PageResultat<>(page.getContent().stream().map(DemandeService::vue).toList(), page.getNumber(),
+				page.getSize(), page.getTotalElements());
+	}
+
 	/** Demandes NOUVELLE ou EN_COURS d'un client du partenaire (bandeau de la fiche client). */
 	@Transactional(readOnly = true)
 	public long compterEnCours(Long clientSocieteId) {

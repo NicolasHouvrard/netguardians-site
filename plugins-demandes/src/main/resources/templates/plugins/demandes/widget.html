@@ -1,0 +1,22 @@
+<!-- Carte d'accueil « Demandes à traiter » : nouvelles et en cours, libres ou a moi (les 5 plus recentes) -->
+<th:block xmlns:th="http://www.thymeleaf.org" th:fragment="contenu">
+    <th:block th:replace="~{socle/fragments/composants :: carte-widget('Demandes à traiter', ~{::#demandes-corps})}"></th:block>
+    <th:block th:remove="all">
+        <div id="demandes-corps">
+            <ul class="list-unstyled mb-1" th:if="${!#lists.isEmpty(demandes)}">
+                <li th:each="d : ${demandes}">
+                    <a th:href="@{/p/demandes/{n}(n=${d['id']})}">
+                        <span th:text="${d['reference']}">D-2026-000001</span> <span th:text="${d['titre']}">Titre</span>
+                    </a>
+                    <small class="text-muted" th:text="${d['statut']}">Statut</small>
+                </li>
+            </ul>
+            <small class="text-muted" th:if="${!#lists.isEmpty(demandes)}">
+                <a th:href="@{/p/demandes/liste}" th:text="|${total} demande(s) à traiter|">Demandes</a>
+            </small>
+            <th:block th:if="${#lists.isEmpty(demandes)}">
+                <th:block th:replace="~{socle/fragments/composants :: etat-vide('Aucune demande à traiter')}"></th:block>
+            </th:block>
+        </div>
+    </th:block>
+</th:block>

@@ -86,6 +86,8 @@ class PluginDemandesIT {
 
 	private PluginManager manager;
 
+	private ContratRegistre registre;
+
 	/** Nom de la base : dernier segment de l'URL JDBC, sans paramètres. */
 	private static String nomDeBase(String url) {
 		String sansParametres = url.contains("?") ? url.substring(0, url.indexOf('?')) : url;
@@ -143,7 +145,7 @@ class PluginDemandesIT {
 		// La signature n'est pas l'objet de ce test (voir PluginManagerSignatureIT).
 		proprietes.setSignatureObligatoire(false);
 		manager = new PluginManager(proprietes, new ClesPubliques(JarDePluginDeTest.clesDeTest()),
-				new DemarreurContexte(ds, coeur), coeur.getBean(RoutagePlugins.class), new ContratRegistre(),
+				new DemarreurContexte(ds, coeur), coeur.getBean(RoutagePlugins.class), registre = new ContratRegistre(),
 				new ReferencesEntrantes(ds), ds, new NettoyeurFuites(coeur, proprietes));
 	}
 
@@ -472,6 +474,25 @@ class PluginDemandesIT {
 	}
 
 	@Test
+	void la_requete_des_demandes_a_traiter_du_widget_s_execute_sur_la_vraie_base() throws Exception {
+		installerOk();
+		Plugin p = plugin();
+		Set<Object> actives = Set.of(p.valeur("StatutDemande", "NOUVELLE"), p.valeur("StatutDemande", "EN_COURS"));
+		demande(p, "D-IT-140001", 7L, "Libre", "NOUVELLE", 70L, null);
+		demande(p, "D-IT-140002", 7L, "A moi", "EN_COURS", null, 11L);
+		demande(p, "D-IT-140003", 7L, "A un autre", "EN_COURS", null, 12L);
+		demande(p, "D-IT-140004", 7L, "Terminee", "TERMINEE", null, null);
+		demande(p, "D-IT-140005", 8L, "Etrangere", "NOUVELLE", null, null);
+		var page = (org.springframework.data.domain.Page<?>) p.appeler(p.depot("DemandeRepository"),
+				"aTraiterPourPartenaireSocieteId", 7L, actives, 11L, org.springframework.data.domain.PageRequest.of(0, 1));
+		assertThat(page.getTotalElements()).isEqualTo(2);
+		assertThat(titres(p, page)).containsExactly("A moi");
+		var tout = (org.springframework.data.domain.Page<?>) p.appeler(p.depot("DemandeRepository"),
+				"aTraiterPourPartenaireSocieteId", 7L, actives, 11L, org.springframework.data.domain.PageRequest.of(0, 5));
+		assertThat(titres(p, tout)).containsExactly("A moi", "Libre");
+	}
+
+	@Test
 	void les_comptages_de_messages_et_le_vidage_du_contexte_s_executent_sur_la_vraie_base() throws Exception {
 		installerOk();
 		Plugin p = plugin();
@@ -572,6 +593,33 @@ class PluginDemandesIT {
 		finally {
 			pool.shutdownNow();
 		}
+	}
+
+	@Test
+	void le_registre_du_coeur_reconnait_le_plugin_comme_fournisseur_de_DemandesContrat() throws Exception {
+		com.logicielpourtous.site.sdk.DemandesContrat proxy = registre
+			.obtenir(com.logicielpourtous.site.sdk.DemandesContrat.class);
+		// Avant l'installation : aucun fournisseur
+		assertThatThrownBy(() -> proxy.compterEnCours(9L))
+			.isInstanceOf(com.logicielpourtous.site.sdk.ContratIndisponibleException.class);
+
+		installerOk();
+
+		// Un seul bean du type du contrat dans le contexte du plugin (celui que le registre repere par getBeansOfType)
+		assertThat(plugin().ctx.getBeansOfType(com.logicielpourtous.site.sdk.DemandesContrat.class)).hasSize(1);
+		// Le proxy repond maintenant : le fournisseur est atteint (la doublure d'identite n'a pas d'identite : refus de
+		// securite sans detail, jamais « contrat indisponible »)
+		assertThatThrownBy(() -> proxy.compterEnCours(9L)).isInstanceOf(SecurityException.class)
+			.isNotInstanceOf(com.logicielpourtous.site.sdk.ContratIndisponibleException.class);
+		assertThatThrownBy(() -> proxy.demandesDuClient(9L, 1000)).isInstanceOf(SecurityException.class);
+		assertThatThrownBy(() -> proxy.creerDemande(new com.logicielpourtous.site.sdk.DemandesContrat.CreationDemande(9L,
+				"DEVIS", "t", "d", "COURRIEL"))).isInstanceOf(SecurityException.class);
+		assertThat(compter("SELECT count(*) FROM plugin_demandes.demande")).isZero();
+
+		// Apres l'arret du plugin : de nouveau indisponible
+		assertThat(manager.desinstaller("demandes")).isTrue();
+		assertThatThrownBy(() -> proxy.compterEnCours(9L))
+			.isInstanceOf(com.logicielpourtous.site.sdk.ContratIndisponibleException.class);
 	}
 
 	@Test

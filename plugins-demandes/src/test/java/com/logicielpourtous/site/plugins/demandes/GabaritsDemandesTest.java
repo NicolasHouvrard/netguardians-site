@@ -69,6 +69,33 @@ class GabaritsDemandesTest {
 		assertTrue(html.contains("maxlength=\"5000\""));
 	}
 
+	// ---- contributions aux ecrans des autres (tache 7)
+
+	@Test
+	void bandeauOngletEtWidgetSontConformesAuContratDesContributions() throws Exception {
+		assertEquals(List.of(), ConformiteContribution.violations(lire("bandeau"), Emplacements.Type.BANDEAU));
+		assertEquals(List.of(), ConformiteContribution.violations(lire("onglet-client"), Emplacements.Type.ONGLETS));
+		assertEquals(List.of(), ConformiteContribution.violations(lire("widget"), Emplacements.Type.WIDGETS));
+		for (String vue : new String[] { "ext-introuvable", "ext-refuse", "ext-erreur" }) {
+			assertEquals(List.of(), ConformiteContribution.violations(lire(vue), null), vue);
+		}
+	}
+
+	@Test
+	void lesContributionsUtilisentLesComposantsDuNoyauEtNeLisentAucunMessage() throws Exception {
+		assertTrue(lire("bandeau").contains("composants :: bandeau-element("));
+		assertTrue(lire("widget").contains("composants :: carte-widget("));
+		assertTrue(lire("widget").contains("composants :: etat-vide("));
+		assertTrue(lire("onglet-client").contains("composants :: etat-vide("));
+		for (String vue : new String[] { "bandeau", "onglet-client", "widget" }) {
+			String html = lire(vue);
+			for (String interdit : new String[] { "message", "description", "demandeur", "visibilite", "PRIVE",
+					"prive", "assigne", "th:action", "<form", "hx-post" }) {
+				assertFalse(html.contains(interdit), vue + " contient " + interdit);
+			}
+		}
+	}
+
 	@Test
 	void ledetailAppelleLesTroisEmplacementsAvecLIdentifiantDeLaDemande() throws Exception {
 		String html = lire("detail");

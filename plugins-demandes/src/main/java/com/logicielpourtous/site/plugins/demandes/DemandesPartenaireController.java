@@ -138,9 +138,28 @@ public class DemandesPartenaireController {
 	// ---- création
 
 	@GetMapping("/nouvelle")
-	public ModelAndView nouvelle() {
+	public ModelAndView nouvelle(@RequestParam(name = "client", required = false) String client) {
 		service.exigerDroitCreation();
-		return formulaire(new LinkedHashMap<>(), null);
+		Map<String, String> saisie = new LinkedHashMap<>();
+		ModelAndView mav = formulaire(saisie, null);
+		// Pre-remplissage (bouton « Nouvelle demande » de la fiche client) : le client n'est retenu que s'il est bien forme ET
+		// present dans la liste des clients du partenaire courant (annuaire) ; sinon ignore. Affichage seulement : la
+		// creation re-controle le rattachement par le service.
+		Long id = RequetesDemandes.identifiantOuNull(client == null ? null : client.strip());
+		if (id != null && clientsDe(mav).contains(String.valueOf(id))) {
+			saisie.put("client", String.valueOf(id));
+		}
+		return mav;
+	}
+
+	/** Identifiants des clients proposes par le formulaire (liste deja bornee au partenaire courant). */
+	@SuppressWarnings("unchecked")
+	private static java.util.Set<String> clientsDe(ModelAndView mav) {
+		java.util.Set<String> ids = new java.util.HashSet<>();
+		for (Map<String, String> c : (List<Map<String, String>>) mav.getModel().get("clients")) {
+			ids.add(c.get("id"));
+		}
+		return ids;
 	}
 
 	@PostMapping("/nouvelle")

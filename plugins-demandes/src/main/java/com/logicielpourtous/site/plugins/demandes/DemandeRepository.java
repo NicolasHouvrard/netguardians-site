@@ -60,6 +60,16 @@ public interface DemandeRepository extends DepotSansSuppression<Demande, Long> {
 			@Param("assigneUserId") long assigneUserId, @Param("clientSocieteId") long clientSocieteId,
 			@Param("motif") String motif, Pageable page);
 
+	/**
+	 * Demandes à traiter (widget d'accueil) : dans les statuts donnés, NON assignées ou assignées à l'utilisateur donné,
+	 * toujours bornées au partenaire propriétaire ; les plus récentes d'abord.
+	 */
+	@Query("select d from Demande d where d.partenaireSocieteId = :partenaireSocieteId "
+			+ "and d.statut in :statuts and (d.assigneUserId is null or d.assigneUserId = :userId) "
+			+ "order by d.creeLe desc, d.id desc")
+	Page<Demande> aTraiterPourPartenaireSocieteId(@Param("partenaireSocieteId") Long partenaireSocieteId,
+			@Param("statuts") Collection<StatutDemande> statuts, @Param("userId") long userId, Pageable page);
+
 	/** Comptage par statuts (bandeau, widget : {@code NOUVELLE} + {@code EN_COURS}). */
 	long countByPartenaireSocieteIdAndStatutIn(Long partenaireSocieteId, Collection<StatutDemande> statuts);
 

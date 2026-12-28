@@ -166,6 +166,13 @@ final class DoublesDemandes {
 		}
 
 		@Override
+		public Page<Demande> aTraiterPourPartenaireSocieteId(Long partenaire, Collection<StatutDemande> statuts,
+				long userId, Pageable p) {
+			return page(filtrer(d -> d.getPartenaireSocieteId().equals(partenaire) && statuts.contains(d.getStatut())
+					&& (d.getAssigneUserId() == null || d.getAssigneUserId() == userId)), p);
+		}
+
+		@Override
 		public long countByPartenaireSocieteIdAndStatutIn(Long partenaire, Collection<StatutDemande> statuts) {
 			return filtrer(d -> d.getPartenaireSocieteId().equals(partenaire) && statuts.contains(d.getStatut()))
 				.size();

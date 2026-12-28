@@ -274,6 +274,40 @@ class DemandeServiceTest {
 		assertThat(service.compterEnCoursPartenaire()).isEqualTo(1);
 	}
 
+	// ---- demandes à traiter (widget d'accueil)
+
+	@Test
+	void aTraiterNeRendQueLesNouvellesEtEnCoursNonAssigneesOuAMoiDeMonPartenaire() {
+		demandes.poser(MOI, CLIENT_A, "Libre", StatutDemande.NOUVELLE);
+		Demande aMoi = demandes.poser(MOI, null, "A moi", StatutDemande.EN_COURS);
+		aMoi.setAssigneUserId(USER);
+		Demande aUnAutre = demandes.poser(MOI, null, "A un autre", StatutDemande.EN_COURS);
+		aUnAutre.setAssigneUserId(USER + 1);
+		demandes.poser(MOI, null, "Terminee", StatutDemande.TERMINEE);
+		demandes.poser(MOI, null, "Annulee", StatutDemande.ANNULEE);
+		demandes.poser(AUTRE_PARTENAIRE, CLIENT_AUTRE, "Etrangere", StatutDemande.NOUVELLE);
+		PageResultat<DemandeVue> page = service.aTraiter(5);
+		assertThat(page.elements()).extracting(DemandeVue::titre).containsExactlyInAnyOrder("Libre", "A moi");
+		assertThat(page.total()).isEqualTo(2);
+	}
+
+	@Test
+	void aTraiterBorneLaTailleEtExigeLeDroitLireSansRienLire() {
+		for (int i = 0; i < 70; i++) {
+			demandes.poser(MOI, null, "T" + i, StatutDemande.NOUVELLE);
+		}
+		PageResultat<DemandeVue> page = service.aTraiter(1000);
+		assertThat(page.elements()).hasSize(50);
+		assertThat(page.total()).isEqualTo(70);
+		assertThat(service.aTraiter(0).elements()).hasSize(20);
+		demandes.lectures.set(0);
+		enPartenaire("demandes.creer", "demandes.traiter");
+		assertThatThrownBy(() -> service.aTraiter(5)).isInstanceOf(AccesRefuse.class);
+		when(identite.courante()).thenThrow(new IllegalStateException("hors requête"));
+		assertThatThrownBy(() -> service.aTraiter(5)).isInstanceOf(AccesRefuse.class);
+		assertThat(demandes.lectures.get()).isZero();
+	}
+
 	// ---- création par le partenaire
 
 	@Test

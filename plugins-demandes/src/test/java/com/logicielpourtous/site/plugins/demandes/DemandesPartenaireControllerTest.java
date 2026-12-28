@@ -266,6 +266,23 @@ class DemandesPartenaireControllerTest {
 		verify(annuaire).clientsDuPartenaire(MOI);
 	}
 
+	@SuppressWarnings("unchecked")
+	private String clientPreRempli(String valeur) throws Exception {
+		MvcResult r = mvc.perform(get("/nouvelle").param("client", valeur)).andExpect(status().isOk()).andReturn();
+		return ((Map<String, String>) r.getModelAndView().getModel().get("saisie")).get("client");
+	}
+
+	@Test
+	void formulaireDeCreationPreRemplitLeClientSeulementSiLIdentifiantEstBienFormeEtDansLaListeDuPartenaire() throws Exception {
+		assertThat(clientPreRempli("9")).isEqualTo("9");
+		// hors de la liste des clients du partenaire (annuaire) : jamais pre-rempli ; creation re-controlee par le service
+		assertThat(clientPreRempli("5555")).isNull();
+		assertThat(clientPreRempli("abc")).isNull();
+		assertThat(clientPreRempli("9;x")).isNull();
+		assertThat(clientPreRempli("<script>")).isNull();
+		assertThat(clientPreRempli("-9")).isNull();
+	}
+
 	@Test
 	void creationValideAppelleLeServiceEtRedirigeVersLeDetail() throws Exception {
 		when(service.creerParPartenaire(any())).thenReturn(demande(42L, 9L, null));

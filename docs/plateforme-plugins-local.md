@@ -105,6 +105,23 @@ fiche du plugin `clients`, et `accueil.widgets` sur la page d'accueil du cœur. 
 remplacé par l'identifiant de l'entité de l'écran (numérique, sinon l'élément est omis) ; un chemin sans `{id}` ne
 dépend pas de l'entité (cas du widget d'accueil).
 
+Emplacements de la page d'**une demande** (déclarés dans le SDK, appelés par le détail du plugin `demandes`, `{id}` =
+identifiant de la demande) : `demande.fiche.bandeau`, `demande.fiche.onglets` et `demande.fiche.boutons`. C'est là que
+viendront se brancher d'autres plugins (devis, intervention, commande) ; la route re-contrôle toujours le droit et
+l'appartenance de la demande au partenaire de l'utilisateur.
+
+### Contrats fournis par un plugin
+
+Un plugin peut **fournir** un contrat du SDK : il suffit qu'un bean du type de l'interface existe dans le contexte du
+plugin (par exemple une classe `@Component` qui implémente `DemandesContrat`). Le registre du cœur le repère par
+`getBeansOfType` dans chaque génération active et le publie derrière un proxy stable ; un consommateur reçoit toujours
+ce proxy, jamais l'implémentation, et obtient `ContratIndisponibleException` (503) quand aucun fournisseur n'est actif.
+Le type du contrat appartient au cœur ou au SDK, jamais à un plugin. Le fournisseur doit **re-contrôler lui-même** le
+droit et l'appartenance à partir de l'identité de la requête (jamais d'un identifiant d'utilisateur passé en paramètre).
+Exemple : `DemandesContrat` (créer une demande, lister les dernières demandes d'un client, compter les demandes en
+cours), fourni par le plugin `demandes` ; refus par `SecurityException` sans détail, saisie invalide par
+`IllegalArgumentException`, `limite` bornée à 50, canal de création limité à `TELEPHONE` ou `COURRIEL`.
+
 ### Contrat de la route
 
 - La route renvoie un **fragment HTML**, jamais un document complet.

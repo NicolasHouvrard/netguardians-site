@@ -1,0 +1,4 @@
+<!-- Bandeau « Demandes » de la fiche client : nombre de demandes en cours (nouvelles + en cours) ; le lien mene a la liste filtree sur ce client -->
+<th:block xmlns:th="http://www.thymeleaf.org" th:fragment="contenu">
+    <th:block th:replace="~{socle/fragments/composants :: bandeau-element('Demandes en cours', ${nombre}, ${etat}, ${lien})}"></th:block>
+</th:block>

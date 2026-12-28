@@ -1,0 +1,18 @@
+<!-- Onglet « Demandes » de la fiche client : liste courte (reference, titre, statut, date), jamais de discussion ni de coordonnees -->
+<div xmlns:th="http://www.thymeleaf.org" class="demandes-panneau" th:fragment="contenu" th:id="|demandes-panneau-${id}|">
+    <ul class="list-group mb-3" th:if="${!#lists.isEmpty(demandes)}">
+        <li class="list-group-item" th:each="d : ${demandes}">
+            <a th:href="@{/p/demandes/{n}(n=${d['id']})}">
+                <span th:text="${d['reference']}">D-2026-000001</span> <span th:text="${d['titre']}">Titre</span>
+            </a>
+            <small class="text-muted"><span th:text="${d['statut']}">Statut</span> · <span th:text="${d['date']}">Date</span></small>
+        </li>
+    </ul>
+    <th:block th:if="${#lists.isEmpty(demandes)}">
+        <th:block th:replace="~{socle/fragments/composants :: etat-vide('Aucune demande')}"></th:block>
+    </th:block>
+    <p class="mb-2" th:if="${autres > 0}">
+        <a th:href="@{/p/demandes/liste(client=${id})}" th:text="|Voir les ${total} demandes|">Voir les demandes</a>
+    </p>
+    <a class="btn btn-primary btn-sm" th:if="${peutCreer}" th:href="@{/p/demandes/nouvelle(client=${id})}">Nouvelle demande</a>
+</div>
