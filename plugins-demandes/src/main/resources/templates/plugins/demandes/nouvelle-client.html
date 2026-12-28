@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{socle/layout}">
+<body>
+<div class="socle-zone" layout:fragment="contenu">
+    <div class="alert alert-danger" role="alert" th:if="${erreur != null}" th:text="${erreur}">Erreur</div>
+    <h1 class="h4 mb-3">Nouvelle demande</h1>
+    <form method="post" th:action="@{/p/demandes/mes-demandes/nouvelle}" class="col-md-8"
+          hx-boost="true" hx-disabled-elt="find button[type=submit]">
+        <div class="mb-3">
+            <label class="form-label" for="type">Type</label>
+            <select class="form-select" id="type" name="type">
+                <option th:each="t : ${types}" th:value="${t['code']}" th:text="${t['libelle']}"
+                        th:selected="${saisie['type'] == t['code']}">Type</option>
+            </select>
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="titre">Titre</label>
+            <input class="form-control" id="titre" name="titre" maxlength="200" required th:value="${saisie['titre']}">
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="description">Description</label>
+            <textarea class="form-control" id="description" name="description" rows="6" maxlength="10000" required
+                      th:text="${saisie['description']}"></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary">Envoyer ma demande</button>
+        <a class="btn btn-link" th:href="@{/p/demandes/mes-demandes}">Annuler</a>
+    </form>
+</div>
+</body>
+</html>

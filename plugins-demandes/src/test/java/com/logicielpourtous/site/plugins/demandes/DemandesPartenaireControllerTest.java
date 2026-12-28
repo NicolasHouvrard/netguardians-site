@@ -466,4 +466,56 @@ class DemandesPartenaireControllerTest {
 		mvc.perform(post("/42/client").param("client", "abc")).andExpect(status().isNotFound());
 		mvc.perform(post("/42/client")).andExpect(status().isNotFound());
 	}
+
+	// ---- reprises de la tache 6
+
+	@Test
+	void ongletPriveDemandeSansLeDroitDeTraitementRetombeSurPublic() throws Exception {
+		doThrow(new DonneeInvalide("Message obligatoire.")).when(service).ajouterMessagePartenaire(42L,
+				VisibiliteMessage.PRIVE, "");
+		when(service.detailPartenaire(42L)).thenReturn(detail(false));
+		mvc.perform(post("/42/message").param("visibilite", "PRIVE").param("contenu", ""))
+			.andExpect(status().isOk())
+			.andExpect(model().attribute("peutTraiter", false))
+			.andExpect(model().attribute("ongletActif", "PUBLIC"));
+	}
+
+	@Test
+	void messageParHtmxAvecUneErreurDeServiceDonneUnFragmentNeutreEn200() throws Exception {
+		for (RuntimeException e : new RuntimeException[] { new AccesRefuse(), new Introuvable(), new ServiceIndisponible(),
+				new IllegalStateException("secret interne") }) {
+			doThrow(e).when(service).ajouterMessagePartenaire(any(), any(), any());
+			MvcResult r = mvc.perform(post("/42/message").header("HX-Request", "true").param("contenu", "x"))
+				.andExpect(status().isOk())
+				.andExpect(view().name(V + "discussion :: erreur"))
+				.andReturn();
+			assertThat(r.getModelAndView().getModel().values().toString()).doesNotContain("secret interne");
+		}
+	}
+
+	@Test
+	void messageParHtmxSurIdMalFormeDonneLeFragmentNeutreSansAppelAuService() throws Exception {
+		mvc.perform(post("/abc/message").header("HX-Request", "true").param("contenu", "x"))
+			.andExpect(status().isOk())
+			.andExpect(view().name(V + "discussion :: erreur"));
+		verifyNoInteractions(service);
+	}
+
+	@Test
+	void erreurDeServiceSansHtmxOuEnBoostedResteUnePageFixe() throws Exception {
+		doThrow(new AccesRefuse()).when(service).ajouterMessagePartenaire(any(), any(), any());
+		mvc.perform(post("/42/message").param("contenu", "x")).andExpect(status().isForbidden());
+		mvc.perform(post("/42/message").header("HX-Request", "true").header("HX-Boosted", "true").param("contenu", "x"))
+			.andExpect(status().isForbidden());
+	}
+
+	@Test
+	void laPageAfficheeNeDepasseJamaisLeNombreDePages() throws Exception {
+		when(service.lister(any())).thenReturn(new PageResultat<>(List.of(), 99, 20, 45));
+		Map<String, Object> m = mvc.perform(get("/liste").param("page", "99")).andReturn().getModelAndView().getModel();
+		assertThat(m.get("nbPages")).isEqualTo(3L);
+		assertThat(m.get("pageAffichee")).isEqualTo(3);
+		assertThat(m.get("urlSuivante")).isNull();
+		assertThat(m.get("urlPrecedente")).isEqualTo("/p/demandes/liste?page=2");
+	}
 }

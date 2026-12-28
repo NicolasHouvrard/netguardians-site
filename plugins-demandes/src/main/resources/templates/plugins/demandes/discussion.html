@@ -1,7 +1,9 @@
 <!-- Discussion d'une demande (fragment « contenu », remplacé tel quel par htmx apres un envoi) : messages en texte brut
      echappe (th:text), formulaire par onglet (public ; prive seulement avec le droit de traitement) ; jeton CSRF ajoute
-     par Thymeleaf (th:action) ou joint par le socle (hx-post). -->
-<section xmlns:th="http://www.thymeleaf.org" id="discussion" th:fragment="contenu" aria-labelledby="discussion-titre">
+     par Thymeleaf (th:action) ou joint par le socle (hx-post). Onglets et role=tabpanel seulement avec le droit de
+     traitement. Le fragment « erreur » est la reponse neutre d'un envoi htmx en echec (reponse 200). -->
+<section xmlns:th="http://www.thymeleaf.org" id="discussion" th:fragment="contenu" aria-labelledby="discussion-titre"
+         aria-live="polite">
     <h2 class="h5" id="discussion-titre">Discussion</h2>
     <p class="text-muted" th:if="${#lists.isEmpty(messages)}">Aucun message pour le moment.</p>
     <ul class="list-group mb-3" th:unless="${#lists.isEmpty(messages)}">
@@ -23,25 +25,27 @@
         <div class="alert alert-danger" role="alert" th:if="${erreurMessage != null}" th:text="${erreurMessage}">Erreur</div>
         <ul class="nav nav-tabs" role="tablist" th:if="${peutTraiter}">
             <li class="nav-item" role="presentation">
-                <button type="button" class="nav-link" role="tab" data-bs-toggle="tab"
+                <button type="button" class="nav-link" role="tab" data-bs-toggle="tab" id="discussion-onglet-public"
                         data-bs-target="#discussion-pane-public" aria-controls="discussion-pane-public"
                         th:classappend="${ongletActif != 'PRIVE'} ? 'active'"
                         th:attr="aria-selected=${ongletActif != 'PRIVE'}">Réponse au client</button>
             </li>
             <li class="nav-item" role="presentation">
-                <button type="button" class="nav-link" role="tab" data-bs-toggle="tab"
+                <button type="button" class="nav-link" role="tab" data-bs-toggle="tab" id="discussion-onglet-prive"
                         data-bs-target="#discussion-pane-prive" aria-controls="discussion-pane-prive"
                         th:classappend="${ongletActif == 'PRIVE'} ? 'active'"
                         th:attr="aria-selected=${ongletActif == 'PRIVE'}">Note interne</button>
             </li>
         </ul>
         <div class="tab-content pt-3">
-            <div class="tab-pane fade" role="tabpanel" id="discussion-pane-public"
-                 th:classappend="${ongletActif != 'PRIVE'} ? 'show active'">
+            <div class="tab-pane fade" id="discussion-pane-public"
+                 th:classappend="${ongletActif != 'PRIVE'} ? 'show active'"
+                 th:attr="role=${peutTraiter} ? 'tabpanel',aria-labelledby=${peutTraiter} ? 'discussion-onglet-public'">
                 <p class="text-muted" th:if="${demande.clientSocieteId() == null}">
                     Cette demande n'a pas de client : seule une note interne est possible.
                 </p>
                 <form method="post" th:action="@{/p/demandes/{id}/message(id=${demande.id()})}"
+                      hx-disabled-elt="find button"
                       th:attr="hx-post=@{/p/demandes/{id}/message(id=${demande.id()})},hx-target='#discussion',hx-swap='outerHTML'">
                     <input type="hidden" name="visibilite" value="PUBLIC">
                     <label class="form-label" for="discussion-contenu-public">Message visible du client</label>
@@ -54,8 +58,10 @@
                 </form>
             </div>
             <div class="tab-pane fade" role="tabpanel" id="discussion-pane-prive" th:if="${peutTraiter}"
+                 aria-labelledby="discussion-onglet-prive"
                  th:classappend="${ongletActif == 'PRIVE'} ? 'show active'">
                 <form method="post" th:action="@{/p/demandes/{id}/message(id=${demande.id()})}"
+                      hx-disabled-elt="find button"
                       th:attr="hx-post=@{/p/demandes/{id}/message(id=${demande.id()})},hx-target='#discussion',hx-swap='outerHTML'">
                     <input type="hidden" name="visibilite" value="PRIVE">
                     <label class="form-label" for="discussion-contenu-prive">Note interne (jamais montrée au client)</label>
@@ -67,4 +73,9 @@
             </div>
         </div>
     </th:block>
+</section>
+<section xmlns:th="http://www.thymeleaf.org" id="discussion" th:fragment="erreur" aria-live="polite">
+    <div class="alert alert-danger" role="alert">
+        Votre message n'a pas pu être envoyé. Rechargez la page puis réessayez.
+    </div>
 </section>

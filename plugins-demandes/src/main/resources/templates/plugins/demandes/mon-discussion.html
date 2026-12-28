@@ -1,0 +1,40 @@
+<!-- Discussion d'une demande vue par le CLIENT (fragment « contenu », remplacé tel quel par htmx apres un envoi) : seuls
+     les messages publics existent dans le modele ; messages en texte brut echappe (th:text) ; un seul formulaire, sans
+     autre champ que le texte (la reponse est toujours publique) ; jeton CSRF ajoute par Thymeleaf (th:action) ou joint par le
+     socle (hx-post). Le fragment « erreur » est la reponse neutre d'un envoi htmx en echec (reponse 200). -->
+<section xmlns:th="http://www.thymeleaf.org" id="discussion" th:fragment="contenu" aria-labelledby="discussion-titre"
+         aria-live="polite">
+    <h2 class="h5" id="discussion-titre">Discussion</h2>
+    <p class="text-muted" th:if="${#lists.isEmpty(messages)}">Aucun message pour le moment.</p>
+    <ul class="list-group mb-3" th:unless="${#lists.isEmpty(messages)}">
+        <li class="list-group-item" th:each="m : ${messages}">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                <strong th:text="${m['auteur']}">Auteur</strong>
+                <span class="text-muted small" th:text="${m['date']}">01/12/2026 10:00</span>
+            </div>
+            <p class="mb-1 text-break" th:each="l : ${m['lignes']}" th:text="${l}">Texte</p>
+        </li>
+    </ul>
+    <div class="alert alert-secondary" role="status" th:if="${demande.statut().name() == 'ANNULEE'}">
+        Cette demande est annulée : aucun message ne peut y être ajouté.
+    </div>
+    <th:block th:unless="${demande.statut().name() == 'ANNULEE'}">
+        <div class="alert alert-danger" role="alert" th:if="${erreurMessage != null}" th:text="${erreurMessage}">Erreur</div>
+        <div class="alert alert-info" role="status" th:if="${demande.statut().name() == 'TERMINEE'}">
+            Cette demande est terminée : votre réponse la rouvrira.
+        </div>
+        <form method="post" th:action="@{/p/demandes/mes-demandes/{id}/message(id=${demande.id()})}"
+              hx-disabled-elt="find button"
+              th:attr="hx-post=@{/p/demandes/mes-demandes/{id}/message(id=${demande.id()})},hx-target='#discussion',hx-swap='outerHTML'">
+            <label class="form-label" for="discussion-contenu">Votre message</label>
+            <textarea class="form-control mb-2" id="discussion-contenu" name="contenu" rows="4" maxlength="5000" required
+                      th:text="${brouillon}"></textarea>
+            <button type="submit" class="btn btn-primary btn-sm">Envoyer</button>
+        </form>
+    </th:block>
+</section>
+<section xmlns:th="http://www.thymeleaf.org" id="discussion" th:fragment="erreur" aria-live="polite">
+    <div class="alert alert-danger" role="alert">
+        Votre message n'a pas pu être envoyé. Rechargez la page puis réessayez.
+    </div>
+</section>

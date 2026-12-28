@@ -28,7 +28,8 @@ class GabaritsDemandesTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "liste", "detail", "nouvelle", "refuse", "introuvable", "erreur" })
+	@ValueSource(strings = { "liste", "detail", "nouvelle", "refuse", "introuvable", "erreur", "mes-demandes", "mon-detail",
+			"nouvelle-client", "mon-refuse", "mon-introuvable", "mon-erreur" })
 	void pageConforme(String vue) throws Exception {
 		String html = lire(vue);
 		assertTrue(html.contains("layout:decorate=\"~{socle/layout}\""), "doit decorer socle/layout");
@@ -37,7 +38,8 @@ class GabaritsDemandesTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "liste", "detail", "nouvelle", "refuse", "introuvable", "erreur", "discussion" })
+	@ValueSource(strings = { "liste", "detail", "nouvelle", "refuse", "introuvable", "erreur", "discussion", "mes-demandes",
+			"mon-detail", "nouvelle-client", "mon-refuse", "mon-introuvable", "mon-erreur", "mon-discussion" })
 	void aucunInterditDuSocle(String vue) throws Exception {
 		interdits(lire(vue));
 	}
@@ -85,5 +87,78 @@ class GabaritsDemandesTest {
 		}
 		assertTrue(html.contains("@{/p/clients/nouveau}"), "lien Creer un client");
 		assertTrue(html.contains("th:action=\"@{/p/demandes/nouvelle}\""));
+		assertTrue(html.contains("hx-disabled-elt"), "double soumission");
+	}
+
+	// ---- accessibilite et double soumission du partenaire (reprises tache 6)
+
+	@Test
+	void discussionDuPartenaireOngletsAccessiblesEtAntiDoubleSoumission() throws Exception {
+		String html = lire("discussion");
+		assertTrue(html.contains("aria-live=\"polite\""), "zone de discussion annoncee");
+		assertTrue(html.contains("id=\"discussion-onglet-public\"") && html.contains("id=\"discussion-onglet-prive\""));
+		assertTrue(html.contains("aria-labelledby"), "panneaux relies a leur onglet");
+		assertEquals(2, Pattern.compile("hx-disabled-elt").matcher(html).results().count(), "un par formulaire");
+		// role=tabpanel seulement quand il y a des onglets
+		Matcher m = Pattern.compile("<div[^>]*role=\"tabpanel\"[^>]*>").matcher(html);
+		while (m.find()) {
+			assertTrue(m.group().contains("th:if=\"${peutTraiter}\""), "role conditionnel : " + m.group());
+		}
+		assertTrue(html.contains("th:fragment=\"erreur\""), "fragment d'erreur neutre");
+	}
+
+	// ---- pages du client
+
+	private static final String[] CLIENT = { "mes-demandes", "mon-detail", "nouvelle-client", "mon-refuse", "mon-introuvable",
+			"mon-erreur", "mon-discussion" };
+
+	@Test
+	void lesGabaritsDuClientNeContiennentAucunChampNiLienInterne() throws Exception {
+		for (String vue : CLIENT) {
+			String html = lire(vue);
+			for (String interdit : new String[] { "visibilite", "PRIVE", "prive", "assign", "priorite", "peutTraiter",
+					"demandeur", "Note interne", "systeme", "creeParUserId", "clientSocieteId", "partenaireSocieteId",
+					"/p/demandes/liste", "/p/demandes/nouvelle", "/p/clients", "ESPACE_CLIENT", "canal" }) {
+				assertFalse(html.contains(interdit), vue + " contient " + interdit);
+			}
+		}
+	}
+
+	@Test
+	void discussionDuClientEstUnFragmentConformeSansChampDeVisibilite() throws Exception {
+		String html = lire("mon-discussion");
+		assertEquals(List.of(), ConformiteContribution.violations(html, Emplacements.Type.ONGLETS));
+		assertTrue(html.contains("th:fragment=\"contenu\"") && html.contains("th:fragment=\"erreur\""));
+		assertTrue(html.contains("hx-post") && html.contains("th:action"), "hx-post pour le fragment, th:action en secours");
+		assertTrue(html.contains("maxlength=\"5000\""));
+		assertTrue(html.contains("hx-disabled-elt"));
+		assertTrue(html.contains("aria-live=\"polite\""));
+		assertTrue(html.contains("<label"), "etiquette du champ");
+		assertFalse(html.contains("name=\"visibilite\""));
+		assertFalse(html.contains("tablist") || html.contains("role=\"tab"), "pas d'onglets cote client");
+	}
+
+	@Test
+	void formulaireDeCreationDuClientNeLitQueTypeTitreDescription() throws Exception {
+		String html = lire("nouvelle-client");
+		Matcher m = Pattern.compile("\\bname=\"([^\"]+)\"").matcher(html);
+		java.util.Set<String> champs = new java.util.TreeSet<>();
+		while (m.find()) {
+			champs.add(m.group(1));
+		}
+		assertEquals(java.util.Set.of("description", "titre", "type"), champs);
+		assertTrue(html.contains("th:action=\"@{/p/demandes/mes-demandes/nouvelle}\""));
+		assertTrue(html.contains("hx-boost") && html.contains("hx-disabled-elt"));
+		assertTrue(html.contains("for=\"titre\"") && html.contains("for=\"description\"") && html.contains("for=\"type\""));
+	}
+
+	@Test
+	void lePagesDuClientNeNomment_QueDesRoutesDuClient() throws Exception {
+		for (String vue : CLIENT) {
+			Matcher m = Pattern.compile("@\\{(/p/[^}]*)\\}").matcher(lire(vue));
+			while (m.find()) {
+				assertTrue(m.group(1).startsWith("/p/demandes/mes-demandes"), vue + " : " + m.group(1));
+			}
+		}
 	}
 }

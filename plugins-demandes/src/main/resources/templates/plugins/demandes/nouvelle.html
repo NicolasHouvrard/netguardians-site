@@ -5,7 +5,8 @@
 <div class="socle-zone" layout:fragment="contenu">
     <div class="alert alert-danger" role="alert" th:if="${erreur != null}" th:text="${erreur}">Erreur</div>
     <h1 class="h4 mb-3">Nouvelle demande</h1>
-    <form method="post" th:action="@{/p/demandes/nouvelle}" class="col-md-8">
+    <form method="post" th:action="@{/p/demandes/nouvelle}" class="col-md-8" hx-boost="true"
+          hx-disabled-elt="find button[type=submit]">
         <fieldset class="mb-3">
             <legend class="h6">Demandeur</legend>
             <div class="mb-3">

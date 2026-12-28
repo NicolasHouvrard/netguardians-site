@@ -210,6 +210,44 @@ class RenduDemandesPartenaireTest {
 	}
 
 	@Test
+	void ongletsAccessiblesSeulementPourLeTraitantEtZoneDiscussionAnnoncee() throws Exception {
+		when(SERVICE.detailPartenaire(42L)).thenReturn(detail(true, 9L));
+		String html = page(get("/42"));
+		assertThat(html).contains("id=\"discussion-onglet-public\"")
+			.contains("id=\"discussion-onglet-prive\"")
+			.contains("aria-labelledby=\"discussion-onglet-public\"")
+			.contains("aria-labelledby=\"discussion-onglet-prive\"")
+			.contains("aria-live=\"polite\"")
+			.contains("hx-disabled-elt");
+		assertThat(compter(html, "role=\"tabpanel\"")).isEqualTo(2);
+		when(SERVICE.detailPartenaire(42L)).thenReturn(detail(false, 9L));
+		String lecture = page(get("/42"));
+		assertThat(lecture).doesNotContain("role=\"tabpanel\"")
+			.doesNotContain("role=\"tab\"")
+			.doesNotContain("aria-labelledby=\"discussion-onglet")
+			.contains("aria-live=\"polite\"")
+			.contains("hx-disabled-elt");
+	}
+
+	@Test
+	void fragmentDErreurNeutrePourLeMessageParHtmx() throws Exception {
+		doThrow(new IllegalStateException("secret interne")).when(SERVICE).ajouterMessagePartenaire(any(), any(), any());
+		var r = mvc.perform(post("/42/message").header("HX-Request", "true").param("contenu", "x")).andReturn()
+			.getResponse();
+		String html = r.getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+		assertThat(r.getStatus()).isEqualTo(200);
+		assertThat(html).startsWith("<section").contains("id=\"discussion\"").contains("role=\"alert\"")
+			.doesNotContain("secret interne").doesNotContain("<body");
+	}
+
+	@Test
+	void paginationAfficheUnePageBornee() throws Exception {
+		when(SERVICE.lister(any())).thenReturn(new PageResultat<>(List.of(), 99, 20, 45));
+		String html = page(get("/liste").param("page", "99"));
+		assertThat(html).contains("page 3 sur 3").contains("Page précédente").doesNotContain("Page suivante");
+	}
+
+	@Test
 	void detailSansClientNeProposeQueLaNoteInterne() throws Exception {
 		when(SERVICE.detailPartenaire(42L)).thenReturn(detail(true, null));
 		String html = page(get("/42"));

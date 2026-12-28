@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{socle/layout}">
+<body>
+<div class="socle-zone" layout:fragment="contenu">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1 class="h4 mb-0">Mes demandes</h1>
+        <a class="btn btn-primary" th:href="@{/p/demandes/mes-demandes/nouvelle}">Nouvelle demande</a>
+    </div>
+    <div th:replace="~{socle/fragments/list-view :: list-view(${colonnes}, ${lignes}, '/p/demandes/mes-demandes')}"></div>
+    <nav class="d-flex justify-content-between align-items-center mt-3" aria-label="Pagination de mes demandes"
+         th:if="${total != null and total > 0}">
+        <span class="text-muted" th:text="|${total} demande(s) — page ${pageAffichee} sur ${nbPages}|">3 demandes</span>
+        <span>
+            <a class="btn btn-outline-secondary btn-sm" th:if="${urlPrecedente != null}"
+               th:href="@{${urlPrecedente}}">Page précédente</a>
+            <a class="btn btn-outline-secondary btn-sm" th:if="${urlSuivante != null}"
+               th:href="@{${urlSuivante}}">Page suivante</a>
+        </span>
+    </nav>
+</div>
+</body>
+</html>

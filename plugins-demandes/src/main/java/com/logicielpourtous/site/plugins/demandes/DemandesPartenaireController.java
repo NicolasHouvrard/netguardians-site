@@ -104,14 +104,18 @@ public class DemandesPartenaireController {
 		mav.addObject("filtre", filtreAffiche(statut(statut), filtre));
 		mav.addObject("total", resultat.total());
 		int taillePage = Math.max(resultat.taille(), 1);
+		long nbPages = (resultat.total() + taillePage - 1) / taillePage;
+		int dernier = (int) Math.max(nbPages - 1, 0);
+		int courante = Math.min(resultat.page(), dernier);
 		mav.addObject("page", resultat.page());
-		mav.addObject("nbPages", (resultat.total() + taillePage - 1) / taillePage);
-		boolean suivante = (long) (resultat.page() + 1) * taillePage < resultat.total();
-		if (suivante) {
-			mav.addObject("urlSuivante", urlListe(filtre, resultat.page() + 1));
+		mav.addObject("nbPages", nbPages);
+		// « page N sur M » : N ne dépasse jamais M, même pour une page demandée hors bornes
+		mav.addObject("pageAffichee", courante + 1);
+		if (courante < dernier) {
+			mav.addObject("urlSuivante", urlListe(filtre, courante + 1));
 		}
 		if (resultat.page() > 0) {
-			mav.addObject("urlPrecedente", urlListe(filtre, resultat.page() - 1));
+			mav.addObject("urlPrecedente", urlListe(filtre, Math.min(resultat.page() - 1, dernier)));
 		}
 		if (erreur != null) {
 			mav.addObject("erreur", erreur);
@@ -187,13 +191,33 @@ public class DemandesPartenaireController {
 	public ModelAndView message(@PathVariable("id") String id,
 			@RequestParam(name = "visibilite", required = false) String visibilite,
 			@RequestParam(name = "contenu", required = false) String contenu, HttpServletRequest requete) {
+		boolean fragment = htmxOrdinaire(requete);
+		try {
+			return envoyerMessage(id, visibilite, contenu, requete, fragment);
+		}
+		catch (RuntimeException e) {
+			// htmx ne remplace pas une réponse 4xx/5xx : une requête htmx ordinaire reçoit un fragment neutre en 200
+			if (!fragment) {
+				throw e;
+			}
+			if (!(e instanceof AccesRefuse || e instanceof Introuvable || e instanceof ServiceIndisponible)) {
+				JOURNAL.log(Level.SEVERE, "Erreur inattendue dans l'envoi d'un message", e);
+			}
+			return new ModelAndView(V + "discussion :: erreur");
+		}
+	}
+
+	private ModelAndView envoyerMessage(String id, String visibilite, String contenu, HttpServletRequest requete,
+			boolean fragment) {
 		if (!valide(id, requete)) {
+			if (fragment) {
+				throw new Introuvable();
+			}
 			return introuvable();
 		}
 		long demande = Long.parseLong(id);
 		VisibiliteMessage v = visibilite == null || visibilite.isEmpty() ? VisibiliteMessage.PUBLIC
 				: visibilite(visibilite);
-		boolean fragment = htmxOrdinaire(requete);
 		String onglet = v == VisibiliteMessage.PRIVE ? PRIVE : PUBLIC;
 		try {
 			service.ajouterMessagePartenaire(demande, v, contenu);
