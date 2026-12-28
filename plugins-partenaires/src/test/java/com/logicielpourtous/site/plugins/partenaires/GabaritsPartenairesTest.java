@@ -113,6 +113,7 @@ class GabaritsPartenairesTest {
 		assertTrue(html.contains("peutCreerPartenaires()"));
 		assertTrue(html.contains("/creation(id=${p.societeId()})"));
 		assertTrue(html.contains("name=\"autoriser\""));
+		assertTrue(html.contains("th:unless=\"${p.racine()}\""), "pas de bouton Retirer sur la ligne de la racine");
 		assertFalse(html.contains("th:utext"));
 	}
 

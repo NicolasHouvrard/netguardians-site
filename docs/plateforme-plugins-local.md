@@ -153,9 +153,9 @@ transaction du cœur.
   son parent (modèle de départ ∩ plafond du parent).
 - **Retrait du droit** : il n'agit que sur le partenaire visé. Les sous-partenaires déjà créés restent en place, avec leurs
   capacités et leurs droits (pas de cascade vers les fils).
-- **Ordre de déploiement** : (1) le cœur v1.47 d'abord s'il n'est pas encore déployé (droits V40) ; (2) le cœur v1.48 ;
-  (3) le jar `partenaires` 1.2.0 signé. Le champ `coeur-min` du plugin reste à `0.0.0` : l'ordre « cœur d'abord » repose sur
-  la procédure, pas sur un contrôle automatique. L'ancien écran « Créer un partenaire » du plugin disparaît avec la
+- **Ordre de déploiement** : chaque serveur tire automatiquement le jar publié sur le Maître. Cœurs de **tous** les serveurs en v1.48 d'abord
+  (v1.47 avant, là où il n'est pas déployé), puis seulement publication du jar `partenaires` 1.2.0 signé. `coeur-min` ne protège de rien tant que
+  `PLATEFORME_VERSION_COEUR` (`version-coeur`) n'est pas renseignée (`0.0.0` par défaut). L'ancien écran « Créer un partenaire » disparaît avec la
   version 1.2.0 ; la création passe par le bouton « En faire un partenaire » de la fiche d'un client.
 - Après le déploiement : déclarer la racine sur le Maître, puis accorder `partenaires.creer` aux partenaires concernés.
 

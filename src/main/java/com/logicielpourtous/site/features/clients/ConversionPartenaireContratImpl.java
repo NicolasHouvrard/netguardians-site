@@ -4,6 +4,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import com.logicielpourtous.site.features.identite.SocieteIdentite;
+import com.logicielpourtous.site.features.identite.SocieteIdentiteRepository;
 import com.logicielpourtous.site.sdk.ConversionPartenaireContrat;
 import com.logicielpourtous.site.sdk.IdentiteContrat;
 import com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante;
@@ -30,8 +32,11 @@ class ConversionPartenaireContratImpl implements ConversionPartenaireContrat {
 
 	private final ConversionClientEnPartenaireService conversion;
 
+	private final SocieteIdentiteRepository societes;
+
 	ConversionPartenaireContratImpl(IdentiteContrat identite, DroitsService droits, CapaciteSocieteRepository capacites,
-			ConversionClientEnPartenaireService conversion) {
+			ConversionClientEnPartenaireService conversion, SocieteIdentiteRepository societes) {
+		this.societes = societes;
 		this.identite = identite;
 		this.droits = droits;
 		this.capacites = capacites;
@@ -49,6 +54,12 @@ class ConversionPartenaireContratImpl implements ConversionPartenaireContrat {
 			Long session = moi.societeId();
 			if (!capacites.existsBySocieteIdAndCapacite(session, TypeCapacite.PARTENAIRE)) {
 				LOG.info("Conversion refusée : la société de session {} n'est pas partenaire.", session);
+				return REFUSE;
+			}
+			Long proprietaire = societes.findById(session).map(SocieteIdentite::getProprietaireTenantId).orElse(null);
+			if (!AccesEspaceClientService.tenantProprietaireCorrespond(proprietaire, moi.tenantId())) {
+				LOG.info("Conversion refusée : la session de l'utilisateur {} n'est pas dans le tenant de la société {}.",
+						moi.userId(), session);
 				return REFUSE;
 			}
 			if (!droits.autorise(moi.userId(), session, ActivationRacineService.DROIT_CREER_PARTENAIRES)) {

@@ -133,10 +133,15 @@ public class ConversionPagesController {
 	// ---- erreurs : textes fixes, jamais le message de l'exception
 
 	@ExceptionHandler(RuntimeException.class)
-	public ModelAndView erreur(RuntimeException e) {
-		JOURNAL.log(Level.SEVERE, "Erreur inattendue dans la conversion en partenaire", e);
+	public ModelAndView erreur(RuntimeException e, HttpServletRequest requete) {
+		// Seule la classe est journalisée (la cause peut contenir une saisie) ; jamais de détail à l'écran.
+		JOURNAL.log(Level.WARNING, "Erreur dans la conversion en partenaire : {0}", e.getClass().getSimpleName());
+		if (htmxOrdinaire(requete)) {
+			// bouton : l'emplacement disparaît, sans erreur visible
+			return new ModelAndView((modele, rq, rs) -> rs.setStatus(200));
+		}
 		ModelAndView mav = new ModelAndView(V + "erreur");
-		mav.setStatus(HttpStatus.INTERNAL_SERVER_ERROR);
+		mav.setStatus(HttpStatus.SERVICE_UNAVAILABLE);
 		mav.addObject("titre", "Erreur");
 		mav.addObject("moduleActif", "partenaires");
 		return mav;

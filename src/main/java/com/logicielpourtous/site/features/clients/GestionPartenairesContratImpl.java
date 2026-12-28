@@ -162,12 +162,17 @@ class GestionPartenairesContratImpl implements GestionPartenairesContrat {
 			.stream()
 			.map(PlafondClient::getClientSocieteId)
 			.collect(Collectors.toSet());
+		Set<Long> racines = capacites.findByCapacite(TypeCapacite.GLOBALE)
+			.stream()
+			.map(CapaciteSociete::getSocieteId)
+			.collect(Collectors.toSet());
 		return liste.stream().map(s -> {
 			Tenant t = s.getProprietaireTenantId() == null ? null : tenantParId.get(s.getProprietaireTenantId());
 			EtatPartenaire etat = etatParId.get(s.getId());
 			return new PartenaireResume(s.getId(), s.getSiren(), t == null ? null : t.getName(),
 					etat == null ? "ACTIF" : etat.getEtat(),
-					auPlafond.contains(s.getId()) && autorisation.creationAutorisee(s.getId()));
+					auPlafond.contains(s.getId()) && autorisation.creationAutorisee(s.getId()),
+					racines.contains(s.getId()));
 		}).toList();
 	}
 

@@ -51,6 +51,7 @@ class ConversionPartenaireContratImplTest {
     @Autowired UserRepository users;
     @Autowired DroitsService droitsService;
     @Autowired ModeleDroitsPartenaireService modele;
+    @Autowired com.logicielpourtous.site.sdk.AnnuaireClientsContrat annuaire;
     @MockitoBean IdentiteContrat identite;
 
     private Tenant tenant;
@@ -247,6 +248,27 @@ class ConversionPartenaireContratImplTest {
 
         assertThat(partenaire(client)).isFalse();
         assertRienEcrit(t, s);
+    }
+
+    @Test
+    void uneSessionDansUnAutreTenantQueLeProprietaireEstRefuseeSansEcriture() {
+        // Membre doté du rôle et du droit, mais dont la session est dans un autre tenant que celui de la société :
+        // même règle que la fiche et l'entrée dans l'espace client.
+        Tenant autre = TenantsDeTest.nouveau(tenants);
+        jdbc.update("UPDATE societes_identites SET proprietaire_tenant_id = ? WHERE id = ?", autre.getId(), parent);
+        long t = compter("tenants"), s = compter("societes_identites");
+
+        assertThat(contrat.convertir(client, email(), "Alice", "X SARL")).isEqualTo(REFUSE);
+
+        assertThat(partenaire(client)).isFalse();
+        assertRienEcrit(t, s);
+        // Le contrôle du bouton et de la page (droit sur la société de session) donne la même réponse.
+        assertThat(annuaire.autorise(utilisateur.getId(), parent, "partenaires.creer")).isFalse();
+    }
+
+    @Test
+    void laSessionDansLeTenantProprietaireGardeLeDroit() {
+        assertThat(annuaire.autorise(utilisateur.getId(), parent, "partenaires.creer")).isTrue();
     }
 
     @Test

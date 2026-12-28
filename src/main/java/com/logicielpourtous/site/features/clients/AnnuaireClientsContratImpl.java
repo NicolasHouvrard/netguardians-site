@@ -255,7 +255,32 @@ class AnnuaireClientsContratImpl implements AnnuaireClientsContrat {
 
 	@Override
 	public boolean autorise(Long userId, Long societeId, String droit) {
+		if (ActivationRacineService.DROIT_CREER_PARTENAIRES.equals(droit) && !sessionDansLeTenantProprietaire(userId, societeId)) {
+			return false;
+		}
 		return droits.autorise(userId, societeId, droit);
+	}
+
+	/**
+	 * Le droit de créer des partenaires ne vaut que dans le périmètre partenaire : pour la session courante sur cette
+	 * société, le tenant de session doit être celui du propriétaire (même règle que la fiche et l'entrée dans l'espace
+	 * client). Échec fermé si l'identité est illisible ; une autre personne que l'utilisateur de la session n'est pas
+	 * concernée (aucune session à comparer).
+	 */
+	private boolean sessionDansLeTenantProprietaire(Long userId, Long societeId) {
+		IdentiteCourante moi;
+		try {
+			moi = identite.courante();
+		}
+		catch (RuntimeException e) {
+			return false;
+		}
+		if (moi == null || userId == null || !userId.equals(moi.userId()) || societeId == null
+				|| !societeId.equals(moi.societeId())) {
+			return moi != null;
+		}
+		Long proprietaire = societes.findById(societeId).map(SocieteIdentite::getProprietaireTenantId).orElse(null);
+		return AccesEspaceClientService.tenantProprietaireCorrespond(proprietaire, moi.tenantId());
 	}
 
 	@Override

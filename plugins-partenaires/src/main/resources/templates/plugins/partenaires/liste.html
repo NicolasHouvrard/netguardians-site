@@ -29,7 +29,7 @@
                 <form method="post" th:action="@{/p/partenaires/{id}/creation(id=${p.societeId()})}" class="d-inline">
                     <input type="hidden" name="autoriser" th:value="${!p.peutCreerPartenaires()}">
                     <span th:text="${p.peutCreerPartenaires()} ? 'Oui' : 'Non'">Non</span>
-                    <button type="submit" class="btn btn-sm btn-outline-secondary"
+                    <button type="submit" class="btn btn-sm btn-outline-secondary" th:unless="${p.racine()}"
                             th:text="${p.peutCreerPartenaires()} ? 'Retirer' : 'Accorder'">Accorder</button>
                 </form>
             </td>

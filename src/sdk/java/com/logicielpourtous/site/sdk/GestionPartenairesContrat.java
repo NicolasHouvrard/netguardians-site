@@ -98,7 +98,13 @@ public interface GestionPartenairesContrat {
 	 * quand {@code partenaires.creer} est au plafond ET accorde au role manager du partenaire.
 	 */
 	record PartenaireResume(Long societeId, String siren, String raisonSociale, String etat,
-			boolean peutCreerPartenaires) {
+			boolean peutCreerPartenaires, boolean racine) {
+
+		/** Constructeur sans l'indication de racine : {@code racine} vaut false. */
+		public PartenaireResume(Long societeId, String siren, String raisonSociale, String etat,
+				boolean peutCreerPartenaires) {
+			this(societeId, siren, raisonSociale, etat, peutCreerPartenaires, false);
+		}
 
 		/** Constructeur historique (sans le droit de creer des partenaires) : {@code peutCreerPartenaires} vaut false. */
 		public PartenaireResume(Long societeId, String siren, String raisonSociale, String etat) {

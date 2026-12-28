@@ -129,6 +129,15 @@ class AutorisationCreationPartenairesTest {
     }
 
     @Test
+    void leResumeIndiqueLaRacineEtSeulementElle() {
+        Long r = racineAvecDroit();
+        Long p = partenaire(NATIF);
+
+        assertThat(resume(r).racine()).isTrue();
+        assertThat(resume(p).racine()).isFalse();
+    }
+
+    @Test
     void accorderAUnPartenaireNatifPoseLeDroitAuPlafondEtAuRoleGestionnaire() {
         racineAvecDroit();
         Long p = partenaire(NATIF);

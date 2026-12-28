@@ -289,6 +289,32 @@ class ConversionPagesControllerTest {
 	}
 
 	@Test
+	void unContratIndisponibleDonneUnFragmentVideEnHtmxEtUnMessageNeutreEnPage() throws Exception {
+		when(ANNUAIRE.autorise(10L, SESSION, "partenaires.creer"))
+				.thenThrow(new ContratIndisponibleException("cause interne secrete"));
+		MvcResult bouton = faire(htmx("/convertir/" + CLIENT));
+		assertThat(bouton.getResponse().getStatus()).isEqualTo(200);
+		assertThat(corps(bouton)).isEmpty();
+		for (MockHttpServletRequestBuilder requete : List.of(get("/convertir/" + CLIENT), envoi("/convertir/" + CLIENT))) {
+			MvcResult r = faire(requete);
+			assertThat(r.getResponse().getStatus()).isNotEqualTo(500).isGreaterThanOrEqualTo(400);
+			assertThat(corps(r)).contains("Une erreur est survenue").doesNotContain("cause interne secrete");
+		}
+		verifyNoInteractions(CONVERSION);
+	}
+
+	@Test
+	void uneFicheIndisponibleDonneLeMemeTraitement() throws Exception {
+		when(ANNUAIRE.fiche(CLIENT)).thenThrow(new ContratIndisponibleException("cause interne secrete"));
+		MvcResult bouton = faire(htmx("/convertir/" + CLIENT));
+		assertThat(bouton.getResponse().getStatus()).isEqualTo(200);
+		assertThat(corps(bouton)).isEmpty();
+		MvcResult page = faire(get("/convertir/" + CLIENT));
+		assertThat(page.getResponse().getStatus()).isNotEqualTo(500);
+		assertThat(corps(page)).doesNotContain("cause interne secrete");
+	}
+
+	@Test
 	void leBoutonSEffaceSansIndisponibleSiLaCibleEstDejaPartenaire() throws Exception {
 		when(ANNUAIRE.fiche(CLIENT)).thenReturn(Optional.of(new FicheClient(
 				new ClientResume(CLIENT, "1", "2", "PARTENAIRE", "X"), SESSION, List.of("CLIENT", "PARTENAIRE"))));
