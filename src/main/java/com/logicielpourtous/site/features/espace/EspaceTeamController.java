@@ -278,12 +278,7 @@ public class EspaceTeamController {
             ra.addFlashAttribute("errorMessage", "Ce contact n'a pas d'accès portail.");
             return "redirect:/espace/team";
         }
-        try {
-            userRepository.findById(contact.getUserId()).ifPresent(portalUserService::promoteToGestionnaire);
-        } catch (DernierManagerException e) {
-            ra.addFlashAttribute("errorMessage", DERNIER_GESTIONNAIRE);
-            return "redirect:/espace/team";
-        }
+        userRepository.findById(contact.getUserId()).ifPresent(portalUserService::promoteToGestionnaire);
         ra.addFlashAttribute("successMessage", contact.getFullName() + " promu Gestionnaire.");
         return "redirect:/espace/team";
     }

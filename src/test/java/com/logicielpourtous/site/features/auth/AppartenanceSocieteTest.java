@@ -184,6 +184,7 @@ class AppartenanceSocieteTest {
         User alice = inscrire();
         Long societeId = societeAvecDroit(alice);
         User bob = ajouterParIntranet(alice, "GESTIONNAIRE");
+        assertThat(droits.autorise(bob.getId(), societeId, DROIT)).isTrue();
 
         portalUserService.demoteToClient(bob);
 
@@ -259,6 +260,44 @@ class AppartenanceSocieteTest {
         portalUserService.supprimerCompte(alice);
         assertThat(userRepository.findById(alice.getId())).isEmpty();
         assertThat(appartenanceRepository.findBySocieteIdOrderById(societeId)).isEmpty();
+    }
+
+    /** Retire Alice comme avant la T1 : sans appartenance de societe (donnees d'avant, ou compte non rattache). */
+    private void retirerAppartenances(User u) {
+        jdbc.update("DELETE FROM appartenances_roles WHERE appartenance_id IN "
+                + "(SELECT id FROM appartenances WHERE user_id = ?)", u.getId());
+        jdbc.update("DELETE FROM appartenances WHERE user_id = ?", u.getId());
+    }
+
+    @Test
+    void ficheAvecDejaUnCompteSansAppartenance_lePremierMembreNEstPasPromuGestionnaire() {
+        User alice = inscrire();
+        Long societeId = societeAvecDroit(alice);
+        retirerAppartenances(alice);
+
+        User bob = ajouterParIntranet(alice, "CLIENT");
+
+        assertThat(appartenanceRepository.findByUserIdOrderById(bob.getId())).isEmpty();
+        assertThat(appartenanceRepository.findBySocieteIdOrderById(societeId)).isEmpty();
+        assertThat(userRepository.findByEmailWithRoles(bob.getEmail()).orElseThrow().getRoles())
+                .extracting(Role::getName).containsExactly("ROLE_CLIENT");
+        assertThat(droits.autorise(bob.getId(), societeId, DROIT)).isFalse();
+    }
+
+    @Test
+    void premierMembreDUneFicheSansCompte_portePourSeulRoleDeSocieteGestionnaire() {
+        User alice = inscrire();
+        Long societeId = societeAvecDroit(alice);
+        retirerAppartenances(alice);
+        jdbc.update("DELETE FROM users_roles WHERE user_id = ?", alice.getId());
+        jdbc.update("UPDATE contacts SET userid = NULL WHERE userid = ?", alice.getId());
+        jdbc.update("DELETE FROM users WHERE id = ?", alice.getId());
+
+        User bob = ajouterParIntranet(alice, "CLIENT");
+
+        assertThat(rolesAppartenance(bob, societeId)).containsExactly("ROLE_GESTIONNAIRE");
+        assertThat(userRepository.findByEmailWithRoles(bob.getEmail()).orElseThrow().getRoles())
+                .extracting(Role::getName).containsExactly("ROLE_GESTIONNAIRE");
     }
 
     @AfterEach

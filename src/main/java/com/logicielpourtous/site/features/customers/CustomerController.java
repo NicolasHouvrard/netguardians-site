@@ -315,12 +315,7 @@ public class CustomerController {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
-        try {
-            portalUserService.promoteToGestionnaire(user);
-        } catch (DernierManagerException e) {
-            ra.addFlashAttribute("errorMessage", DERNIER_GESTIONNAIRE);
-            return "redirect:/intra/customers/" + id + "#tab-contacts";
-        }
+        portalUserService.promoteToGestionnaire(user);
         ra.addFlashAttribute("successMessage",
                 contact.getFirstName() + " " + contact.getLastName() + " promu Gestionnaire.");
         return "redirect:/intra/customers/" + id + "#tab-contacts";
@@ -400,12 +395,7 @@ public class CustomerController {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
-        try {
-            portalUserService.promoteToGestionnaire(target);
-        } catch (DernierManagerException e) {
-            ra.addFlashAttribute("errorMessage", DERNIER_GESTIONNAIRE);
-            return "redirect:/intra/customers/" + id + "#tab-contacts";
-        }
+        portalUserService.promoteToGestionnaire(target);
         ra.addFlashAttribute("successMessage", target.getFullName() + " promu Gestionnaire.");
         return "redirect:/intra/customers/" + id + "#tab-contacts";
     }
@@ -444,31 +434,26 @@ public class CustomerController {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
+        boolean isGestionnaire = target.getRoles().stream()
+                .anyMatch(PortalUserService::estGestionnaire);
+        // Le rang d'abord : un refus (dernier gestionnaire) ne laisse rien d'enregistre, pas meme le nom ou l'e-mail.
+        try {
+            if ("GESTIONNAIRE".equals(role) && !isGestionnaire) {
+                portalUserService.promoteToGestionnaire(target);
+            } else if ("CLIENT".equals(role) && isGestionnaire) {
+                portalUserService.demoteToClient(target);
+            }
+        } catch (DernierManagerException e) {
+            ra.addFlashAttribute("errorMessage", DERNIER_GESTIONNAIRE + " Aucune modification n'a été enregistrée.");
+            return "redirect:/intra/customers/" + id + "#tab-contacts";
+        }
         target.setFullName(fullName);
         target.changerEmail(email);
         if (password != null && !password.isBlank()) {
             target.setPassword(passwordEncoder.encode(password));
             target.setMustChangePassword(true);
         }
-        boolean isGestionnaire = target.getRoles().stream()
-                .anyMatch(PortalUserService::estGestionnaire);
-        if ("GESTIONNAIRE".equals(role) && !isGestionnaire) {
-            try {
-            portalUserService.promoteToGestionnaire(target);
-        } catch (DernierManagerException e) {
-            ra.addFlashAttribute("errorMessage", DERNIER_GESTIONNAIRE);
-            return "redirect:/intra/customers/" + id + "#tab-contacts";
-        }
-        } else if ("CLIENT".equals(role) && isGestionnaire) {
-            try {
-            portalUserService.demoteToClient(target);
-        } catch (DernierManagerException e) {
-            ra.addFlashAttribute("errorMessage", DERNIER_GESTIONNAIRE);
-            return "redirect:/intra/customers/" + id + "#tab-contacts";
-        }
-        } else {
-            userRepository.save(target);
-        }
+        userRepository.save(target);
         ra.addFlashAttribute("successMessage", fullName + " mis à jour.");
         return "redirect:/intra/customers/" + id + "#tab-contacts";
     }

@@ -269,7 +269,18 @@ public class PortalUserService {
             if (ROLES_PORTAIL.contains(canonique)) rolesSociete.add(canonique);
         }
         if (rolesSociete.isEmpty()) rolesSociete.add("ROLE_CLIENT");
-        Appartenance a = managers.ajouterUtilisateur(user.getId(), liste.get(0).getId(), rolesSociete);
+        Long societeId = liste.get(0).getId();
+        if (appartenanceRepository.findBySocieteIdOrderById(societeId).isEmpty()) {
+            // Premier membre de la societe : gestionnaire d'office, et son seul role de societe (pas de ROLE_CLIENT en plus).
+            // Mais si la fiche a deja d'autres comptes (non rattaches a la societe), ce compte n'est pas « le premier » :
+            // il ne devient pas gestionnaire et n'est pas rattache, comme une fiche sans registre. Ces comptes attendent
+            // un rattrapage (rattacher les comptes existants de la fiche en reprenant leur role de fiche).
+            boolean autresComptes = userRepository.findByCustomerId(customerId).stream()
+                    .anyMatch(u -> !u.getId().equals(user.getId()));
+            if (autresComptes) return;
+            rolesSociete.clear();
+        }
+        Appartenance a = managers.ajouterUtilisateur(user.getId(), societeId, rolesSociete);
         a.setCustomerId(customerId);
         appartenanceRepository.save(a);
         if (a.getRoles().stream().anyMatch(r -> ManagersService.ROLE_MANAGER.equals(r.getName()))

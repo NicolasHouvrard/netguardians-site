@@ -56,6 +56,7 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
     @Autowired private SiteRepository siteRepository;
     @Autowired private AppartenanceRepository appartenanceRepository;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private com.logicielpourtous.site.features.portal.PortalUserService portalUserService;
     @PersistenceContext private EntityManager entityManager;
 
     private Customer societe;
@@ -426,6 +427,26 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
         assertThat(apres.getFullName()).isEqualTo("Titulaire");
         assertThat(roles(apres)).containsExactlyInAnyOrder("CLIENT", "ROLE_USER");
         assertThat(relire(autre.getId())).isNotNull();
+    }
+
+    @Test
+    void retrograder_le_dernier_gestionnaire_par_l_edition_dit_que_rien_n_est_enregistre() throws Exception {
+        String adresseAlice = adresse();
+        User alice = portalUserService.createExplicit(adresseAlice, "Alice Gestionnaire", "mot-de-passe", societe.getId(),
+                "GESTIONNAIRE").user();
+        portalUserService.createExplicit(adresse(), "Bob Client", "mot-de-passe", societe.getId(), "CLIENT");
+        Contact contact = contactLie(alice);
+        assertThat(contact).isNotNull();
+        assertThat(appartenanceRepository.findByUserIdOrderById(alice.getId())).hasSize(1);
+
+        org.springframework.test.web.servlet.MvcResult resultat = mockMvc.perform(
+                post("/intra/customers/{id}/team/{uid}/edit", societe.getId(), alice.getId())
+                        .param("fullName", "Autre Nom").param("email", adresseAlice).param("role", "CLIENT")
+                        .with(user(administrateur())).with(csrf())).andReturn();
+
+        assertThat(String.valueOf(resultat.getFlashMap().get("errorMessage")))
+                .contains("dernier gestionnaire").contains("Aucune modification");
+        assertThat(relire(alice.getId()).getFullName()).isEqualTo("Alice Gestionnaire");
     }
 
     @Test
