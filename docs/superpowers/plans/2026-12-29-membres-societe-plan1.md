@@ -30,7 +30,7 @@
 
 ---
 
-### Tâche 1 : une appartenance toujours rattachée à sa société, rôles unifiés
+### Task 1 : une appartenance toujours rattachée à sa société, rôles unifiés
 
 **Fichiers :** modifier `features/auth/InscriptionSocieteService.java` (`creerAppartenance`), `features/portal/PortalUserService.java` (`ensureRole`, `createExplicit`, `createForContact`, `NOMS_ROLES_PORTAIL`), les services qui créent des appartenances sans `societe_id` (chercher `new Appartenance()`) ; tests : `InscriptionSocieteServiceTest` (adapter), `AppartenanceSocieteTest` (nouveau).
 
@@ -44,7 +44,7 @@
 - [ ] **Étape 4 : lancer** les tests de la tâche, `InscriptionSociete*`, `PortalUser*`, `RolesComptesPortailWebTest`, `ModularityTests` à part ; attendu : succès.
 - [ ] **Étape 5 : commit** `refactor(clients): toute appartenance porte sa société, rôles de société unifiés`.
 
-### Tâche 2 : `MembresSocieteService`
+### Task 2 : `MembresSocieteService`
 
 **Fichiers :** créer `features/clients/MembresSocieteService.java` ; modifier `ManagersService` seulement si indispensable (nouvelle opération de changement de rôle) ; test `MembresSocieteServiceTest`.
 
@@ -59,7 +59,7 @@
 - [ ] **Étape 4 : lancer** la classe, `ManagersServiceTest`, `DroitsServiceTest`, `ModularityTests` à part ; attendu : succès.
 - [ ] **Étape 5 : commit** `feat(clients): gestion des membres d'une société par son gestionnaire`.
 
-### Tâche 3 : écran `/espace/membres`
+### Task 3 : écran `/espace/membres`
 
 **Fichiers :** créer `features/espace/EspaceMembresController.java`, `templates/espace/membres.html` ; modifier `SecurityConfig` (CSRF et accès `/espace/membres/**` pour `GESTIONNAIRE`/`ADMIN`), `features/plateforme/AppsAdvice.java` (tuiles de l'espace) ; tests `EspaceMembresControllerTest`.
 
@@ -73,7 +73,7 @@
 - [ ] **Étape 4 : lancer** la classe, `AppsAdviceTest`, `CsrfCibleCheminsTest`, `EspaceFichesIsolationTest`, `RolesComptesPortailWebTest`, `ModularityTests` à part ; attendu : succès.
 - [ ] **Étape 5 : commit** `feat(espace): écran des membres de la société`.
 
-### Tâche 4 : retrait des anciens écrans et chemins de l'espace
+### Task 4 : retrait des anciens écrans et chemins de l'espace
 
 **Fichiers :** supprimer `features/espace/EspaceTeamController.java`, `templates/espace/team.html`, l'espace réservé `/espace/accounts` (`EspaceController`, `templates/espace/accounts.html`) ; modifier `EspaceCompanyController` (retirer la création de contacts/comptes avec mot de passe temporaire ; garder la fiche société et la lecture) ; nettoyer `AppsAdvice` (anciennes tuiles), `espace/nav.html` ; tests adaptés ou supprimés.
 
@@ -85,7 +85,7 @@
 - [ ] **Étape 4 : lancer** `mvn` sur les classes de l'espace, `EspaceFichesIsolationTest`, `EspaceCompanySocieteTest`, `AppsAdviceTest`, puis les ITs de plateforme et `ModularityTests` ; attendu : succès.
 - [ ] **Étape 5 : commit** `refactor(espace): retrait des écrans d'équipe et de comptes fondés sur les fiches clients`.
 
-### Tâche 5 : parcours de bout en bout et documentation
+### Task 5 : parcours de bout en bout et documentation
 
 **Fichiers :** test `MembresSocieteBoutEnBoutTest` (cœur) ; documentation `docs/exploitation-vps.md` (courte section « Membres d'une société » : qui gère quoi, pas d'ajout avant le plan 2).
 
