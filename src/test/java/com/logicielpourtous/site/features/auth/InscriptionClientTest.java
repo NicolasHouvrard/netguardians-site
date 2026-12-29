@@ -63,6 +63,7 @@ class InscriptionClientTest {
     @Autowired private ContactRepository contactRepository;
     @Autowired private UserRepository userRepository;
     @Autowired private AppartenanceRepository appartenanceRepository;
+    @Autowired private com.logicielpourtous.site.features.clients.ManagersService managersService;
     @Autowired private PortalUserService portalUserService;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private JdbcTemplate jdbc;
@@ -176,7 +177,7 @@ class InscriptionClientTest {
         assertThat(user.isActive()).isFalse();
         assertThat(user.getEmailVerificationToken()).isEqualTo(creee.jetonVerification());
         assertThat(user.getCustomerId()).isEqualTo(customer.getId());
-        assertThat(user.getRoles()).extracting(Role::getName).containsExactly("GESTIONNAIRE");
+        assertThat(user.getRoles()).extracting(Role::getName).containsExactly("ROLE_GESTIONNAIRE");
 
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM contacts WHERE customer_id = ? AND email = ? AND userid = ?",
@@ -188,7 +189,7 @@ class InscriptionClientTest {
         Appartenance a = appartenances.get(0);
         assertThat(a.getCustomerId()).isEqualTo(customer.getId());
         assertThat(a.getTenant().getId()).isEqualTo(user.getTenant().getId());
-        assertThat(a.getRoles()).extracting(Role::getName).containsExactly("GESTIONNAIRE");
+        assertThat(a.getRoles()).extracting(Role::getName).containsExactly("ROLE_GESTIONNAIRE");
     }
 
     // ── (b) societe deja connue, saisie differente ───────────────────────
@@ -284,11 +285,33 @@ class InscriptionClientTest {
         assertThat(nbCustomersAvecSiren(siren2)).isZero();
     }
 
+    // ── (e bis) societe du registre introuvable : echec ferme ─────────────
+
+    @Test
+    void societeDuRegistreIntrouvable_echoueEtRienNeSubsiste() {
+        SocieteIdentiteRepository sansPont = org.mockito.Mockito.mock(SocieteIdentiteRepository.class);
+        org.mockito.Mockito.when(sansPont.findByFicheTypeAndFicheId(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyLong())).thenReturn(List.of());
+        InscriptionSocieteService sansSociete = new InscriptionSocieteService(userRepository, customerRepository,
+                siteRepository, contactRepository, portalUserService, registre, appartenanceRepository, demandes,
+                sansPont, managersService, transactionManager, jdbc, 72);
+        String siren = nouveauSiren();
+        String email = nouvelEmail();
+
+        assertThatThrownBy(() -> sansSociete.inscrireClient(
+                demande(email, siren, null, NumerosSociete.tvaFrancaise(siren))))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(userRepository.findByEmail(email)).isEmpty();
+        assertThat(nbCustomersAvecSiren(siren)).isZero();
+        assertThat(nbIdentitesAvecSiren(siren)).isZero();
+    }
+
     // ── (e) echec apres l'enregistrement au registre ─────────────────────
 
     @Test
     void echecApresLeRegistre_rienNeSubsiste() {
-        PortalUserService comptesEnPanne = new PortalUserService(null, null, null, null, null, null) {
+        PortalUserService comptesEnPanne = new PortalUserService(null, null, null, null, null, null, null) {
             @Override
             public CreationResult createExplicit(String email, String fullName, String rawPassword,
                                                  Long customerId, String roleName) {
@@ -297,7 +320,7 @@ class InscriptionClientTest {
         };
         InscriptionSocieteService enPanne = new InscriptionSocieteService(userRepository, customerRepository,
                 siteRepository, contactRepository, comptesEnPanne, registre, appartenanceRepository, demandes,
-                transactionManager, jdbc, 72);
+                identites, managersService, transactionManager, jdbc, 72);
         String siren = nouveauSiren();
         String email = nouvelEmail();
 
@@ -369,7 +392,7 @@ class InscriptionClientTest {
         InscriptionSocieteService perdant = new InscriptionSocieteService(userRepository, customerRepository,
                 siteRepository, contactRepository, portalUserService,
                 registreAvecConcurrent(gagnant, appels, conflits, false),
-                appartenanceRepository, demandes, transactionManager, jdbc, 72);
+                appartenanceRepository, demandes, identites, managersService, transactionManager, jdbc, 72);
 
         ResultatInscription resultat = perdant.inscrireClient(demande(email, siren, null, tva));
 
@@ -400,7 +423,7 @@ class InscriptionClientTest {
         InscriptionSocieteService perdant = new InscriptionSocieteService(userRepository, customerRepository,
                 siteRepository, contactRepository, portalUserService,
                 registreAvecConcurrent(gagnant, appels, conflits, true),
-                appartenanceRepository, demandes, transactionManager, jdbc, 72);
+                appartenanceRepository, demandes, identites, managersService, transactionManager, jdbc, 72);
 
         ResultatInscription resultat = perdant.inscrireClient(demande(email, siren, null, tva));
 

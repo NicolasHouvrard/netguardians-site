@@ -62,7 +62,7 @@ public class EspaceTeamController {
                 .filter(c -> c.getUserId() != null)
                 .forEach(c -> userRepository.findById(c.getUserId()).ifPresent(u -> {
                     userMap.put(c.getUserId(), u);
-                    if (u.getRoles().stream().anyMatch(r -> r.getName().equals("GESTIONNAIRE"))) {
+                    if (u.getRoles().stream().anyMatch(PortalUserService::estGestionnaire)) {
                         gestionnaireUserIds.add(u.getId());
                     }
                 }));

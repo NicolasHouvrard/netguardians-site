@@ -132,7 +132,7 @@ public class CustomerController {
         Set<Long> gestionnaireUserIds = new HashSet<>();
         for (User u : teamUsers) {
             userMap.put(u.getId(), u);
-            if (u.getRoles().stream().anyMatch(r -> "GESTIONNAIRE".equals(r.getName()))) {
+            if (u.getRoles().stream().anyMatch(PortalUserService::estGestionnaire)) {
                 gestionnaireUserIds.add(u.getId());
             }
         }
@@ -423,7 +423,7 @@ public class CustomerController {
             target.setMustChangePassword(true);
         }
         boolean isGestionnaire = target.getRoles().stream()
-                .anyMatch(r -> r.getName().equals("GESTIONNAIRE"));
+                .anyMatch(PortalUserService::estGestionnaire);
         if ("GESTIONNAIRE".equals(role) && !isGestionnaire) {
             portalUserService.promoteToGestionnaire(target);
         } else if ("CLIENT".equals(role) && isGestionnaire) {

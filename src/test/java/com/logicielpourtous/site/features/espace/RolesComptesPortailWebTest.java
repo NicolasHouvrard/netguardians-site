@@ -175,8 +175,8 @@ class RolesComptesPortailWebTest {
 
         assertThat(a).isEqualTo(302);
         assertThat(b).isEqualTo(302);
-        assertThat(rolesDe(utilisateur)).containsExactly("CLIENT");
-        assertThat(rolesDe(autreGestionnaire)).containsExactly("GESTIONNAIRE");
+        assertThat(rolesDe(utilisateur)).containsExactly("ROLE_CLIENT");
+        assertThat(rolesDe(autreGestionnaire)).containsExactly("ROLE_GESTIONNAIRE");
         assertThat(userRepository.findByEmail(utilisateur)).get()
                 .extracting(User::getCustomerId).isEqualTo(societe.getId());
     }
@@ -189,7 +189,7 @@ class RolesComptesPortailWebTest {
                 .param("role", "CLIENT").with(user(gestionnaire())).with(csrf()));
 
         assertThat(statut).isEqualTo(302);
-        assertThat(rolesDe(contact.getEmail())).containsExactly("CLIENT");
+        assertThat(rolesDe(contact.getEmail())).containsExactly("ROLE_CLIENT");
     }
 
     @Test
@@ -198,12 +198,12 @@ class RolesComptesPortailWebTest {
             String email = adresse();
             executer(post("/espace/team/add").param("firstName", "A").param("lastName", "B")
                     .param("email", email).param("role", role).with(user(gestionnaire())).with(csrf()));
-            assertThat(rolesDe(email)).as(role).isSubsetOf("CLIENT", "GESTIONNAIRE");
+            assertThat(rolesDe(email)).as(role).isSubsetOf("ROLE_CLIENT", "ROLE_GESTIONNAIRE");
 
             Contact contact = contactSansCompte();
             executer(post("/espace/team/contacts/{cid}/create-access", contact.getId())
                     .param("role", role).with(user(gestionnaire())).with(csrf()));
-            assertThat(rolesDe(contact.getEmail())).as(role).isSubsetOf("CLIENT", "GESTIONNAIRE");
+            assertThat(rolesDe(contact.getEmail())).as(role).isSubsetOf("ROLE_CLIENT", "ROLE_GESTIONNAIRE");
         }
     }
 
@@ -268,8 +268,8 @@ class RolesComptesPortailWebTest {
                 .param("lastName", "Deux").param("email", interne).param("password", "mot-de-passe")
                 .param("role", "ROLE_ADMIN").with(user(administrateurInterne())).with(csrf()));
 
-        assertThat(rolesDe(utilisateur)).containsExactly("GESTIONNAIRE");
-        assertThat(rolesDe(interne)).isSubsetOf("CLIENT", "GESTIONNAIRE");
+        assertThat(rolesDe(utilisateur)).containsExactly("ROLE_GESTIONNAIRE");
+        assertThat(rolesDe(interne)).isSubsetOf("ROLE_CLIENT", "ROLE_GESTIONNAIRE");
     }
 
     // ---------- Service ----------
@@ -282,8 +282,8 @@ class RolesComptesPortailWebTest {
         assertThat(userRepository.findByEmail(email)).isEmpty();
 
         assertThat(portalUserService.createExplicit(adresse(), "N", "mot-de-passe", societe.getId(), "CLIENT")
-                .user().getRoles()).extracting(Role::getName).containsExactly("CLIENT");
+                .user().getRoles()).extracting(Role::getName).containsExactly("ROLE_CLIENT");
         assertThat(portalUserService.createExplicit(adresse(), "N", "mot-de-passe", societe.getId(), "GESTIONNAIRE")
-                .user().getRoles()).extracting(Role::getName).containsExactly("GESTIONNAIRE");
+                .user().getRoles()).extracting(Role::getName).containsExactly("ROLE_GESTIONNAIRE");
     }
 }

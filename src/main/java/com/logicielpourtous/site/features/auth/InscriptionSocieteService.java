@@ -6,7 +6,6 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -37,6 +36,8 @@ import com.logicielpourtous.site.features.identite.NumerosSociete;
 import com.logicielpourtous.site.features.identite.RegistreSocietes;
 import com.logicielpourtous.site.features.identite.SocieteDejaConnueException;
 import com.logicielpourtous.site.features.identite.SocieteIdentite;
+import com.logicielpourtous.site.features.identite.SocieteIdentiteRepository;
+import com.logicielpourtous.site.features.clients.ManagersService;
 import com.logicielpourtous.site.features.identite.TypeSociete;
 import com.logicielpourtous.site.features.portal.PortalUserService;
 import com.logicielpourtous.site.features.user.Appartenance;
@@ -87,7 +88,7 @@ public class InscriptionSocieteService {
     /** Origine au registre d'un client inscrit seul : seul cas liberable par {@link #liberer}. */
     static final String ORIGINE_INSCRIPTION_CLIENT = "INSCRIPTION_CLIENT";
 
-    private static final String ROLE_GESTIONNAIRE = "GESTIONNAIRE";
+    private static final String ROLE_GESTIONNAIRE = "ROLE_GESTIONNAIRE";
 
     /** Donnees saisies sur le formulaire d'inscription d'un client. */
     public record DemandeClient(String nomSociete, String nomComplet, String email, String motDePasse,
@@ -114,6 +115,8 @@ public class InscriptionSocieteService {
     private final RegistreSocietes registre;
     private final AppartenanceRepository appartenanceRepository;
     private final DemandeSocieteConnueRepository demandeSocieteConnueRepository;
+    private final SocieteIdentiteRepository societeIdentiteRepository;
+    private final ManagersService managersService;
     private final JdbcTemplate jdbc;
     private final long delaiVerificationHeures;
     private final TransactionTemplate nouvelleTransaction;
@@ -127,6 +130,8 @@ public class InscriptionSocieteService {
                                      RegistreSocietes registre,
                                      AppartenanceRepository appartenanceRepository,
                                      DemandeSocieteConnueRepository demandeSocieteConnueRepository,
+                                     SocieteIdentiteRepository societeIdentiteRepository,
+                                     ManagersService managersService,
                                      PlatformTransactionManager transactionManager,
                                      JdbcTemplate jdbc,
                                      @Value("${app.inscription.delai-verification-heures:72}") long delaiVerificationHeures) {
@@ -147,6 +152,8 @@ public class InscriptionSocieteService {
         this.registre = registre;
         this.appartenanceRepository = appartenanceRepository;
         this.demandeSocieteConnueRepository = demandeSocieteConnueRepository;
+        this.societeIdentiteRepository = societeIdentiteRepository;
+        this.managersService = managersService;
         this.nouvelleTransaction = new TransactionTemplate(transactionManager);
         this.nouvelleTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -538,17 +545,26 @@ public class InscriptionSocieteService {
         demandeSocieteConnueRepository.save(demande);
     }
 
+    /**
+     * Rattache le compte a sa societe du registre (retrouvee par la fiche) : l'appartenance porte donc {@code societe_id}
+     * et les roles de societe ({@code ROLE_GESTIONNAIRE} pour le premier compte), comme tout membre ajoute par
+     * {@link ManagersService}. Echec ferme : societe introuvable ou ambigue => l'inscription echoue (et rien ne subsiste).
+     */
     private void creerAppartenance(User user, Long customerId) {
         if (user.getTenant() == null) {
             // Prudence : sans tenant, pas d'appartenance plutot qu'un echec de l'inscription.
             log.warn("Inscription client : compte {} sans tenant, appartenance non creee", user.getId());
             return;
         }
-        Appartenance appartenance = new Appartenance();
-        appartenance.setUserId(user.getId());
-        appartenance.setTenant(user.getTenant());
+        List<SocieteIdentite> societes = societeIdentiteRepository.findByFicheTypeAndFicheId(FICHE_CUSTOMERS, customerId);
+        if (societes.size() != 1) {
+            throw new IllegalStateException("Inscription client : societe du registre introuvable ou ambigue pour la fiche "
+                    + customerId + " (" + societes.size() + " trouvee(s)).");
+        }
+        // Roles : le premier membre d'une societe devient gestionnaire (ROLE_GESTIONNAIRE) ; les suivants sont clients.
+        Appartenance appartenance = managersService.ajouterUtilisateur(user.getId(), societes.get(0).getId(),
+                Set.of());
         appartenance.setCustomerId(customerId);
-        appartenance.setRoles(new HashSet<>(user.getRoles()));
         appartenanceRepository.save(appartenance);
     }
 }

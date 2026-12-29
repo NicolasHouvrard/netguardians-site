@@ -341,7 +341,7 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
 
         User apres = relire(cible.getId());
         assertThat(apres.getPassword()).isNotEqualTo(EMPREINTE);
-        assertThat(roles(apres)).containsExactly("GESTIONNAIRE");
+        assertThat(roles(apres)).containsExactly("ROLE_GESTIONNAIRE");
         assertThat(apres.getEmail()).isEqualTo(nouvelle);
         assertThat(apres.getFullName()).isEqualTo("Nouveau Nom");
 
@@ -442,7 +442,7 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
         User apres = relire(membre.getId());
         assertThat(apres.getEmail()).isEqualTo(nouvelle);
         assertThat(apres.getFullName()).isEqualTo("Paul Durand");
-        assertThat(roles(apres)).containsExactly("GESTIONNAIRE");
+        assertThat(roles(apres)).containsExactly("ROLE_GESTIONNAIRE");
 
         executer(post("/espace/team/contacts/{cid}/delete", contact.getId())
                 .with(user(gestionnaire())).with(csrf()));
@@ -557,7 +557,7 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
         assertThat(apres1.getPassword()).isNotEqualTo(EMPREINTE);
         User apres2 = relire(parGestionnaire.getId());
         assertThat(apres2.getEmail()).isEqualTo(adresse2);
-        assertThat(roles(apres2)).containsExactly("GESTIONNAIRE");
+        assertThat(roles(apres2)).containsExactly("ROLE_GESTIONNAIRE");
     }
 
     // ---------- Contacts de la fiche de l'adresse ----------

@@ -60,6 +60,7 @@ class InscriptionNonVerifieeTest {
     @Autowired private ContactRepository contactRepository;
     @Autowired private PortalUserService portalUserService;
     @Autowired private AppartenanceRepository appartenanceRepository;
+    @Autowired private com.logicielpourtous.site.features.clients.ManagersService managersService;
     @Autowired private DemandeSocieteConnueRepository demandes;
 
     @Autowired private InscriptionSocieteService service;
@@ -573,7 +574,7 @@ class InscriptionNonVerifieeTest {
         };
         InscriptionSocieteService enRetard = new InscriptionSocieteService(userRepository, customerRepository,
                 siteRepository, contactRepository, portalUserService, registreEnRetard, appartenanceRepository,
-                demandes, transactionManager, jdbc, 72);
+                demandes, identites, managersService, transactionManager, jdbc, 72);
 
         String email = nouvelEmail();
         ResultatInscription resultat = enRetard.inscrireClient(demande(email, siren));

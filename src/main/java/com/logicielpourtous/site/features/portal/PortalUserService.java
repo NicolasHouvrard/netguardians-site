@@ -3,6 +3,8 @@ package com.logicielpourtous.site.features.portal;
 import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.customers.Contact;
+import com.logicielpourtous.site.features.identite.SocieteIdentite;
+import com.logicielpourtous.site.features.identite.SocieteIdentiteRepository;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.role.RoleRepository;
 import com.logicielpourtous.site.features.user.Appartenance;
@@ -31,19 +33,22 @@ public class PortalUserService {
     private final PasswordEncoder   passwordEncoder;
     private final AppartenanceRepository appartenanceRepository;
     private final ServerRoleProperties serverRoleProperties;
+    private final SocieteIdentiteRepository societes;
 
     public PortalUserService(UserRepository userRepository,
                              RoleRepository roleRepository,
                              TenantRepository tenantRepository,
                              PasswordEncoder passwordEncoder,
                              AppartenanceRepository appartenanceRepository,
-                             ServerRoleProperties serverRoleProperties) {
+                             ServerRoleProperties serverRoleProperties,
+                             SocieteIdentiteRepository societes) {
         this.userRepository   = userRepository;
         this.roleRepository   = roleRepository;
         this.tenantRepository = tenantRepository;
         this.passwordEncoder  = passwordEncoder;
         this.appartenanceRepository = appartenanceRepository;
         this.serverRoleProperties = serverRoleProperties;
+        this.societes = societes;
     }
 
     public record CreationResult(User user, String tempPassword) {}
@@ -62,8 +67,23 @@ public class PortalUserService {
         return Optional.of(new CreationResult(user, tempPwd));
     }
 
-    /** Rôles qu'un compte de portail peut recevoir par {@link #createExplicit}. */
-    public static final Set<String> ROLES_PORTAIL = Set.of("CLIENT", "GESTIONNAIRE");
+    /** Rôles de société qu'un compte de portail peut recevoir par {@link #createExplicit} (noms préfixés). */
+    public static final Set<String> ROLES_PORTAIL = Set.of("ROLE_CLIENT", "ROLE_GESTIONNAIRE");
+
+    /** Type des rôles de société (voir {@code DataInitializer}). */
+    private static final String TYPE_ROLE_CLIENT = "CLIENT";
+
+    /** Nom de rôle préfixé {@code ROLE_} (les écrans historiques passent encore {@code CLIENT}/{@code GESTIONNAIRE}). */
+    public static String nomDeRole(String nom) {
+        if (nom == null) return null;
+        String net = nom.trim().toUpperCase(Locale.ROOT);
+        return net.startsWith("ROLE_") ? net : "ROLE_" + net;
+    }
+
+    /** Vrai si le rôle est celui de gestionnaire, préfixé ou hérité sans préfixe. */
+    public static boolean estGestionnaire(Role role) {
+        return role != null && "ROLE_GESTIONNAIRE".equals(nomDeRole(role.getName()));
+    }
 
     /**
      * Crée un compte portail à partir d'un email / nom explicites (inscription prospect).
@@ -72,7 +92,7 @@ public class PortalUserService {
      */
     public CreationResult createExplicit(String email, String fullName, String rawPassword,
                                          Long customerId, String roleName) {
-        if (!ROLES_PORTAIL.contains(roleName)) {
+        if (!ROLES_PORTAIL.contains(nomDeRole(roleName))) {
             throw new IllegalArgumentException("Rôle non disponible pour un compte de portail.");
         }
         User user = buildUser(email, fullName, customerId, rawPassword, roleName);
@@ -80,9 +100,11 @@ public class PortalUserService {
         return new CreationResult(user, rawPassword);
     }
 
-    /** Noms de rôle d'un compte de portail, avec ou sans préfixe {@code ROLE_}. */
-    private static final Set<String> NOMS_ROLES_PORTAIL =
-            Set.of("CLIENT", "GESTIONNAIRE", "ROLE_CLIENT", "ROLE_GESTIONNAIRE");
+    /**
+     * Noms (préfixés) des rôles d'un compte de portail. Les anciens comptes portent encore des rôles sans préfixe :
+     * ils sont lus à travers {@link #nomDeRole}.
+     */
+    private static final Set<String> NOMS_ROLES_PORTAIL = ROLES_PORTAIL;
 
     /** Vrai si le compte ne porte que des rôles de portail (CLIENT, GESTIONNAIRE). */
     public static boolean compteDePortail(User user) {
@@ -122,19 +144,28 @@ public class PortalUserService {
 
     private static boolean rolesDePortail(Set<Role> roles) {
         return roles.stream().allMatch(r -> r.getName() != null
-                && NOMS_ROLES_PORTAIL.contains(r.getName().toUpperCase(Locale.ROOT)));
+                && NOMS_ROLES_PORTAIL.contains(nomDeRole(r.getName())));
     }
 
     /**
      * Vrai si l'appartenance est celle du compte lui-même : même tenant que le compte, fiche client nulle ou égale à
-     * celle du compte, sans société du registre.
+     * celle du compte, et soit sans société du registre, soit avec la société de SA propre fiche (celle que
+     * l'inscription ou la création d'accès rattache désormais d'office). Toute autre société le rend membre d'une
+     * autre société.
      */
-    private static boolean appartenanceDeSaFiche(User user, Appartenance a) {
+    private boolean appartenanceDeSaFiche(User user, Appartenance a) {
         Long tenantCompte = user.getTenant() != null ? user.getTenant().getId() : null;
         Long tenantAppartenance = a.getTenant() != null ? a.getTenant().getId() : null;
-        return a.getSocieteId() == null
+        return (a.getSocieteId() == null || societeDeSaFiche(user, a.getSocieteId()))
                 && Objects.equals(tenantCompte, tenantAppartenance)
                 && (a.getCustomerId() == null || a.getCustomerId().equals(user.getCustomerId()));
+    }
+
+    /** Vrai si la société du registre est celle de la fiche client du compte (pont {@code customers}/fiche). */
+    private boolean societeDeSaFiche(User user, Long societeId) {
+        if (user.getCustomerId() == null) return false;
+        return societes.findByFicheTypeAndFicheId("customers", user.getCustomerId()).stream()
+                .map(SocieteIdentite::getId).anyMatch(societeId::equals);
     }
 
     private static boolean utilisateurConnecteAdministrateur() {
@@ -144,17 +175,15 @@ public class PortalUserService {
     }
 
     public void promoteToGestionnaire(User user) {
-        Role g = ensureRole("GESTIONNAIRE");
-        Role c = roleRepository.findByName("CLIENT").orElse(null);
-        if (c != null) user.getRoles().remove(c);
+        Role g = ensureRole("ROLE_GESTIONNAIRE");
+        user.getRoles().removeIf(r -> r.getName() != null && "ROLE_CLIENT".equals(nomDeRole(r.getName())));
         user.getRoles().add(g);
         userRepository.save(user);
     }
 
     public void demoteToClient(User user) {
-        Role c = ensureRole("CLIENT");
-        Role g = roleRepository.findByName("GESTIONNAIRE").orElse(null);
-        if (g != null) user.getRoles().remove(g);
+        Role c = ensureRole("ROLE_CLIENT");
+        user.getRoles().removeIf(PortalUserService::estGestionnaire);
         user.getRoles().add(c);
         userRepository.save(user);
     }
@@ -178,8 +207,13 @@ public class PortalUserService {
         return user;
     }
 
+    /** Rôle de société (préfixé, de type CLIENT) : créé typé s'il manque, jamais sans préfixe ni sans type. */
     private Role ensureRole(String name) {
-        return roleRepository.findByName(name)
-                .orElseGet(() -> roleRepository.save(new Role(name)));
+        String nom = nomDeRole(name);
+        return roleRepository.findByName(nom).orElseGet(() -> {
+            String sansPrefixe = nom.substring("ROLE_".length());
+            String libelle = sansPrefixe.charAt(0) + sansPrefixe.substring(1).toLowerCase(Locale.ROOT);
+            return roleRepository.save(new Role(nom, libelle, TYPE_ROLE_CLIENT));
+        });
     }
 }

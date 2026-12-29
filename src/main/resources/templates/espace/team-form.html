@@ -46,11 +46,11 @@
                             <label class="form-label fw-semibold small">Rôle <span class="text-danger">*</span></label>
                             <select name="role" class="form-select">
                                 <option value="CLIENT"
-                                        th:selected="${editUser == null or not #sets.contains(editUser.roles.![name], 'GESTIONNAIRE')}">
+                                        th:selected="${editUser == null or not (#sets.contains(editUser.roles.![name], 'GESTIONNAIRE') or #sets.contains(editUser.roles.![name], 'ROLE_GESTIONNAIRE'))}">
                                     Utilisateur
                                 </option>
                                 <option value="GESTIONNAIRE"
-                                        th:selected="${editUser != null and #sets.contains(editUser.roles.![name], 'GESTIONNAIRE')}">
+                                        th:selected="${editUser != null and (#sets.contains(editUser.roles.![name], 'GESTIONNAIRE') or #sets.contains(editUser.roles.![name], 'ROLE_GESTIONNAIRE'))}">
                                     Gestionnaire
                                 </option>
                             </select>
