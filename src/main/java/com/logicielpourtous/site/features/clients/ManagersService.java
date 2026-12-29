@@ -37,6 +37,9 @@ public class ManagersService {
     /** Role manager d'une societe cliente (decision du proprietaire) : la seule source du nom. */
     public static final String ROLE_MANAGER = "ROLE_GESTIONNAIRE";
 
+    /** Role de simple membre d'une societe cliente (V15). */
+    public static final String ROLE_CLIENT = "ROLE_CLIENT";
+
     /** Role du manager d'une societe convertie en partenaire (V33) : porte les droits de depart du partenaire. */
     public static final String ROLE_MANAGER_PARTENAIRE = "ROLE_GESTIONNAIRE_PARTENAIRE";
 
@@ -356,6 +359,42 @@ public class ManagersService {
         retirerRoleDedie(userId, siennes);
         for (Appartenance a : siennes) {
             a.getRoles().removeIf(r -> ROLE_MANAGER.equals(r.getName()));
+            appartenances.save(a);
+        }
+    }
+
+    /**
+     * Nomme manager un membre de la societe : sous le verrou de la societe, ses appartenances a cette societe recoivent
+     * {@code ROLE_GESTIONNAIRE} et perdent {@code ROLE_CLIENT}. Sans effet s'il l'est deja.
+     */
+    @Transactional
+    public void nommerManager(Long userId, Long societeId) {
+        exiger(userId, "L'utilisateur doit etre renseigne.");
+        exiger(societeId, "La societe doit etre renseignee.");
+        verrouillerSociete(societeId);
+        List<Appartenance> siennes = appartenances.findByUserIdAndSocieteId(userId, societeId);
+        if (siennes.isEmpty()) {
+            throw new IllegalArgumentException("L'utilisateur " + userId + " n'appartient pas a la societe " + societeId + ".");
+        }
+        Role manager = roleManager();
+        for (Appartenance a : siennes) {
+            a.getRoles().removeIf(r -> ROLE_CLIENT.equals(r.getName()));
+            a.getRoles().add(manager);
+            appartenances.save(a);
+        }
+    }
+
+    /**
+     * Retrograde un manager en simple client ({@code ROLE_CLIENT}) : meme garde que {@link #retirerRoleManager}
+     * (verrou de la societe, {@link DernierManagerException} s'il laisserait la societe sans manager).
+     */
+    @Transactional
+    public void retrograderManager(Long userId, Long societeId) {
+        retirerRoleManager(userId, societeId);
+        Role client = roles.findByName(ROLE_CLIENT).orElseThrow(
+                () -> new IllegalStateException("Le role " + ROLE_CLIENT + " n'existe pas : migration V15 non appliquee."));
+        for (Appartenance a : appartenances.findByUserIdAndSocieteId(userId, societeId)) {
+            a.getRoles().add(client);
             appartenances.save(a);
         }
     }

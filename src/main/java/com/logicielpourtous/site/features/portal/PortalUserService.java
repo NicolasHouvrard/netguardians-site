@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.portal;
 
+import com.logicielpourtous.site.features.clients.ManagersService;
 import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.customers.Contact;
@@ -15,7 +16,9 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
@@ -34,6 +37,7 @@ public class PortalUserService {
     private final AppartenanceRepository appartenanceRepository;
     private final ServerRoleProperties serverRoleProperties;
     private final SocieteIdentiteRepository societes;
+    private final ManagersService managers;
 
     public PortalUserService(UserRepository userRepository,
                              RoleRepository roleRepository,
@@ -41,7 +45,8 @@ public class PortalUserService {
                              PasswordEncoder passwordEncoder,
                              AppartenanceRepository appartenanceRepository,
                              ServerRoleProperties serverRoleProperties,
-                             SocieteIdentiteRepository societes) {
+                             SocieteIdentiteRepository societes,
+                             ManagersService managers) {
         this.userRepository   = userRepository;
         this.roleRepository   = roleRepository;
         this.tenantRepository = tenantRepository;
@@ -49,6 +54,7 @@ public class PortalUserService {
         this.appartenanceRepository = appartenanceRepository;
         this.serverRoleProperties = serverRoleProperties;
         this.societes = societes;
+        this.managers = managers;
     }
 
     public record CreationResult(User user, String tempPassword) {}
@@ -57,6 +63,7 @@ public class PortalUserService {
      * Crée un compte portail pour un contact s'il n'en possède pas déjà un.
      * Retourne un Optional vide si l'email est absent ou déjà enregistré.
      */
+    @Transactional
     public Optional<CreationResult> createForContact(Contact contact, Long customerId, String... roleNames) {
         if (contact.getEmail() == null || contact.getEmail().isBlank()) return Optional.empty();
         if (userRepository.findByEmail(contact.getEmail()).isPresent())  return Optional.empty();
@@ -64,6 +71,7 @@ public class PortalUserService {
         String tempPwd = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         User user = buildUser(contact.getEmail(), contact.getFullName(), customerId, tempPwd, roleNames);
         userRepository.save(user);
+        rattacherASaSociete(user, customerId, roleNames);
         return Optional.of(new CreationResult(user, tempPwd));
     }
 
@@ -72,6 +80,8 @@ public class PortalUserService {
 
     /** Type des rôles de société (voir {@code DataInitializer}). */
     private static final String TYPE_ROLE_CLIENT = "CLIENT";
+
+    private static final String FICHE_CUSTOMERS = "customers";
 
     /** Nom de rôle préfixé {@code ROLE_} (les écrans historiques passent encore {@code CLIENT}/{@code GESTIONNAIRE}). */
     public static String nomDeRole(String nom) {
@@ -90,6 +100,7 @@ public class PortalUserService {
      *
      * @throws IllegalArgumentException si le rôle n'est pas l'un des {@link #ROLES_PORTAIL}
      */
+    @Transactional
     public CreationResult createExplicit(String email, String fullName, String rawPassword,
                                          Long customerId, String roleName) {
         if (!ROLES_PORTAIL.contains(nomDeRole(roleName))) {
@@ -97,6 +108,7 @@ public class PortalUserService {
         }
         User user = buildUser(email, fullName, customerId, rawPassword, roleName);
         userRepository.save(user);
+        rattacherASaSociete(user, customerId, roleName);
         return new CreationResult(user, rawPassword);
     }
 
@@ -174,18 +186,98 @@ public class PortalUserService {
                 .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
     }
 
+    /**
+     * Élève un compte au rang de gestionnaire de sa société : l'appartenance (droits du modèle, règle du dernier
+     * gestionnaire) est mise à jour sous le verrou de la société par {@link ManagersService}, puis la fiche est alignée.
+     */
+    @Transactional
     public void promoteToGestionnaire(User user) {
+        Long societeId = societeMembre(user);
+        if (societeId != null) {
+            managers.nommerManager(user.getId(), societeId);
+        }
         Role g = ensureRole("ROLE_GESTIONNAIRE");
         user.getRoles().removeIf(r -> r.getName() != null && "ROLE_CLIENT".equals(nomDeRole(r.getName())));
         user.getRoles().add(g);
         userRepository.save(user);
     }
 
+    /**
+     * Rétrograde un compte en simple client : même chemin que {@link #promoteToGestionnaire}.
+     *
+     * @throws com.logicielpourtous.site.features.clients.DernierManagerException si c'est le dernier gestionnaire
+     */
+    @Transactional
     public void demoteToClient(User user) {
+        Long societeId = societeMembre(user);
+        if (societeId != null && estGestionnaireDeLaSociete(user, societeId)) {
+            managers.retrograderManager(user.getId(), societeId);
+        }
         Role c = ensureRole("ROLE_CLIENT");
         user.getRoles().removeIf(PortalUserService::estGestionnaire);
         user.getRoles().add(c);
         userRepository.save(user);
+    }
+
+    /**
+     * Supprime le compte. S'il est membre de la société de sa fiche avec d'autres membres, la sortie passe par
+     * {@link ManagersService#retirerUtilisateur} (refus si c'est le dernier gestionnaire). Seul membre de sa société, il
+     * peut être supprimé. Les appartenances à d'autres sociétés disparaissent avec le compte, comme avant.
+     *
+     * @throws com.logicielpourtous.site.features.clients.DernierManagerException si la société resterait sans gestionnaire
+     */
+    @Transactional
+    public void supprimerCompte(User user) {
+        Long societeId = societeMembre(user);
+        if (societeId != null && appartenanceRepository.findBySocieteIdOrderById(societeId).stream()
+                .map(Appartenance::getUserId).anyMatch(id -> !id.equals(user.getId()))) {
+            managers.retirerUtilisateur(user.getId(), societeId);
+        }
+        userRepository.delete(user);
+    }
+
+    /** Société du registre de la fiche du compte, si le compte en est membre (appartenance avec {@code societe_id}). */
+    private Long societeMembre(User user) {
+        if (user.getCustomerId() == null) return null;
+        List<SocieteIdentite> liste = societes.findByFicheTypeAndFicheId(FICHE_CUSTOMERS, user.getCustomerId());
+        if (liste.size() != 1) return null;
+        Long societeId = liste.get(0).getId();
+        return appartenanceRepository.findByUserIdAndSocieteId(user.getId(), societeId).isEmpty() ? null : societeId;
+    }
+
+    private boolean estGestionnaireDeLaSociete(User user, Long societeId) {
+        return appartenanceRepository.findByUserIdAndSocieteId(user.getId(), societeId).stream()
+                .flatMap(a -> a.getRoles().stream()).anyMatch(r -> ManagersService.ROLE_MANAGER.equals(r.getName()));
+    }
+
+    /**
+     * Rattache le compte nouvellement créé à la société du registre de sa fiche (appartenance avec {@code societe_id} et
+     * rôle de société), pour que les droits et la liste des membres le voient. Une fiche sans ligne de registre garde un
+     * compte sans appartenance (comportement historique) ; une fiche à plusieurs sociétés est refusée. Le premier membre
+     * d'une société en est d'office gestionnaire : la fiche est alors alignée.
+     */
+    private void rattacherASaSociete(User user, Long customerId, String... roleNames) {
+        if (customerId == null) return;
+        List<SocieteIdentite> liste = societes.findByFicheTypeAndFicheId(FICHE_CUSTOMERS, customerId);
+        if (liste.isEmpty()) return;
+        if (liste.size() > 1) {
+            throw new IllegalStateException("Plusieurs sociétés du registre pour la fiche " + customerId + ".");
+        }
+        Set<String> rolesSociete = new java.util.HashSet<>();
+        for (String nom : roleNames) {
+            String canonique = nomDeRole(nom);
+            if (ROLES_PORTAIL.contains(canonique)) rolesSociete.add(canonique);
+        }
+        if (rolesSociete.isEmpty()) rolesSociete.add("ROLE_CLIENT");
+        Appartenance a = managers.ajouterUtilisateur(user.getId(), liste.get(0).getId(), rolesSociete);
+        a.setCustomerId(customerId);
+        appartenanceRepository.save(a);
+        if (a.getRoles().stream().anyMatch(r -> ManagersService.ROLE_MANAGER.equals(r.getName()))
+                && user.getRoles().stream().noneMatch(PortalUserService::estGestionnaire)) {
+            user.getRoles().removeIf(r -> r.getName() != null && "ROLE_CLIENT".equals(nomDeRole(r.getName())));
+            user.getRoles().add(ensureRole("ROLE_GESTIONNAIRE"));
+            userRepository.save(user);
+        }
     }
 
     // ── private helpers ──────────────────────────────────────────────────
@@ -207,9 +299,16 @@ public class PortalUserService {
         return user;
     }
 
-    /** Rôle de société (préfixé, de type CLIENT) : créé typé s'il manque, jamais sans préfixe ni sans type. */
+    /**
+     * Rôle demandé. Seuls les rôles de société ({@link #ROLES_PORTAIL}) sont créés s'ils manquent (préfixés, de type
+     * CLIENT) ; tout autre nom doit déjà exister, sinon refus (un rôle interne manquant ne devient jamais un rôle CLIENT).
+     */
     private Role ensureRole(String name) {
         String nom = nomDeRole(name);
+        if (!ROLES_PORTAIL.contains(nom)) {
+            return roleRepository.findByName(nom)
+                    .orElseThrow(() -> new IllegalArgumentException("Rôle inconnu : " + nom));
+        }
         return roleRepository.findByName(nom).orElseGet(() -> {
             String sansPrefixe = nom.substring("ROLE_".length());
             String libelle = sansPrefixe.charAt(0) + sansPrefixe.substring(1).toLowerCase(Locale.ROOT);

@@ -43,6 +43,7 @@ class AppartenanceSocieteTest {
     @Autowired private UserRepository userRepository;
     @Autowired private AppartenanceRepository appartenanceRepository;
     @Autowired private DroitsService droits;
+    @Autowired private com.logicielpourtous.site.features.clients.ManagersService managers;
     @Autowired private com.logicielpourtous.site.features.portal.PortalUserService portalUserService;
     @Autowired private TenantRepository tenantRepository;
     @Autowired private JdbcTemplate jdbc;
@@ -128,6 +129,136 @@ class AppartenanceSocieteTest {
         societes.add(identites.findByFicheTypeAndFicheId("customers", user.getCustomerId()).get(0).getId());
 
         assertThat(portalUserService.gerableDepuisLesEcransClients(user, user.getCustomerId())).isTrue();
+    }
+
+    // ── Comptes crees / modifies par les ecrans de l'intranet ─────────────
+
+    /** Inscrit Alice (premiere gestionnaire) et regle le droit du modele sur ROLE_GESTIONNAIRE. */
+    private Long societeAvecDroit(User alice) {
+        Long societeId = identites.findByFicheTypeAndFicheId("customers", alice.getCustomerId()).get(0).getId();
+        societes.add(societeId);
+        droits.fixerPlafond(societeId, Set.of(DROIT));
+        droits.accorderAuRole(societeId, "ROLE_GESTIONNAIRE", Set.of(DROIT));
+        return societeId;
+    }
+
+    private User ajouterParIntranet(User alice, String role) {
+        String email = "appartenance-" + UUID.randomUUID() + "@example.com";
+        emails.add(email);
+        return portalUserService.createExplicit(email, "Bob Membre", "MotDePasse!1", alice.getCustomerId(), role).user();
+    }
+
+    private List<String> rolesAppartenance(User u, Long societeId) {
+        return appartenanceRepository.findByUserIdAndSocieteId(u.getId(), societeId).stream()
+                .flatMap(a -> a.getRoles().stream()).map(Role::getName).sorted().toList();
+    }
+
+    @Test
+    void compteCreeParLIntranet_aUneAppartenanceAvecLaSocieteDeSaFiche() {
+        User alice = inscrire();
+        Long societeId = societeAvecDroit(alice);
+
+        User bob = ajouterParIntranet(alice, "CLIENT");
+
+        List<Appartenance> appartenances = appartenanceRepository.findByUserIdOrderById(bob.getId());
+        assertThat(appartenances).hasSize(1);
+        assertThat(appartenances.get(0).getSocieteId()).isEqualTo(societeId);
+        assertThat(appartenances.get(0).getCustomerId()).isEqualTo(alice.getCustomerId());
+        assertThat(rolesAppartenance(bob, societeId)).containsExactly("ROLE_CLIENT");
+        assertThat(droits.autorise(bob.getId(), societeId, DROIT)).isFalse();
+    }
+
+    @Test
+    void gestionnaireCreeParLIntranet_aLesDroitsDuModele() {
+        User alice = inscrire();
+        Long societeId = societeAvecDroit(alice);
+
+        User bob = ajouterParIntranet(alice, "GESTIONNAIRE");
+
+        assertThat(rolesAppartenance(bob, societeId)).containsExactly("ROLE_GESTIONNAIRE");
+        assertThat(droits.autorise(bob.getId(), societeId, DROIT)).isTrue();
+    }
+
+    @Test
+    void retrogradationParLIntranet_retireLesDroitsDuModeleEtAligneLaFiche() {
+        User alice = inscrire();
+        Long societeId = societeAvecDroit(alice);
+        User bob = ajouterParIntranet(alice, "GESTIONNAIRE");
+
+        portalUserService.demoteToClient(bob);
+
+        assertThat(droits.autorise(bob.getId(), societeId, DROIT)).isFalse();
+        assertThat(rolesAppartenance(bob, societeId)).containsExactly("ROLE_CLIENT");
+        assertThat(userRepository.findByEmailWithRoles(bob.getEmail()).orElseThrow().getRoles())
+                .extracting(Role::getName).containsExactly("ROLE_CLIENT");
+    }
+
+    @Test
+    void elevationParLIntranet_donneLesDroitsDuModeleEtAligneLaFiche() {
+        User alice = inscrire();
+        Long societeId = societeAvecDroit(alice);
+        User bob = ajouterParIntranet(alice, "CLIENT");
+
+        portalUserService.promoteToGestionnaire(bob);
+
+        assertThat(droits.autorise(bob.getId(), societeId, DROIT)).isTrue();
+        assertThat(rolesAppartenance(bob, societeId)).containsExactly("ROLE_GESTIONNAIRE");
+        assertThat(userRepository.findByEmailWithRoles(bob.getEmail()).orElseThrow().getRoles())
+                .extracting(Role::getName).containsExactly("ROLE_GESTIONNAIRE");
+    }
+
+    @Test
+    void retrograderLeDernierGestionnaire_estRefuseEtRienNeChange() {
+        User alice = inscrire();
+        Long societeId = societeAvecDroit(alice);
+        ajouterParIntranet(alice, "CLIENT");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portalUserService.demoteToClient(alice))
+                .isInstanceOf(com.logicielpourtous.site.features.clients.DernierManagerException.class);
+
+        assertThat(rolesAppartenance(alice, societeId)).containsExactly("ROLE_GESTIONNAIRE");
+        assertThat(userRepository.findByEmailWithRoles(alice.getEmail()).orElseThrow().getRoles())
+                .extracting(Role::getName).containsExactly("ROLE_GESTIONNAIRE");
+    }
+
+    @Test
+    void inscriptionNeCreeAucuneLigneRoleSansPrefixe() {
+        long avant = jdbc.queryForObject("SELECT COUNT(*) FROM roles WHERE name IN ('CLIENT', 'GESTIONNAIRE')", Long.class);
+
+        inscrire();
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM roles WHERE name IN ('CLIENT', 'GESTIONNAIRE')", Long.class))
+                .isEqualTo(avant);
+    }
+
+    @Test
+    void compteDeLaFicheAAvecUneAppartenanceDUneAutreSociete_nEstPasGerable() {
+        User alice = inscrire();
+        societeAvecDroit(alice);
+        User autre = inscrire();
+        Long societeB = societeAvecDroit(autre);
+        // Alice devient aussi membre de la societe B : elle ne se gere plus depuis sa seule fiche.
+        managers.ajouterUtilisateur(alice.getId(), societeB, Set.of("ROLE_CLIENT"));
+
+        assertThat(portalUserService.gerableDepuisLesEcransClients(alice, alice.getCustomerId())).isFalse();
+    }
+
+    @Test
+    void supprimerLeDernierGestionnaireParmiDAutresMembres_estRefuse_unMembreOuLeSeulCompteSePeut() {
+        User alice = inscrire();
+        Long societeId = societeAvecDroit(alice);
+        User bob = ajouterParIntranet(alice, "CLIENT");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portalUserService.supprimerCompte(alice))
+                .isInstanceOf(com.logicielpourtous.site.features.clients.DernierManagerException.class);
+        assertThat(userRepository.findById(alice.getId())).isPresent();
+
+        portalUserService.supprimerCompte(bob);
+        assertThat(userRepository.findById(bob.getId())).isEmpty();
+
+        portalUserService.supprimerCompte(alice);
+        assertThat(userRepository.findById(alice.getId())).isEmpty();
+        assertThat(appartenanceRepository.findBySocieteIdOrderById(societeId)).isEmpty();
     }
 
     @AfterEach

@@ -1,6 +1,7 @@
 package com.logicielpourtous.site.features.espace;
 
 import com.logicielpourtous.site.features.auth.CustomUserDetails;
+import com.logicielpourtous.site.features.clients.DernierManagerException;
 import com.logicielpourtous.site.features.customers.Contact;
 import com.logicielpourtous.site.features.customers.ContactRepository;
 import com.logicielpourtous.site.features.customers.Customer;
@@ -24,6 +25,8 @@ import java.util.*;
 public class EspaceTeamController {
 
     private static final String ACTION_IMPOSSIBLE = "Action impossible pour ce compte.";
+    private static final String DERNIER_GESTIONNAIRE =
+            "Impossible : c'est le dernier gestionnaire de la société. Nommez d'abord un autre gestionnaire.";
 
     private final UserRepository       userRepository;
     private final ContactRepository    contactRepository;
@@ -209,12 +212,17 @@ public class EspaceTeamController {
         }
 
         if (contact.getUserId() != null) {
-            userRepository.findById(contact.getUserId()).ifPresent(u -> {
-                if (u.getEmail().equals(userDetails.getUsername())) {
-                    throw new IllegalStateException("Vous ne pouvez pas supprimer votre propre accès.");
-                }
-                userRepository.delete(u);
-            });
+            try {
+                userRepository.findById(contact.getUserId()).ifPresent(u -> {
+                    if (u.getEmail().equals(userDetails.getUsername())) {
+                        throw new IllegalStateException("Vous ne pouvez pas supprimer votre propre accès.");
+                    }
+                    portalUserService.supprimerCompte(u);
+                });
+            } catch (DernierManagerException e) {
+                ra.addFlashAttribute("errorMessage", DERNIER_GESTIONNAIRE);
+                return "redirect:/espace/team";
+            }
             contact.setUserId(null);
             contactRepository.save(contact);
         }
@@ -270,7 +278,12 @@ public class EspaceTeamController {
             ra.addFlashAttribute("errorMessage", "Ce contact n'a pas d'accès portail.");
             return "redirect:/espace/team";
         }
-        userRepository.findById(contact.getUserId()).ifPresent(portalUserService::promoteToGestionnaire);
+        try {
+            userRepository.findById(contact.getUserId()).ifPresent(portalUserService::promoteToGestionnaire);
+        } catch (DernierManagerException e) {
+            ra.addFlashAttribute("errorMessage", DERNIER_GESTIONNAIRE);
+            return "redirect:/espace/team";
+        }
         ra.addFlashAttribute("successMessage", contact.getFullName() + " promu Gestionnaire.");
         return "redirect:/espace/team";
     }
@@ -293,7 +306,12 @@ public class EspaceTeamController {
             ra.addFlashAttribute("errorMessage", "Ce contact n'a pas d'accès portail.");
             return "redirect:/espace/team";
         }
-        userRepository.findById(contact.getUserId()).ifPresent(portalUserService::demoteToClient);
+        try {
+            userRepository.findById(contact.getUserId()).ifPresent(portalUserService::demoteToClient);
+        } catch (DernierManagerException e) {
+            ra.addFlashAttribute("errorMessage", DERNIER_GESTIONNAIRE);
+            return "redirect:/espace/team";
+        }
         ra.addFlashAttribute("successMessage", contact.getFullName() + " rétrogradé Utilisateur.");
         return "redirect:/espace/team";
     }

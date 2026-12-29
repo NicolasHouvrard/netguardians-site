@@ -2,6 +2,7 @@ package com.logicielpourtous.site.features.customers;
 
 import com.logicielpourtous.site.features.clients.AccesRefuseException;
 import com.logicielpourtous.site.features.clients.FicheAcces;
+import com.logicielpourtous.site.features.clients.DernierManagerException;
 import com.logicielpourtous.site.features.portal.PortalUserService;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
@@ -26,6 +27,8 @@ public class CustomerController {
 
     /** Compte que ces écrans ne gèrent pas (connexion unique seulement, ou compte hors portail). */
     private static final String ACTION_IMPOSSIBLE = "Action impossible pour ce compte.";
+    private static final String DERNIER_GESTIONNAIRE =
+            "Impossible : c'est le dernier gestionnaire de la société. Nommez d'abord un autre gestionnaire.";
 
     private final CustomerRepository        customerRepository;
     private final UserRepository            userRepository;
@@ -260,7 +263,12 @@ public class CustomerController {
                 ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
                 return "redirect:/intra/customers/" + id + "#tab-contacts";
             }
-            userRepository.findById(contact.getUserId()).ifPresent(userRepository::delete);
+            try {
+                userRepository.findById(contact.getUserId()).ifPresent(portalUserService::supprimerCompte);
+            } catch (DernierManagerException e) {
+                ra.addFlashAttribute("errorMessage", DERNIER_GESTIONNAIRE);
+                return "redirect:/intra/customers/" + id + "#tab-contacts";
+            }
             contact.setUserId(null);
             contactRepository.save(contact);
         }
@@ -307,7 +315,12 @@ public class CustomerController {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
-        portalUserService.promoteToGestionnaire(user);
+        try {
+            portalUserService.promoteToGestionnaire(user);
+        } catch (DernierManagerException e) {
+            ra.addFlashAttribute("errorMessage", DERNIER_GESTIONNAIRE);
+            return "redirect:/intra/customers/" + id + "#tab-contacts";
+        }
         ra.addFlashAttribute("successMessage",
                 contact.getFirstName() + " " + contact.getLastName() + " promu Gestionnaire.");
         return "redirect:/intra/customers/" + id + "#tab-contacts";
@@ -324,7 +337,12 @@ public class CustomerController {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
-        portalUserService.demoteToClient(user);
+        try {
+            portalUserService.demoteToClient(user);
+        } catch (DernierManagerException e) {
+            ra.addFlashAttribute("errorMessage", DERNIER_GESTIONNAIRE);
+            return "redirect:/intra/customers/" + id + "#tab-contacts";
+        }
         ra.addFlashAttribute("successMessage",
                 contact.getFirstName() + " " + contact.getLastName() + " rétrogradé Utilisateur.");
         return "redirect:/intra/customers/" + id + "#tab-contacts";
@@ -382,7 +400,12 @@ public class CustomerController {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
-        portalUserService.promoteToGestionnaire(target);
+        try {
+            portalUserService.promoteToGestionnaire(target);
+        } catch (DernierManagerException e) {
+            ra.addFlashAttribute("errorMessage", DERNIER_GESTIONNAIRE);
+            return "redirect:/intra/customers/" + id + "#tab-contacts";
+        }
         ra.addFlashAttribute("successMessage", target.getFullName() + " promu Gestionnaire.");
         return "redirect:/intra/customers/" + id + "#tab-contacts";
     }
@@ -395,7 +418,12 @@ public class CustomerController {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
-        portalUserService.demoteToClient(target);
+        try {
+            portalUserService.demoteToClient(target);
+        } catch (DernierManagerException e) {
+            ra.addFlashAttribute("errorMessage", DERNIER_GESTIONNAIRE);
+            return "redirect:/intra/customers/" + id + "#tab-contacts";
+        }
         ra.addFlashAttribute("successMessage", target.getFullName() + " rétrogradé Client.");
         return "redirect:/intra/customers/" + id + "#tab-contacts";
     }
@@ -425,9 +453,19 @@ public class CustomerController {
         boolean isGestionnaire = target.getRoles().stream()
                 .anyMatch(PortalUserService::estGestionnaire);
         if ("GESTIONNAIRE".equals(role) && !isGestionnaire) {
+            try {
             portalUserService.promoteToGestionnaire(target);
+        } catch (DernierManagerException e) {
+            ra.addFlashAttribute("errorMessage", DERNIER_GESTIONNAIRE);
+            return "redirect:/intra/customers/" + id + "#tab-contacts";
+        }
         } else if ("CLIENT".equals(role) && isGestionnaire) {
+            try {
             portalUserService.demoteToClient(target);
+        } catch (DernierManagerException e) {
+            ra.addFlashAttribute("errorMessage", DERNIER_GESTIONNAIRE);
+            return "redirect:/intra/customers/" + id + "#tab-contacts";
+        }
         } else {
             userRepository.save(target);
         }
@@ -443,7 +481,12 @@ public class CustomerController {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
             return "redirect:/intra/customers/" + id + "#tab-contacts";
         }
-        userRepository.delete(target);
+        try {
+            portalUserService.supprimerCompte(target);
+        } catch (DernierManagerException e) {
+            ra.addFlashAttribute("errorMessage", DERNIER_GESTIONNAIRE);
+            return "redirect:/intra/customers/" + id + "#tab-contacts";
+        }
         ra.addFlashAttribute("successMessage", target.getFullName() + " supprimé.");
         return "redirect:/intra/customers/" + id + "#tab-contacts";
     }
