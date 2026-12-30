@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -18,6 +19,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
 
+import com.logicielpourtous.site.features.auth.CustomUserDetails;
+import com.logicielpourtous.site.features.auth.CustomUserDetailsService;
 import com.logicielpourtous.site.features.clients.MembresSocieteService.Session;
 import com.logicielpourtous.site.features.commun.AdressesEmail;
 import com.logicielpourtous.site.features.commun.CreationIdentiteInvitee;
@@ -74,13 +77,6 @@ public class InvitationsSocieteService {
     /** Forme d'un jeton emis par {@link LicenceCles#generate()} (base64url sans remplissage). */
     private static final Pattern FORME_JETON = Pattern.compile("^[A-Za-z0-9_-]{20,128}$");
 
-    /**
-     * Roles qu'une appartenance creee par une acceptation peut porter : les deux roles invitables et le marqueur que le
-     * service des managers pose lui-meme sur le gestionnaire d'une societe partenaire. Tout autre role annule l'acceptation.
-     */
-    private static final Set<String> ROLES_ADMIS_A_L_ACCEPTATION = Set.of(ManagersService.ROLE_CLIENT,
-            ManagersService.ROLE_MANAGER, ManagersService.ROLE_MANAGER_PARTENAIRE);
-
     static final int PLAFOND_EN_ATTENTE_PAR_SOCIETE = 20;
     static final int PLAFOND_PAR_HEURE_ET_INVITEUR = 10;
     static final Duration DELAI_RENVOI = Duration.ofMinutes(15);
@@ -101,11 +97,14 @@ public class InvitationsSocieteService {
     private final TransactionOperations transactions;
     private final ManagersService managers;
     private final JdbcTemplate jdbc;
+    private final CustomUserDetailsService detailsService;
 
     public InvitationsSocieteService(MembresSocieteService membres, InvitationSocieteRepository invitations,
                                      UserRepository users, AppartenanceRepository appartenances,
                                      CreationIdentiteInvitee creationIdentite, NotificationInvitation notification,
-                                     TransactionOperations transactions, ManagersService managers, JdbcTemplate jdbc) {
+                                     TransactionOperations transactions, ManagersService managers, JdbcTemplate jdbc,
+                                     CustomUserDetailsService detailsService) {
+        this.detailsService = detailsService;
         this.managers = managers;
         this.jdbc = jdbc;
         this.membres = membres;
@@ -192,11 +191,17 @@ public class InvitationsSocieteService {
      * compte inconnu, inactif ou d'administration).
      */
     public Optional<InvitationVue> consulter(String jeton, String emailSession) {
-        return transactions.execute(etat -> destinataire(jeton, emailSession)
-                .map(d -> new InvitationVue(libelle(d.invitation().getRole()),
-                        d.invitation().getInviteParUserId() == null ? null
-                                : users.findById(d.invitation().getInviteParUserId()).map(User::getFullName).orElse(null),
-                        d.invitation().getExpireA())));
+        try {
+            return transactions.execute(etat -> destinataire(jeton, emailSession)
+                    .filter(d -> inviteurValide(d.invitation()))
+                    .map(d -> new InvitationVue(libelle(d.invitation().getRole()),
+                            users.findById(d.invitation().getInviteParUserId()).map(User::getFullName).orElse(null),
+                            d.invitation().getExpireA())));
+        }
+        catch (RuntimeException e) {
+            log.warn("Consultation d'invitation en échec ({})", e.getClass().getSimpleName());
+            return Optional.empty();
+        }
     }
 
     /**
@@ -224,11 +229,17 @@ public class InvitationsSocieteService {
 
     /** Refuse l'invitation (aucune appartenance) ; faux si elle n'est pas refusable par cette personne. */
     public boolean refuser(String jeton, String emailSession) {
-        Boolean fait = transactions.execute(etat -> destinataire(jeton, emailSession)
-                .map(d -> invitations.decider(d.invitation().getId(), d.empreinte(), InvitationSociete.Etat.EN_ATTENTE,
-                        InvitationSociete.Etat.REFUSEE, Instant.now()) == 1)
-                .orElse(false));
-        return Boolean.TRUE.equals(fait);
+        try {
+            Boolean fait = transactions.execute(etat -> destinataire(jeton, emailSession)
+                    .map(d -> invitations.decider(d.invitation().getId(), d.empreinte(), InvitationSociete.Etat.EN_ATTENTE,
+                            InvitationSociete.Etat.REFUSEE, Instant.now()) == 1)
+                    .orElse(false));
+            return Boolean.TRUE.equals(fait);
+        }
+        catch (RuntimeException e) {
+            log.warn("Refus d'invitation en échec ({})", e.getClass().getSimpleName());
+            return false;
+        }
     }
 
     private record Destinataire(InvitationSociete invitation, String empreinte, User user) {
@@ -248,32 +259,123 @@ public class InvitationsSocieteService {
         if (proprietaires.isEmpty() || proprietaires.get(0) == null || !proprietaires.get(0).equals(i.getTenantId())) {
             return ResultatAcceptation.INTROUVABLE;
         }
+        // L'autorite est celle de la societe, mais l'inviteur doit encore etre gestionnaire actif de celle-ci.
+        if (!inviteurValide(i)) {
+            return ResultatAcceptation.INTROUVABLE;
+        }
+        boolean gestionnaire = ManagersService.ROLE_MANAGER.equals(i.getRole());
+        boolean dejaMembre = dejaMembre(i.getSocieteId(), i.getTenantId(), invite.getId());
+        boolean premiereAppartenance = appartenances.findByUserIdOrderById(invite.getId()).isEmpty();
+        Long ficheSociete = null;
+        if (premiereAppartenance) {
+            // La fiche portera les droits de la session : elle ne doit appartenir ni a du personnel ni a un autre espace.
+            ficheSociete = ficheDeLaSociete(i.getSocieteId());
+            if (!ficheCompatible(invite, ficheSociete)) {
+                return ResultatAcceptation.INTROUVABLE;
+            }
+        }
         if (invitations.decider(i.getId(), trouve.get().empreinte(), InvitationSociete.Etat.EN_ATTENTE,
                 InvitationSociete.Etat.ACCEPTEE, Instant.now()) != 1) {
             return ResultatAcceptation.INTROUVABLE;
         }
-        if (dejaMembre(i.getSocieteId(), i.getTenantId(), invite.getId())) {
+        if (dejaMembre) {
             return ResultatAcceptation.ACCEPTEE;
         }
-        boolean gestionnaire = ManagersService.ROLE_MANAGER.equals(i.getRole());
-        managers.ajouterUtilisateur(invite.getId(), i.getSocieteId(), Set.of(ManagersService.ROLE_CLIENT));
+        Appartenance creee = managers.ajouterUtilisateur(invite.getId(), i.getSocieteId(),
+                Set.of(ManagersService.ROLE_CLIENT));
         if (gestionnaire) {
             managers.nommerManager(invite.getId(), i.getSocieteId(), i.getTenantId());
         }
-        // Controle du resultat : seul le role choisi (et le marqueur du service des managers) doit avoir ete pose.
-        List<Appartenance> creees = appartenances.findByUserIdAndSocieteId(invite.getId(), i.getSocieteId());
-        if (creees.size() != 1 || creees.get(0).getTenant() == null
-                || !i.getTenantId().equals(creees.get(0).getTenant().getId())) {
-            throw new IllegalStateException("appartenance inattendue");
+        if (premiereAppartenance) {
+            aligner(invite.getId(), creee.getId(), i.getTenantId(), ficheSociete);
         }
-        Set<String> poses = creees.get(0).getRoles().stream().map(Role::getName).collect(Collectors.toSet());
-        boolean conforme = ROLES_ADMIS_A_L_ACCEPTATION.containsAll(poses)
-                && poses.contains(i.getRole())
-                && (gestionnaire || (poses.size() == 1 && !poses.contains(ManagersService.ROLE_MANAGER)));
-        if (!conforme) {
-            throw new IllegalStateException("roles inattendus");
-        }
+        verifierDroitsEffectifs(invite, i, gestionnaire);
         return ResultatAcceptation.ACCEPTEE;
+    }
+
+    /** Fiche client de la societe du registre (nulle si elle n'en a pas). */
+    private Long ficheDeLaSociete(Long societeId) {
+        List<Long> l = jdbc.query("SELECT fiche_id FROM societes_identites WHERE id = ? AND fiche_type = 'customers'",
+                (rs, n) -> rs.getObject(1, Long.class), societeId);
+        return l.isEmpty() ? null : l.get(0);
+    }
+
+    /** Roles de la fiche limites a la liste fermee de la societe, et aucune autre fiche client que celle de la societe. */
+    private static boolean ficheCompatible(User u, Long ficheSociete) {
+        if (u.getCustomerId() != null && !u.getCustomerId().equals(ficheSociete)) {
+            return false;
+        }
+        return u.getRoles().stream().map(r -> nomNormalise(r.getName()))
+                .allMatch(n -> ManagersService.ROLE_CLIENT.equals(n) || ManagersService.ROLE_MANAGER.equals(n));
+    }
+
+    /**
+     * Seule appartenance de la personne : sa fiche porte les droits de la session (tenant, roles, fiche client) ; elle
+     * est alignee sur l'appartenance, comme le fait le portail apres un ajout.
+     */
+    private void aligner(Long userId, Long appartenanceId, Long tenantId, Long ficheSociete) {
+        User u = users.findById(userId).orElseThrow();
+        Appartenance a = appartenances.findById(appartenanceId).orElseThrow();
+        a.setCustomerId(ficheSociete);
+        appartenances.save(a);
+        u.setTenant(a.getTenant());
+        u.setCustomerId(ficheSociete);
+        u.getRoles().clear();
+        u.getRoles().addAll(a.getRoles());
+        users.saveAndFlush(u);
+    }
+
+    /**
+     * Droits EFFECTIFS de la session telle qu'elle sera rechargee : roles, tenant et societe choisie. Avec plusieurs
+     * appartenances la personne choisira sa societe : rien d'autre a verifier ici.
+     */
+    private void verifierDroitsEffectifs(User invite, InvitationSociete i, boolean gestionnaire) {
+        // Roles de l'appartenance creee : le role choisi seul (plus le marqueur du service des managers), jamais plus.
+        for (Appartenance a : appartenances.findByUserIdAndSocieteId(invite.getId(), i.getSocieteId())) {
+            Set<String> poses = a.getRoles().stream().map(r -> nomNormalise(r.getName())).collect(Collectors.toSet());
+            boolean conforme = gestionnaire
+                    ? poses.contains(ManagersService.ROLE_MANAGER)
+                            && Set.of(ManagersService.ROLE_MANAGER, ManagersService.ROLE_MANAGER_PARTENAIRE).containsAll(poses)
+                    : poses.equals(Set.of(ManagersService.ROLE_CLIENT));
+            if (!conforme) {
+                throw new IllegalStateException("roles inattendus");
+            }
+        }
+        CustomUserDetails d = (CustomUserDetails) detailsService.loadUserByUsername(invite.getEmail());
+        if (d.plusieursSocietes()) {
+            return;
+        }
+        Set<String> roles = d.nomsDeRolesNormalises();
+        boolean rolesOk = gestionnaire
+                ? roles.contains(ManagersService.ROLE_MANAGER)
+                        && Set.of(ManagersService.ROLE_MANAGER, ManagersService.ROLE_MANAGER_PARTENAIRE).containsAll(roles)
+                : roles.equals(Set.of(ManagersService.ROLE_CLIENT));
+        boolean tenantOk = d.getTenant() != null && i.getTenantId().equals(d.getTenant().getId());
+        boolean societeOk = d.appartenances().size() == 1 && i.getSocieteId().equals(d.appartenances().get(0).getSocieteId())
+                && d.appartenances().get(0).getTenant() != null
+                && i.getTenantId().equals(d.appartenances().get(0).getTenant().getId());
+        if (!rolesOk || !tenantOk || !societeOk || d.aucunRoleEffectif()) {
+            throw new IllegalStateException("droits effectifs inattendus");
+        }
+    }
+
+    /** L'inviteur existe encore, est actif et gestionnaire de la societe pour ce tenant. */
+    private boolean inviteurValide(InvitationSociete i) {
+        Long id = i.getInviteParUserId();
+        if (id == null || !users.findById(id).map(User::isActive).orElse(false)) {
+            return false;
+        }
+        return appartenances.findByUserIdAndSocieteId(id, i.getSocieteId()).stream()
+                .anyMatch(a -> a.getTenant() != null && i.getTenantId().equals(a.getTenant().getId())
+                        && a.getRoles().stream().anyMatch(r -> ManagersService.ROLE_MANAGER.equals(nomNormalise(r.getName()))));
+    }
+
+    private static String nomNormalise(String nom) {
+        if (nom == null) {
+            return "";
+        }
+        String net = nom.trim().toUpperCase(Locale.ROOT);
+        return net.startsWith("ROLE_") ? net : "ROLE_" + net;
     }
 
     /** Invitation valable pour cette personne : toutes les verifications, sans ecriture. */
@@ -297,7 +399,8 @@ public class InvitationsSocieteService {
         }
         // Un compte par adresse : plusieurs fiches pour la meme adresse ne permettent pas de designer la bonne.
         List<User> comptes = users.findAllByEmailIgnoreCase(adresse.get());
-        if (comptes.size() != 1 || !comptes.get(0).isActive() || !compteOrdinaire(comptes.get(0))
+        if (comptes.size() != 1 || !comptes.get(0).isActive() || comptes.get(0).getEmailVerifiedAt() == null
+                || !compteOrdinaire(comptes.get(0))
                 || !creationIdentite.eligible(adresse.get())) {
             return Optional.empty();
         }
@@ -319,7 +422,7 @@ public class InvitationsSocieteService {
     }
 
     private static boolean estRoleAdministration(String nom) {
-        return nom != null && nom.startsWith("ROLE_ADMIN");
+        return nom != null && nomNormalise(nom).startsWith("ROLE_ADMIN");
     }
 
     private boolean dejaMembre(Long societeId, Long tenantId, Long userId) {
@@ -428,13 +531,14 @@ public class InvitationsSocieteService {
                 .orElseThrow(AccesMembresRefuseException::new);
     }
 
-    /** Vrai si une personne portant cette adresse a deja une appartenance dans cette societe ET ce tenant. */
+    /**
+     * Vrai si une personne portant cette adresse a deja une appartenance dans cette societe, quel que soit le tenant :
+     * le service des managers n'admet qu'une appartenance par societe, une invitation serait sans issue.
+     */
     private boolean dejaMembre(Session s, String mail) {
         for (User u : users.findAllByEmailIgnoreCase(mail)) {
-            for (Appartenance a : appartenances.findByUserIdAndSocieteId(u.getId(), s.societeId())) {
-                if (a.getTenant() != null && s.tenantId().equals(a.getTenant().getId())) {
-                    return true;
-                }
+            if (!appartenances.findByUserIdAndSocieteId(u.getId(), s.societeId()).isEmpty()) {
+                return true;
             }
         }
         return false;

@@ -33,6 +33,8 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.logicielpourtous.site.features.auth.CustomUserDetailsService;
+import com.logicielpourtous.site.features.auth.CustomUserDetails;
+import com.logicielpourtous.site.features.commun.ComptesIdentites;
 import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.licence.LicenceCles;
@@ -42,6 +44,7 @@ import com.logicielpourtous.site.features.user.Appartenance;
 import com.logicielpourtous.site.features.user.AppartenanceRepository;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
+import com.logicielpourtous.site.sdk.IdentiteContrat;
 import com.logicielpourtous.site.support.TenantsDeTest;
 
 /**
@@ -62,6 +65,9 @@ class AcceptationInvitationControllerTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PasswordEncoder encodeur;
     @Autowired private CustomUserDetailsService userDetailsService;
+    @Autowired private ComptesIdentites comptesIdentites;
+    @Autowired private IdentiteContrat identiteContrat;
+    @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager em;
 
     private Tenant tenant;
     private Long societe;
@@ -125,8 +131,10 @@ class AcceptationInvitationControllerTest {
 
         mockMvc.perform(post("/compte/invitation/" + jeton + "/accepter").with(user(session)).with(csrf()))
                 .andExpect(status().is3xxRedirection());
+        // Le second envoi n'aboutit pas (404, ou session perimee renvoyee vers la connexion).
         mockMvc.perform(post("/compte/invitation/" + jeton + "/accepter").with(user(session)).with(csrf()))
-                .andExpect(status().isNotFound());
+                .andExpect(result -> assertThat(result.getResponse().getRedirectedUrl())
+                        .isNotEqualTo("/compte/invitation?resultat=acceptee"));
 
         assertThat(appartenances.findByUserIdAndSocieteId(invite.getId(), societe)).hasSize(1);
     }
@@ -283,6 +291,155 @@ class AcceptationInvitationControllerTest {
         assertThat(appartenances.findByUserIdAndSocieteId(admin.getId(), societe)).isEmpty();
     }
 
+    // ---- droits effectifs de la session (la fiche porte les droits quand il n'y a qu'une appartenance) ----
+
+    @Test
+    void uneFicheQuiPorteDejaGestionnaireNeLeResteJamaisPourUnCollaborateur() throws Exception {
+        User invite = creerUser("i");
+        invite.getRoles().add(role("ROLE_GESTIONNAIRE"));
+        users.saveAndFlush(invite);
+        String jeton = invitation(invite.getEmail(), ManagersService.ROLE_CLIENT, Instant.now().plus(Duration.ofDays(7)));
+
+        mockMvc.perform(post("/compte/invitation/" + jeton + "/accepter").with(user(connecte(invite))).with(csrf()))
+                .andExpect(redirectedUrl("/compte/invitation?resultat=acceptee"));
+
+        CustomUserDetails apres = (CustomUserDetails) connecte(invite);
+        assertThat(apres.nomsDeRolesNormalises()).containsExactly(ManagersService.ROLE_CLIENT);
+        assertThat(identiteApres(apres).societeId()).isEqualTo(societe);
+        assertThat(identiteApres(apres).roles()).doesNotContain(ManagersService.ROLE_MANAGER);
+    }
+
+    @Test
+    void uneFicheDePersonnelOuDUneAutreSocieteEstRefusee() throws Exception {
+        User personnel = creerUser("p");
+        personnel.getRoles().add(roles.findByName("ROLE_COMMERCIAL").orElseGet(() -> roles.save(new Role("ROLE_COMMERCIAL", "Commercial", "ESN"))));
+        users.saveAndFlush(personnel);
+        String j1 = invitation(personnel.getEmail(), ManagersService.ROLE_CLIENT, Instant.now().plus(Duration.ofDays(7)));
+        mockMvc.perform(post("/compte/invitation/" + j1 + "/accepter").with(user(connecte(personnel))).with(csrf()))
+                .andExpect(status().isNotFound());
+        assertThat(appartenances.findByUserIdAndSocieteId(personnel.getId(), societe)).isEmpty();
+
+        // Fiche client d'un autre espace.
+        User autre = creerUser("a");
+        autre.setCustomerId(jdbc.queryForObject("SELECT coalesce(max(id), 0) + 1000 FROM customers", Long.class));
+        users.saveAndFlush(autre);
+        String j2 = invitation(autre.getEmail(), ManagersService.ROLE_MANAGER, Instant.now().plus(Duration.ofDays(7)));
+        mockMvc.perform(post("/compte/invitation/" + j2 + "/accepter").with(user(connecte(autre))).with(csrf()))
+                .andExpect(status().isNotFound());
+        assertThat(appartenances.findByUserIdAndSocieteId(autre.getId(), societe)).isEmpty();
+    }
+
+    @Test
+    void unInviteCreeParLInvitationAUneSessionUtilisableApresAcceptation() throws Exception {
+        // Compte tel que cree pour une adresse inconnue : connexion unique, aucun role, tenant du serveur.
+        String email = "cree-" + UUID.randomUUID() + "@exemple.test";
+        comptesIdentites.assurerCompteLocal(email, "Cree");
+        User cree = users.findAllByEmailIgnoreCase(email).get(0);
+        String jeton = invitation(email, ManagersService.ROLE_CLIENT, Instant.now().plus(Duration.ofDays(7)));
+        CustomUserDetails avant = (CustomUserDetails) connecte(cree);
+        assertThat(avant.aucunRoleEffectif()).isTrue();
+
+        mockMvc.perform(post("/compte/invitation/" + jeton + "/accepter").with(user(avant)).with(csrf()))
+                .andExpect(redirectedUrl("/compte/invitation?resultat=acceptee"));
+
+        CustomUserDetails apres = (CustomUserDetails) connecte(cree);
+        assertThat(apres.aucunRoleEffectif()).isFalse();
+        assertThat(apres.nomsDeRolesNormalises()).containsExactly(ManagersService.ROLE_CLIENT);
+        assertThat(apres.getTenant().getId()).isEqualTo(tenant.getId());
+        assertThat(identiteApres(apres).societeId()).isEqualTo(societe);
+        // Plus confine par le filtre des comptes sans droit.
+        mockMvc.perform(get("/accueil").accept(MediaType.TEXT_HTML).with(user(apres)))
+                .andExpect(result -> assertThat(result.getResponse().getRedirectedUrl()).isNotEqualTo("/compte/acceptation"));
+    }
+
+    @Test
+    void laSocieteDUnAutreTenantQueLeServeurEstPresenteDansLaSession() throws Exception {
+        User invite = creerUser("i");
+        invite.setTenant(TenantsDeTest.premier(tenants));
+        users.saveAndFlush(invite);
+        String jeton = invitation(invite.getEmail(), ManagersService.ROLE_MANAGER, Instant.now().plus(Duration.ofDays(7)));
+
+        mockMvc.perform(post("/compte/invitation/" + jeton + "/accepter").with(user(connecte(invite))).with(csrf()))
+                .andExpect(redirectedUrl("/compte/invitation?resultat=acceptee"));
+
+        CustomUserDetails apres = (CustomUserDetails) connecte(invite);
+        assertThat(apres.getTenant().getId()).isEqualTo(tenant.getId());
+        assertThat(apres.nomsDeRolesNormalises()).contains(ManagersService.ROLE_MANAGER)
+                .doesNotContain(ManagersService.ROLE_CLIENT);
+        assertThat(identiteApres(apres).societeId()).isEqualTo(societe);
+    }
+
+    // ---- inviteur, adresse verifiee, administrateur ----
+
+    @Test
+    void sansInviteurValideLAcceptationEstRefusee() throws Exception {
+        for (int cas = 0; cas < 3; cas++) {
+            User inviteur = creerUser("v" + cas);
+            Appartenance app = appartenance(inviteur, tenant, societe, ManagersService.ROLE_MANAGER);
+            User invite = creerUser("i");
+            String jeton = invitationPar(inviteur, invite.getEmail());
+            if (cas == 0) {
+                jdbc.update("DELETE FROM appartenances_roles WHERE appartenance_id = ?", app.getId());
+                jdbc.update("DELETE FROM appartenances WHERE id = ?", app.getId());
+            }
+            else if (cas == 1) {
+                app.getRoles().clear();
+                app.getRoles().add(role(ManagersService.ROLE_CLIENT));
+                appartenances.saveAndFlush(app);
+            }
+            else {
+                inviteur.setActive(false);
+                users.saveAndFlush(inviteur);
+            }
+            mockMvc.perform(post("/compte/invitation/" + jeton + "/accepter").with(user(connecte(invite))).with(csrf()))
+                    .andExpect(status().isNotFound());
+            assertThat(appartenances.findByUserIdAndSocieteId(invite.getId(), societe)).isEmpty();
+            assertThat(etatDe(invite.getEmail())).isEqualTo(InvitationSociete.Etat.EN_ATTENTE);
+        }
+    }
+
+    @Test
+    void unAutreGestionnaireQuiRenvoieRevalideLInvitation() throws Exception {
+        User invite = creerUser("i");
+        String jeton = invitation(invite.getEmail(), ManagersService.ROLE_CLIENT, Instant.now().plus(Duration.ofDays(7)));
+        // L'inviteur d'origine est retire ; un autre gestionnaire actif est devenu le dernier expediteur.
+        jdbc.update("UPDATE invitation_societe SET invite_par_user_id = NULL WHERE societe_id = ?", societe);
+        em.clear();
+        mockMvc.perform(post("/compte/invitation/" + jeton + "/accepter").with(user(connecte(invite))).with(csrf()))
+                .andExpect(status().isNotFound());
+        User autre = creerUser("g2");
+        appartenance(autre, tenant, societe, ManagersService.ROLE_MANAGER);
+        jdbc.update("UPDATE invitation_societe SET invite_par_user_id = ? WHERE societe_id = ?", autre.getId(), societe);
+        em.clear();
+
+        mockMvc.perform(post("/compte/invitation/" + jeton + "/accepter").with(user(connecte(invite))).with(csrf()))
+                .andExpect(redirectedUrl("/compte/invitation?resultat=acceptee"));
+    }
+
+    @Test
+    void uneAdresseNonVerifieeEstRefusee() throws Exception {
+        User invite = creerUser("i");
+        jdbc.update("UPDATE users SET email_verified_at = NULL WHERE id = ?", invite.getId());
+        em.clear();
+        String jeton = invitation(invite.getEmail(), ManagersService.ROLE_CLIENT, Instant.now().plus(Duration.ofDays(7)));
+
+        mockMvc.perform(post("/compte/invitation/" + jeton + "/accepter").with(user(connecte(invite))).with(csrf()))
+                .andExpect(status().isNotFound());
+        assertThat(appartenances.findByUserIdAndSocieteId(invite.getId(), societe)).isEmpty();
+    }
+
+    @Test
+    void unAncienRoleAdministrateurSansPrefixeEstRefuse() throws Exception {
+        User admin = creerUser("a");
+        admin.getRoles().add(roles.findByName("admin").orElseGet(() -> roles.save(new Role("admin", "admin", "ADMIN"))));
+        users.saveAndFlush(admin);
+        String jeton = invitation(admin.getEmail(), ManagersService.ROLE_CLIENT, Instant.now().plus(Duration.ofDays(7)));
+
+        mockMvc.perform(post("/compte/invitation/" + jeton + "/accepter").with(user(connecte(admin))).with(csrf()))
+                .andExpect(status().isNotFound());
+        assertThat(appartenances.findByUserIdAndSocieteId(admin.getId(), societe)).isEmpty();
+    }
+
     // ---- CSRF, page de succes ----
 
     @Test
@@ -346,6 +503,43 @@ class AcceptationInvitationControllerTest {
 
     private static Set<String> noms(Appartenance a) {
         return a.getRoles().stream().map(Role::getName).collect(Collectors.toSet());
+    }
+
+    private Role role(String nom) {
+        return roles.findByName(nom).orElseGet(() -> roles.save(new Role(nom, nom, "CLIENT")));
+    }
+
+    /** Identite courante telle que la verrait la session rechargee de cette personne. */
+    private IdentiteContrat.IdentiteCourante identiteApres(CustomUserDetails compte) {
+        org.springframework.security.core.context.SecurityContext ancien =
+                org.springframework.security.core.context.SecurityContextHolder.getContext();
+        try {
+            org.springframework.security.core.context.SecurityContext ctx =
+                    org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
+            ctx.setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                    compte, null, compte.getAuthorities()));
+            org.springframework.security.core.context.SecurityContextHolder.setContext(ctx);
+            return identiteContrat.courante();
+        }
+        finally {
+            org.springframework.security.core.context.SecurityContextHolder.setContext(ancien);
+        }
+    }
+
+    private String invitationPar(User inviteur, String email) {
+        String jeton = LicenceCles.generate();
+        InvitationSociete i = new InvitationSociete();
+        i.setSocieteId(societe);
+        i.setTenantId(tenant.getId());
+        i.setEmail(email.toLowerCase());
+        i.setRole(ManagersService.ROLE_CLIENT);
+        i.setInviteParUserId(inviteur.getId());
+        i.setJetonHash(LicenceCles.hash(jeton));
+        i.setEtat(InvitationSociete.Etat.EN_ATTENTE);
+        i.setCreeA(Instant.now().minus(Duration.ofMinutes(1)));
+        i.setExpireA(Instant.now().plus(Duration.ofDays(7)));
+        invitations.saveAndFlush(i);
+        return jeton;
     }
 
     private UserDetails connecte(User u) {

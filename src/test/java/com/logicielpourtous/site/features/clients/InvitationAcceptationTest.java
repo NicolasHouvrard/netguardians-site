@@ -36,6 +36,7 @@ class InvitationAcceptationTest {
     @Autowired private InvitationsSocieteService service;
     @Autowired private JdbcTemplate jdbc;
     @MockitoSpyBean private ManagersService managers;
+    @MockitoSpyBean private com.logicielpourtous.site.features.commun.CreationIdentiteInvitee creationIdentite;
 
     private Long tenantId;
     private Long societeId;
@@ -148,11 +149,25 @@ class InvitationAcceptationTest {
         assertThat(service.consulter("x", email)).isEmpty();
     }
 
+    @Test
+    void uneErreurTechniqueDonneLeMemeRefusNeutreQuePartout() {
+        Long invite = utilisateur("i");
+        String email = emailDe(invite);
+        String jeton = invitation(email, "ROLE_CLIENT");
+        doThrow(new IllegalStateException("panne simulee")).when(creationIdentite).eligible(org.mockito.ArgumentMatchers.anyString());
+
+        assertThat(service.consulter(jeton, email)).isEmpty();
+        assertThat(service.refuser(jeton, email)).isFalse();
+        assertThat(service.accepter(jeton, email)).isEqualTo(ResultatAcceptation.INTROUVABLE);
+        assertThat(jdbc.queryForObject("SELECT etat FROM invitation_societe WHERE email = ? AND societe_id = ?",
+                String.class, email, societeId)).isEqualTo("EN_ATTENTE");
+    }
+
     // ---- utilitaires ----
 
     private Long utilisateur(String prefixe) {
-        Long id = jdbc.queryForObject("INSERT INTO users (email, password, full_name, active, tenant_id) "
-                + "VALUES (?, 'x', 'Nom', true, ?) RETURNING id", Long.class,
+        Long id = jdbc.queryForObject("INSERT INTO users (email, password, full_name, active, tenant_id, email_verified_at) "
+                + "VALUES (?, 'x', 'Nom', true, ?, now()) RETURNING id", Long.class,
                 prefixe + "-" + UUID.randomUUID() + "@exemple.test", tenantId);
         userIds.add(id);
         return id;

@@ -170,12 +170,14 @@ class InvitationsSocieteServiceTest {
     }
 
     @Test
-    void unMembreDunAutreTenantDeLaMemeSocieteEstInvitable() {
+    void unMembreDunAutreTenantDeLaMemeSocieteEstIgnoreEnSilence() {
         Tenant autre = tenant();
         User partenaire = user("p");
         appartenance(partenaire, autre, societe, GESTIONNAIRE);
-        service.inviter(partenaire.getEmail(), "P", RoleInvite.COLLABORATEUR);
-        assertThat(enAttente()).hasSize(1);
+        ResultatInvitation r = service.inviter(partenaire.getEmail(), "P", RoleInvite.COLLABORATEUR);
+        assertThat(r).isEqualTo(ResultatInvitation.NEUTRE);
+        assertThat(enAttente()).isEmpty();
+        verify(envoi, never()).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
     }
 
     @Test
