@@ -213,9 +213,10 @@ class AcceptationInvitationControllerTest {
         User invite = creerUser("i");
         String jeton = invitation(invite.getEmail(), ManagersService.ROLE_CLIENT, Instant.now().plus(Duration.ofDays(7)));
 
-        // Pas de permitAll : renvoye vers la connexion (le lien est memorise et rejoue ensuite).
+        // Sans session : seul le mini-ecran « continuer » s'ouvre (aucune donnee) ; accepter et refuser exigent la connexion.
         mockMvc.perform(get("/compte/invitation/" + jeton).accept(MediaType.TEXT_HTML))
-                .andExpect(redirectedUrl("/login"));
+                .andExpect(status().isOk())
+                .andExpect(MockMvcResultMatchers.content().string(Matchers.not(Matchers.containsString("/accepter"))));
         mockMvc.perform(post("/compte/invitation/" + jeton + "/accepter").with(csrf()))
                 .andExpect(redirectedUrl("/login"));
 

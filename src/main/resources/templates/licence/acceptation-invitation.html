@@ -28,6 +28,24 @@
         </div>
     </section>
 
+    <section class="mb-4" th:if="${mode == 'anonyme'}">
+        <p>Vous avez reçu une invitation à rejoindre l'espace d'une société avec votre adresse e-mail.</p>
+        <p class="text-muted small">Si vous n'avez pas encore de mot de passe, continuez : un e-mail vous sera envoyé pour
+            en définir un. Si vous avez déjà un compte avec cette adresse, connectez-vous puis rouvrez ce lien.</p>
+        <div class="d-flex gap-2">
+            <form method="post" th:action="@{/compte/invitation/{j}/continuer(j=${jeton})}">
+                <button type="submit" class="btn btn-primary">Continuer</button>
+            </form>
+            <a class="btn btn-outline-secondary" th:href="@{/login}">Se connecter</a>
+        </div>
+    </section>
+
+    <section class="mb-4" th:if="${mode == 'continue'}">
+        <div class="alert alert-info" role="status">Si cette adresse peut recevoir l'invitation, un e-mail vous a été envoyé
+            pour définir votre mot de passe. Une fois connecté(e) avec cette adresse, rouvrez le lien de l'invitation pour l'accepter.</div>
+        <p><a th:href="@{/login}">Se connecter</a></p>
+    </section>
+
     <section class="mb-4" th:if="${mode == 'introuvable'}">
         <p>Cette invitation est introuvable ou n'est plus disponible.</p>
         <p class="text-muted small">Le lien a peut-être déjà servi ou expiré. Vérifiez aussi que vous êtes connecté avec
@@ -40,7 +58,7 @@
         <p><a th:href="@{/login}">Se connecter</a></p>
     </section>
 
-    <form method="post" th:action="@{/logout}" th:if="${mode != 'fini'}">
+    <form method="post" th:action="@{/logout}" th:if="${mode != 'fini' and mode != 'anonyme' and mode != 'continue'}">
         <button type="submit" class="btn btn-link px-0">Se déconnecter</button>
     </form>
 </div>

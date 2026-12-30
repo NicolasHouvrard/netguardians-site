@@ -418,9 +418,13 @@ public class SecurityConfig {
                 // Pages et fragments des plugins (RoutagePlugins) : session authentifiee obligatoire ; les droits
                 // metier sont verifies par le plugin. Sans plateforme active, aucun gestionnaire : 404.
                 .requestMatchers("/p/**").authenticated()
-                // Invitation de membre (Maitre) : le lien exige une connexion (jamais de permitAll) ; seule la page de
+                // Invitation de membre (Maitre) : accepter/refuser exigent une connexion ; seule la page de
                 // resultat, qui ne lit rien de la session, reste ouverte (la session de l'invite peut etre fermee apres l'ajout).
                 .requestMatchers("/compte/invitation").permitAll()
+                // Ouverture du lien SANS session : mini-ecran (GET) et creation de l'identite (POST, CSRF exige) ; le
+                // controleur ne renvoie aucune donnee de l'invitation. Accepter et refuser restent derriere la connexion.
+                .requestMatchers(HttpMethod.GET, "/compte/invitation/*").permitAll()
+                .requestMatchers(HttpMethod.POST, "/compte/invitation/*/continuer").permitAll()
                 .requestMatchers("/compte/invitation/**").authenticated()
                 // Passerelle publique des widgets de plugin (RoutagePlugins, liste blanche du manifeste) : ouverte SANS
                 // connexion, pour TOUTE methode afin que seul le routage decide (methode ou chemin non declare : le meme

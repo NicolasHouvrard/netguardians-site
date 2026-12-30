@@ -116,7 +116,7 @@ class ComptesSansDroitFiltreTest {
     void apres_connexion_le_compte_sans_droit_revient_au_lien_d_invitation() throws Exception {
         String lien = "/compte/invitation/" + "c".repeat(43);
         MockHttpSession session = new MockHttpSession();
-        mockMvc.perform(page(lien).session(session)).andExpect(redirectedUrl("/login"));
+        mockMvc.perform(page(lien).session(session)).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNotFound());
 
         mockMvc.perform(page("/accueil").session(session).with(user(sansDroit()))).andExpect(redirectedUrl(lien));
         mockMvc.perform(page("/accueil").session(session).with(user(sansDroit())))

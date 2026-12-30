@@ -119,6 +119,15 @@ class InvitationBoutEnBoutTest {
 
         // La page de l'inviteur donne la meme reponse neutre que pour un compte existant.
         String jeton = inviter(adresse, "Nadia Nouvelle");
+        // Rien n'existe tant que le lien n'a pas ete ouvert.
+        verify(creationIdentite, org.mockito.Mockito.never()).assurer(anyString(), any());
+        assertThat(users.findAllByEmailIgnoreCase(adresse)).isEmpty();
+
+        // Ouverture du lien sans session : l'identite est creee (port de test : compte local sans droit).
+        assertThat(mockMvc.perform(get("/compte/invitation/" + jeton)).andReturn().getResponse().getStatus())
+                .isEqualTo(200);
+        assertThat(mockMvc.perform(post("/compte/invitation/" + jeton + "/continuer").with(csrf())).andReturn()
+                .getResponse().getStatus()).isEqualTo(200);
         verify(creationIdentite).assurer(anyString(), any());
         List<User> crees = users.findAllByEmailIgnoreCase(adresse);
         assertThat(crees).hasSize(1);

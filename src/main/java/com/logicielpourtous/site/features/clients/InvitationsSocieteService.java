@@ -39,8 +39,8 @@ import com.logicielpourtous.site.features.user.UserRepository;
  * {@link #inviter} repond TOUJOURS {@link ResultatInvitation#NEUTRE}, quelle que soit la suite (adresse inconnue, compte
  * existant, deja membre, identite refusee, plafond atteint, envoi en echec) : aucun renseignement sur l'adresse.
  * Etapes : (1) sous le verrou de la ligne de la societe, une transaction courte controle, compte les plafonds en base
- * et enregistre l'invitation (seule l'empreinte du jeton est conservee) ; (2) hors verrou, l'identite d'une adresse sans
- * compte est creee ; (3) hors verrou, le courriel part ; un echec laisse l'invitation EN_ATTENTE (elle expire ou
+ * et enregistre l'invitation (seule l'empreinte du jeton est conservee) ; (2) hors verrou, l'eligibilite de l'adresse est verifiee ; aucune identite n'est creee a ce stade
+ * (elle l'est a l'ouverture du lien, voir {@link #ouvrirSansCompte}) ; (3) hors verrou, le courriel part ; un echec laisse l'invitation EN_ATTENTE (elle expire ou
  * s'annule a la main) sans le dire a l'inviteur. L'appartenance n'est creee qu'a l'acceptation.
  */
 @Service
@@ -179,6 +179,84 @@ public class InvitationsSocieteService {
                             i.getExpireA(), i.getEtat().name()))
                     .toList();
         });
+    }
+
+    // ---- ouverture du lien par une personne sans session : l'identite est creee ici, plus a l'envoi ----
+
+    /** Fenetre pendant laquelle l'ouverture d'un meme lien ne declenche qu'une seule creation d'identite. */
+    static final Duration FENETRE_OUVERTURE = Duration.ofMinutes(10);
+    private static final int OUVERTURES_MAX = 5000;
+    private final java.util.Map<String, Instant> ouvertures = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Invitation designee par ce jeton, ouvrable sans session : forme du jeton, empreinte, en attente, non expiree,
+     * inviteur encore gestionnaire actif, adresse eligible. Aucune donnee de l'invitation n'est renvoyee a l'appelant.
+     */
+    private Optional<InvitationSociete> ouvrable(String jeton) {
+        if (jeton == null || !FORME_JETON.matcher(jeton).matches()) {
+            return Optional.empty();
+        }
+        String empreinte = LicenceCles.hash(jeton);
+        Instant maintenant = Instant.now();
+        return invitations.findByJetonHash(empreinte)
+                .filter(i -> memeEmpreinte(i.getJetonHash(), empreinte))
+                .filter(i -> i.getEtat() == InvitationSociete.Etat.EN_ATTENTE)
+                .filter(i -> i.getExpireA() != null && i.getExpireA().isAfter(maintenant))
+                .filter(i -> i.getEmail() != null && inviteurValide(i));
+    }
+
+    /** Vrai si ce lien peut etre ouvert sans session (sert a decider entre le mini-ecran et le 404 uniforme). */
+    public boolean ouvrableSansCompte(String jeton) {
+        try {
+            Boolean ok = transactions.execute(etat -> ouvrable(jeton)
+                    .filter(i -> creationIdentite.eligible(i.getEmail())).isPresent());
+            return Boolean.TRUE.equals(ok);
+        }
+        catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Ouverture du lien par une personne sans session : assure l'identite de l'adresse invitee (l'annuaire lui envoie
+     * alors l'invitation a definir son mot de passe), au plus une fois par {@link #FENETRE_OUVERTURE} et par lien. Aucun
+     * rattachement : l'appartenance n'existe qu'a l'acceptation, apres connexion avec cette adresse.
+     *
+     * @return {@code false} si le lien n'est pas ouvrable (404 uniforme) ; {@code true} sinon, quelle que soit l'issue de
+     *         la creation (aucun renseignement sur l'adresse ni sur l'existence d'un compte)
+     */
+    public boolean ouvrirSansCompte(String jeton) {
+        Optional<InvitationSociete> trouvee;
+        try {
+            trouvee = transactions.execute(etat -> ouvrable(jeton)
+                    .filter(i -> creationIdentite.eligible(i.getEmail())));
+        }
+        catch (RuntimeException e) {
+            return false;
+        }
+        if (trouvee == null || trouvee.isEmpty()) {
+            return false;
+        }
+        InvitationSociete i = trouvee.get();
+        Instant maintenant = Instant.now();
+        if (ouvertures.size() > OUVERTURES_MAX) {
+            ouvertures.values().removeIf(t -> t.plus(FENETRE_OUVERTURE).isBefore(maintenant));
+        }
+        Instant precedente = ouvertures.putIfAbsent(i.getJetonHash(), maintenant);
+        if (precedente != null) {
+            if (precedente.plus(FENETRE_OUVERTURE).isAfter(maintenant)) {
+                return true;
+            }
+            ouvertures.put(i.getJetonHash(), maintenant);
+        }
+        try {
+            // Hors transaction : l'annuaire est appele sans verrou de base.
+            creationIdentite.assurer(i.getEmail(), i.getNom());
+        }
+        catch (RuntimeException e) {
+            log.warn("Identité d'un invité non créée ({})", e.getClass().getSimpleName());
+        }
+        return true;
     }
 
     // ---- acceptation par l'invite (lien recu par courriel) ----
@@ -563,7 +641,7 @@ public class InvitationsSocieteService {
     // ---- etapes 2 et 3 : hors verrou ----
 
     /**
-     * Refus d'eligibilite ou d'identite, echec d'envoi ou erreur technique : dans tous les cas l'invitation reste en
+     * Refus d'eligibilite, echec d'envoi ou erreur technique : dans tous les cas l'invitation reste en
      * attente (la liste de l'inviteur est identique), sans autre effet ; le lien n'a pas ete communique et elle expirera,
      * ou sera renouvelee par un renvoi.
      */
@@ -571,10 +649,6 @@ public class InvitationsSocieteService {
         InvitationSociete i = p.invitation();
         try {
             if (!creationIdentite.eligible(i.getEmail())) {
-                return;
-            }
-            if (users.findAllByEmailIgnoreCase(i.getEmail()).isEmpty()
-                    && !creationIdentite.assurer(i.getEmail(), i.getNom())) {
                 return;
             }
             notification.envoyer(i, p.jetonClair(), null, p.nomInviteur());

@@ -184,8 +184,8 @@ class InvitationsSocieteServiceTest {
     void uneAdresseRefuseeParLIdentiteResteEnAttenteSansCourrielEtSansChangerLaListe() {
         String ok = adresse();
         service.inviter(ok, "Ok", RoleInvite.COLLABORATEUR);
-        when(creationIdentite.assurer(anyString(), any())).thenReturn(false);
         String refusee = adresse();
+        when(creationIdentite.eligible(refusee)).thenReturn(false);
         service.inviter(refusee, "Refusee", RoleInvite.COLLABORATEUR);
 
         assertThat(enAttente()).hasSize(2);
@@ -349,7 +349,7 @@ class InvitationsSocieteServiceTest {
 
     @Test
     void uneExceptionPendantLEnvoiLaisseLInvitationEnAttenteSansCourriel() {
-        when(creationIdentite.assurer(anyString(), any())).thenThrow(new IllegalStateException("panne"));
+        when(creationIdentite.eligible(anyString())).thenThrow(new IllegalStateException("panne"));
         service.inviter(adresse(), "F", RoleInvite.COLLABORATEUR);
         assertThat(enAttente()).hasSize(1);
         assertThat(invitations.findAll()).hasSize(1);
@@ -390,15 +390,6 @@ class InvitationsSocieteServiceTest {
         service.inviter(existant.getEmail(), "E", RoleInvite.COLLABORATEUR);
         verify(creationIdentite, never()).assurer(anyString(), any());
         assertThat(enAttente()).hasSize(1);
-    }
-
-    @Test
-    void uneAdresseSansCompteAppelleLaCreationDIdentiteAvantLEnvoi() {
-        String mail = adresse();
-        service.inviter(mail, "Alice", RoleInvite.COLLABORATEUR);
-        var ordre = org.mockito.Mockito.inOrder(creationIdentite, envoi);
-        ordre.verify(creationIdentite).assurer(eq(mail), eq("Alice"));
-        ordre.verify(envoi).envoyer(eq(mail), any(MailTemplateService.RenderedMail.class));
     }
 
     @Test
@@ -556,6 +547,73 @@ class InvitationsSocieteServiceTest {
         invitations.saveAndFlush(etrangere);
         assertThatThrownBy(() -> service.renvoyer(etrangere.getId())).isInstanceOf(AccesMembresRefuseException.class);
         assertThatThrownBy(() -> service.renvoyer(-5L)).isInstanceOf(AccesMembresRefuseException.class);
+    }
+
+    // ---- identite creee a l'ouverture du lien, plus a l'envoi ----
+
+    @Test
+    void inviterUneAdresseInconnueNeCreeAucunCompteNiIdentiteMaisEnvoieLeLien() {
+        String mail = adresse();
+
+        service.inviter(mail, "Nadia", RoleInvite.COLLABORATEUR);
+
+        assertThat(users.findAllByEmailIgnoreCase(mail)).isEmpty();
+        verify(creationIdentite, never()).assurer(anyString(), any());
+        verify(creationIdentite).eligible(mail);
+        verify(envoi, times(1)).envoyer(eq(mail), any(MailTemplateService.RenderedMail.class));
+        assertThat(enAttente()).hasSize(1);
+    }
+
+    @Test
+    void inviterUneAdresseNonEligibleNEnvoieRien() {
+        String mail = adresse();
+        when(creationIdentite.eligible(mail)).thenReturn(false);
+
+        service.inviter(mail, "Nadia", RoleInvite.COLLABORATEUR);
+
+        verify(envoi, never()).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
+        verify(creationIdentite, never()).assurer(anyString(), any());
+    }
+
+    @Test
+    void ouvrirSansCompteCreeLIdentiteUneFoisEtRefuseUnJetonInvalide() {
+        String mail = adresse();
+        service.inviter(mail, "Nadia", RoleInvite.COLLABORATEUR);
+        String jeton = jetonDuCourriel(mail);
+
+        assertThat(service.ouvrirSansCompte(LicenceCles.generate())).isFalse();
+        assertThat(service.ouvrirSansCompte("court")).isFalse();
+        assertThat(service.ouvrirSansCompte(null)).isFalse();
+        verify(creationIdentite, never()).assurer(anyString(), any());
+
+        assertThat(service.ouvrirSansCompte(jeton)).isTrue();
+        assertThat(service.ouvrirSansCompte(jeton)).isTrue();
+        verify(creationIdentite, times(1)).assurer(eq(mail), eq("Nadia"));
+    }
+
+    @Test
+    void ouvrirSansCompteRepondUniformementSiLaCreationEchoueOuSiLInviteurEstRetrograde() {
+        String mail = adresse();
+        service.inviter(mail, "Nadia", RoleInvite.COLLABORATEUR);
+        String jeton = jetonDuCourriel(mail);
+        when(creationIdentite.assurer(anyString(), any())).thenThrow(new IllegalStateException("panne"));
+
+        assertThat(service.ouvrirSansCompte(jeton)).isTrue();
+
+        String autre = adresse();
+        service.inviter(autre, "Bob", RoleInvite.COLLABORATEUR);
+        String jeton2 = jetonDuCourriel(autre);
+        appartenances.findByUserIdAndSocieteId(gestionnaire.getId(), societe).forEach(appartenances::delete);
+        appartenances.flush();
+        assertThat(service.ouvrirSansCompte(jeton2)).isFalse();
+    }
+
+    private String jetonDuCourriel(String mail) {
+        ArgumentCaptor<MailTemplateService.RenderedMail> corps = ArgumentCaptor.forClass(MailTemplateService.RenderedMail.class);
+        verify(envoi, org.mockito.Mockito.atLeastOnce()).envoyer(eq(mail), corps.capture());
+        String html = corps.getValue().html();
+        String jeton = html.substring(html.indexOf("/compte/invitation/") + "/compte/invitation/".length());
+        return jeton.substring(0, jeton.indexOf('"'));
     }
 
     // ---- durcissement : tenant et nom ----

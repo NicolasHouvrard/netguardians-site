@@ -108,7 +108,7 @@ class InvitationsSocieteConcurrenceTest {
     }
 
     @Test
-    void ni_lIdentite_ni_lEnvoi_ne_sont_appeles_pendant_que_le_verrou_de_societe_est_tenu() {
+    void l_envoi_n_est_pas_appele_pendant_que_le_verrou_de_societe_est_tenu() {
         preparer();
         AtomicInteger appels = new AtomicInteger();
         AtomicInteger verrouLibre = new AtomicInteger();
@@ -124,10 +124,6 @@ class InvitationsSocieteConcurrenceTest {
                 // verrou tenu : pas de comptage
             }
         };
-        when(creationIdentite.assurer(anyString(), any())).thenAnswer(inv -> {
-            sonde.run();
-            return true;
-        });
         when(envoi.envoyer(anyString(), any(MailTemplateService.RenderedMail.class))).thenAnswer(inv -> {
             sonde.run();
             return true;
@@ -135,7 +131,7 @@ class InvitationsSocieteConcurrenceTest {
 
         service.inviter("verrou-" + UUID.randomUUID() + "@exemple.test", "A", RoleInvite.COLLABORATEUR);
 
-        assertThat(appels.get()).isEqualTo(2);
-        assertThat(verrouLibre.get()).isEqualTo(2);
+        assertThat(appels.get()).isEqualTo(1);
+        assertThat(verrouLibre.get()).isEqualTo(1);
     }
 }
