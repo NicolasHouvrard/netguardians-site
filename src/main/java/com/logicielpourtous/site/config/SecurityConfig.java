@@ -348,6 +348,8 @@ public class SecurityConfig {
                 chemins.matcher("/admin/sso-config/**"),
                 // Reponse a une demande de rattachement (Maitre) : accepter ou refuser.
                 chemins.matcher("/compte/acceptation/**"),
+                // Reponse a une invitation de membre (Maitre) : accepter ou refuser.
+                chemins.matcher("/compte/invitation/**"),
                 // Pages de plugin : TOUTE methode modifiante exige le jeton, par prefixe (aucune liste de chemins).
                 chemins.matcher("/p/**"),
                 // /pub/** est volontairement ABSENT : les POST de la passerelle publique (anonymes, sans session) ne
@@ -416,6 +418,10 @@ public class SecurityConfig {
                 // Pages et fragments des plugins (RoutagePlugins) : session authentifiee obligatoire ; les droits
                 // metier sont verifies par le plugin. Sans plateforme active, aucun gestionnaire : 404.
                 .requestMatchers("/p/**").authenticated()
+                // Invitation de membre (Maitre) : le lien exige une connexion (jamais de permitAll) ; seule la page de
+                // resultat, qui ne lit rien de la session, reste ouverte (la session de l'invite peut etre fermee apres l'ajout).
+                .requestMatchers("/compte/invitation").permitAll()
+                .requestMatchers("/compte/invitation/**").authenticated()
                 // Passerelle publique des widgets de plugin (RoutagePlugins, liste blanche du manifeste) : ouverte SANS
                 // connexion, pour TOUTE methode afin que seul le routage decide (methode ou chemin non declare : le meme
                 // 404 qu'un chemin inconnu, jamais une redirection vers la connexion qui trahirait la route). Ce n'est

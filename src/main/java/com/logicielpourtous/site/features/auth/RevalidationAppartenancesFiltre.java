@@ -56,9 +56,19 @@ public class RevalidationAppartenancesFiltre extends OncePerRequestFilter {
         this.users = users;
     }
 
+    /**
+     * Page de resultat d'une invitation (chemin exact, sans le lien a jeton qui est en dessous) : l'ajout d'une
+     * appartenance rend la session de l'invite perimee, et cette page, qui ne lit rien de la session, doit pouvoir
+     * s'afficher quand meme.
+     */
+    private static final String PAGE_RESULTAT_INVITATION = "/compte/invitation";
+
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String chemin = request.getRequestURI().substring(request.getContextPath().length());
+        if (PAGE_RESULTAT_INVITATION.equals(chemin)) {
+            return true;
+        }
         return CHEMINS_IGNORES.stream().anyMatch(p -> chemin.equals(p) || chemin.startsWith(p + "/")
                 || (p.equals("/favicon") && chemin.startsWith(p)));
     }

@@ -72,7 +72,9 @@ class CsrfCibleCheminsTest {
             "POST /intra/customers/1/requests/save", "POST /intra/customers/1/requests2/add-comment",
             "POST /intra/customers/1/requests2/add-time-entry", "POST /intra/customers/1/subscriptions/save",
             "DELETE /intra/customers/1/subscriptions/delete/2",
-            "POST /espace/devices");
+            "POST /espace/devices",
+            // Reponse a une invitation de membre (Maitre)
+            "POST /compte/invitation/abc/accepter", "POST /compte/invitation/abc/refuser");
 
     /** Lectures (dont retours OAuth de la messagerie) et administration. */
     private static final List<String> NON_EXIGES = List.of(

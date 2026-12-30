@@ -24,10 +24,10 @@ import jakarta.servlet.http.HttpServletResponse;
 /**
  * Maitre : un compte ouvert seulement par la connexion unique et sans aucun role effectif (compte d'une identite,
  * cree pour qu'elle puisse repondre a une demande de rattachement) n'atteint que la page d'acceptation
- * ({@value #ACCEPTATION} et ses sous-chemins), la deconnexion, les ressources statiques et la page d'erreur :
+ * ({@value #ACCEPTATION} et ses sous-chemins), celle des invitations ({@value #INVITATION} et ses sous-chemins), la deconnexion, les ressources statiques et la page d'erreur :
  * <ul>
  *   <li>une navigation de page (GET/HEAD acceptant du HTML, hors {@code /api/**} et {@code /p/**}) est
- *       redirigee vers le lien d'acceptation que la personne avait ouvert avant de se connecter s'il y en a un, sinon
+ *       redirigee vers le lien d'acceptation ou d'invitation que la personne avait ouvert avant de se connecter s'il y en a un, sinon
  *       vers {@value #ACCEPTATION} (en-tete {@code HX-Redirect} pour une requete HTMX) ;</li>
  *   <li>tout le reste (API, pages de plugin, ecriture, requete JSON) est refuse en 403.</li>
  * </ul>
@@ -39,10 +39,14 @@ public class ComptesSansDroitFiltre extends OncePerRequestFilter {
 
     public static final String ACCEPTATION = "/compte/acceptation";
 
+    /** Page de reponse a une invitation de membre ({@code /compte/invitation} et le lien a jeton en dessous). */
+    public static final String INVITATION = "/compte/invitation";
+
     private static final Set<String> METHODES_DE_NAVIGATION = Set.of("GET", "HEAD");
 
     /** Lien d'acceptation memorise avant la connexion : seul chemin vers lequel on renvoie (jamais une autre adresse). */
-    private static final Pattern LIEN_ACCEPTATION = Pattern.compile("^/compte/acceptation/[A-Za-z0-9_-]{1,128}$");
+    private static final Pattern LIEN_ACCEPTATION =
+            Pattern.compile("^/compte/(acceptation|invitation)/[A-Za-z0-9_-]{1,128}$");
 
     private static final List<RequestMatcher> AUTORISES;
     private static final List<RequestMatcher> NON_NAVIGABLES;
@@ -52,6 +56,8 @@ public class ComptesSansDroitFiltre extends OncePerRequestFilter {
         AUTORISES = List.of(
                 chemins.matcher(ACCEPTATION),
                 chemins.matcher(ACCEPTATION + "/**"),
+                chemins.matcher(INVITATION),
+                chemins.matcher(INVITATION + "/**"),
                 chemins.matcher("/logout"),
                 chemins.matcher("/deconnecte"),
                 chemins.matcher("/css/**"),

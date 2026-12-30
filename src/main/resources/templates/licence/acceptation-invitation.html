@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{socle/layout}">
+<body>
+<div class="socle-panneau" layout:fragment="panneau">
+    <div th:replace="~{socle/fragments/control-panel :: control-panel(${titre}, null, null, null)}"></div>
+</div>
+<div class="socle-zone" layout:fragment="contenu">
+
+    <section class="mb-4" th:if="${mode == 'demande'}">
+        <p>Vous êtes invité à rejoindre l'espace d'une société avec votre adresse e-mail.</p>
+        <dl class="row">
+            <dt class="col-sm-3" th:if="${nomInviteur != null}">Invité par</dt>
+            <dd class="col-sm-9" th:if="${nomInviteur != null}" th:text="${nomInviteur}">personne</dd>
+            <dt class="col-sm-3">Rôle proposé</dt>
+            <dd class="col-sm-9" th:text="${role == 'GESTIONNAIRE' ? 'Gestionnaire' : 'Collaborateur'}">rôle</dd>
+            <dt class="col-sm-3">Valable jusqu'au</dt>
+            <dd class="col-sm-9" th:text="${expireLe}">date</dd>
+        </dl>
+        <p class="text-muted small">Si vous ne connaissez pas cette société, refusez l'invitation : aucun accès ne sera créé.</p>
+        <div class="d-flex gap-2">
+            <form method="post" th:action="@{/compte/invitation/{j}/accepter(j=${jeton})}">
+                <button type="submit" class="btn btn-primary">Accepter</button>
+            </form>
+            <form method="post" th:action="@{/compte/invitation/{j}/refuser(j=${jeton})}">
+                <button type="submit" class="btn btn-outline-danger">Refuser</button>
+            </form>
+        </div>
+    </section>
+
+    <section class="mb-4" th:if="${mode == 'introuvable'}">
+        <p>Cette invitation est introuvable ou n'est plus disponible.</p>
+        <p class="text-muted small">Le lien a peut-être déjà servi ou expiré. Vérifiez aussi que vous êtes connecté avec
+            l'adresse e-mail qui a reçu l'invitation.</p>
+    </section>
+
+    <section class="mb-4" th:if="${mode == 'fini'}">
+        <div class="alert alert-success" role="status" th:if="${message != null}" th:text="${message}">Résultat</div>
+        <p th:if="${message == null}">Pour répondre à une invitation, ouvrez le lien reçu par e-mail.</p>
+        <p><a th:href="@{/login}">Se connecter</a></p>
+    </section>
+
+    <form method="post" th:action="@{/logout}" th:if="${mode != 'fini'}">
+        <button type="submit" class="btn btn-link px-0">Se déconnecter</button>
+    </form>
+</div>
+</body>
+</html>

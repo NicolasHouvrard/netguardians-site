@@ -101,6 +101,29 @@ class ComptesSansDroitFiltreTest {
     }
 
     @Test
+    void un_compte_sans_droit_atteint_le_lien_d_invitation_et_la_page_de_resultat() throws Exception {
+        CustomUserDetails sansDroit = sansDroit();
+        // Le filtre laisse passer ; le controleur repond son 404 uniforme pour un jeton inconnu.
+        mockMvc.perform(page("/compte/invitation/" + "a".repeat(43)).with(user(sansDroit)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(page("/compte/invitation").param("resultat", "acceptee").with(user(sansDroit)))
+                .andExpect(status().isOk());
+        // Pas d'ouverture plus large : un autre chemin sous /compte reste confine.
+        mockMvc.perform(page("/compte/autre").with(user(sansDroit))).andExpect(redirectedUrl("/compte/acceptation"));
+    }
+
+    @Test
+    void apres_connexion_le_compte_sans_droit_revient_au_lien_d_invitation() throws Exception {
+        String lien = "/compte/invitation/" + "c".repeat(43);
+        MockHttpSession session = new MockHttpSession();
+        mockMvc.perform(page(lien).session(session)).andExpect(redirectedUrl("/login"));
+
+        mockMvc.perform(page("/accueil").session(session).with(user(sansDroit()))).andExpect(redirectedUrl(lien));
+        mockMvc.perform(page("/accueil").session(session).with(user(sansDroit())))
+                .andExpect(redirectedUrl("/compte/acceptation"));
+    }
+
+    @Test
     void le_filtre_ne_touche_pas_un_compte_avec_un_role() throws Exception {
         // Connexion unique seulement, avec un role : rien ne change.
         CustomUserDetails avecRole = compte(true, true);
