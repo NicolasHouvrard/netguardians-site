@@ -21,7 +21,6 @@ public class EspaceCompanyController {
     private final ContactRepository    contactRepository;
     private final SiteRepository       siteRepository;
     private final EspaceContextService ctx;
-    private final ComptesDesContacts   comptes;
     private final SuppressionsClient   suppressions;
     private final FicheSocieteActive   ficheSociete;
 
@@ -29,14 +28,12 @@ public class EspaceCompanyController {
                                    ContactRepository contactRepository,
                                    SiteRepository siteRepository,
                                    EspaceContextService ctx,
-                                   ComptesDesContacts comptes,
                                    SuppressionsClient suppressions,
                                    FicheSocieteActive ficheSociete) {
         this.customerRepository = customerRepository;
         this.contactRepository  = contactRepository;
         this.siteRepository     = siteRepository;
         this.ctx                = ctx;
-        this.comptes            = comptes;
         this.suppressions       = suppressions;
         this.ficheSociete       = ficheSociete;
     }
@@ -82,57 +79,6 @@ public class EspaceCompanyController {
         return "redirect:/espace/company";
     }
 
-    // ── Contacts ──────────────────────────────────────────────────────────────
-
-    @PostMapping("/contacts/{cid}/update")
-    public String updateContact(@PathVariable Long cid,
-                                @AuthenticationPrincipal CustomUserDetails userDetails,
-                                HttpSession session,
-                                @RequestParam String firstName,
-                                @RequestParam String lastName,
-                                @RequestParam(required = false) String email,
-                                @RequestParam(required = false) String phone,
-                                @RequestParam(required = false) String position,
-                                RedirectAttributes ra) {
-        Customer customer = ctx.loadCustomer(userDetails, session);
-        Contact contact = contactRepository.findById(cid)
-                .filter(c -> customer.getId().equals(c.getCustomer().getId()))
-                .orElseThrow(() -> new IllegalArgumentException("Contact introuvable"));
-        String cleanEmail = email != null && !email.isBlank() ? email : null;
-        // Contact qui a un compte : le compte doit etre gerable ici, et suit la modification.
-        var refus = comptes.refusDeModification(contact, customer.getId(), cleanEmail, false);
-        if (refus.isPresent()) {
-            ra.addFlashAttribute("errorMessage", refus.get());
-            return "redirect:/espace/company";
-        }
-        contact.setFirstName(firstName);
-        contact.setLastName(lastName);
-        contact.setEmail(cleanEmail);
-        contact.setPhone(phone != null && !phone.isBlank() ? phone : null);
-        contact.setPosition(position != null && !position.isBlank() ? position : null);
-        comptes.propagerAuCompte(contact, cleanEmail);
-        contactRepository.save(contact);
-        ra.addFlashAttribute("successMessage", firstName + " " + lastName + " mis à jour.");
-        return "redirect:/espace/company";
-    }
-
-    @PostMapping("/contacts/{cid}/delete")
-    public String deleteContact(@PathVariable Long cid,
-                                @AuthenticationPrincipal CustomUserDetails userDetails,
-                                HttpSession session,
-                                RedirectAttributes ra) {
-        Customer customer = ctx.loadCustomer(userDetails, session);
-        Contact contact = contactRepository.findById(cid)
-                .filter(c -> customer.getId().equals(c.getCustomer().getId()))
-                .orElseThrow(() -> new IllegalArgumentException("Contact introuvable"));
-        if (!suppressions.supprimerContact(contact.getId(), customer.getId(), false)) {
-            ra.addFlashAttribute("errorMessage", ComptesDesContacts.ACTION_IMPOSSIBLE);
-            return "redirect:/espace/company";
-        }
-        ra.addFlashAttribute("successMessage", "Contact supprimé.");
-        return "redirect:/espace/company";
-    }
-
     // ── Sites ─────────────────────────────────────────────────────────────────
 
     @PostMapping("/sites")
@@ -164,7 +110,10 @@ public class EspaceCompanyController {
         Site site = siteRepository.findById(sid)
                 .filter(s -> customer.getId().equals(s.getCustomer().getId()))
                 .orElseThrow(() -> new IllegalArgumentException("Site introuvable"));
-        if (!suppressions.supprimerSite(site.getId(), customer.getId(), false)) {
+        // Un site dont un contact porte un compte ne se supprime pas d'ici : la gestion des personnes passe par « Membres ».
+        boolean compteSurLeSite = contactRepository.findBySiteId(site.getId()).stream()
+                .anyMatch(c -> c.getUserId() != null);
+        if (compteSurLeSite || !suppressions.supprimerSite(site.getId(), customer.getId(), false)) {
             ra.addFlashAttribute("errorMessage", ComptesDesContacts.ACTION_IMPOSSIBLE);
             return "redirect:/espace/company";
         }

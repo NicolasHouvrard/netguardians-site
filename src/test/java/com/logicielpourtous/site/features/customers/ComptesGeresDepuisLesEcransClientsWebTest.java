@@ -172,11 +172,12 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
         return ComptesDeTest.persister(new CustomUserDetails(u));
     }
 
-    private void executer(RequestBuilder requete) {
+    private int executer(RequestBuilder requete) {
         try {
-            mockMvc.perform(requete).andReturn();
+            return mockMvc.perform(requete).andReturn().getResponse().getStatus();
         } catch (Exception e) {
             // requete rejetee : seul l'etat de la base compte
+            return -1;
         }
     }
 
@@ -445,23 +446,49 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
     }
 
     @Test
-    void un_gestionnaire_modifie_puis_supprime_un_contact_et_son_compte_depuis_la_fiche_societe() {
+    void les_routes_de_contacts_de_la_fiche_societe_n_existent_plus_et_le_compte_reste_intact() {
         User membre = compte(societe.getId(), "CLIENT");
         Contact contact = contactLie(membre);
-        String nouvelle = adresse();
 
-        executer(post("/espace/company/contacts/{cid}/update", contact.getId()).param("firstName", "Paul")
-                .param("lastName", "Durand").param("email", nouvelle).with(user(gestionnaire())).with(csrf()));
-
-        User apres = relire(membre.getId());
-        assertThat(apres.getEmail()).isEqualTo(nouvelle);
-        assertThat(apres.getFullName()).isEqualTo("Paul Durand");
-        assertThat(roles(apres)).containsExactly("CLIENT");
-
-        executer(post("/espace/company/contacts/{cid}/delete", contact.getId())
+        int modification = executer(post("/espace/company/contacts/{cid}/update", contact.getId())
+                .param("firstName", "Paul").param("lastName", "Durand").param("email", adresse())
+                .with(user(gestionnaire())).with(csrf()));
+        int suppression = executer(post("/espace/company/contacts/{cid}/delete", contact.getId())
                 .with(user(gestionnaire())).with(csrf()));
 
-        assertThat(relire(membre.getId())).isNull();
+        assertThat(modification).isEqualTo(404);
+        assertThat(suppression).isEqualTo(404);
+        inchange(membre);
+        assertThat(contactRepository.findById(contact.getId())).isPresent();
+    }
+
+    @Test
+    void la_suppression_d_un_site_dont_un_contact_a_un_compte_est_refusee_sans_rien_supprimer() {
+        User membre = compte(societe.getId(), "CLIENT");
+        Contact contact = contactLie(membre);
+        Site s = site(societe, "Siege");
+        contact.setSite(s);
+        contactRepository.saveAndFlush(contact);
+
+        int statut = executer(post("/espace/company/sites/{sid}/delete", s.getId())
+                .with(user(gestionnaire())).with(csrf()));
+
+        assertThat(statut).isEqualTo(302);
+        inchange(membre);
+        assertThat(contactRepository.findById(contact.getId())).isPresent();
+        assertThat(siteRepository.findById(s.getId())).isPresent();
+    }
+
+    @Test
+    void la_suppression_d_un_site_sans_compte_de_contact_reste_possible() {
+        Site s = site(societe, "Annexe");
+        Contact c = contactSansCompte(societe);
+        c.setSite(s);
+        contactRepository.saveAndFlush(c);
+
+        executer(post("/espace/company/sites/{sid}/delete", s.getId()).with(user(gestionnaire())).with(csrf()));
+
+        assertThat(siteRepository.findById(s.getId())).isEmpty();
     }
 
     // ---------- Appartenances du compte ----------
@@ -542,7 +569,7 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
     }
 
     @Test
-    void un_compte_client_avec_son_appartenance_d_origine_se_gere_par_le_personnel_et_le_gestionnaire() {
+    void un_compte_client_avec_son_appartenance_d_origine_se_gere_par_le_personnel_et_pas_par_la_fiche_societe() {
         // Regle du chantier fiche-societe-coeur : tout ce qui touche aux comptes de connexion est reserve a l'ADMIN
         // (du partenaire proprietaire de la fiche) tant que les droits fins n'existent pas ; le personnel simple est refuse.
         User parPersonnel = compte(societe.getId(), "CLIENT");
@@ -559,15 +586,16 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
                 .with(user(administrateur())).with(csrf()));
         executer(post("/intra/customers/{id}/contacts/{cid}/reset-password", societe.getId(), c1.getId())
                 .param("password", "mot-de-passe-pose").with(user(administrateur())).with(csrf()));
-        executer(post("/espace/company/contacts/{cid}/update", c2.getId()).param("firstName", "Marc")
+        int refuse = executer(post("/espace/company/contacts/{cid}/update", c2.getId()).param("firstName", "Marc")
                 .param("lastName", "Grand").param("email", adresse2).with(user(gestionnaire())).with(csrf()));
 
         User apres1 = relire(parPersonnel.getId());
         assertThat(apres1.getEmail()).isEqualTo(adresse1);
         assertThat(apres1.getPassword()).isNotEqualTo(EMPREINTE);
         User apres2 = relire(parGestionnaire.getId());
-        assertThat(apres2.getEmail()).isEqualTo(adresse2);
-        assertThat(roles(apres2)).containsExactly("CLIENT");
+        // Route de la fiche societe absente : l'adresse du compte n'a pas change, seul le personnel le gere.
+        assertThat(refuse).isEqualTo(404);
+        assertThat(apres2.getEmail()).isEqualTo(parGestionnaire.getEmail()).isNotEqualTo(adresse2);
     }
 
     // ---------- Contacts de la fiche de l'adresse ----------

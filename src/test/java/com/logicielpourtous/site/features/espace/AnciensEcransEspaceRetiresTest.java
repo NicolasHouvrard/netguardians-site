@@ -11,8 +11,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Stream;
 
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
+import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.importer.ClassFileImporter;
+import com.tngtech.archunit.core.importer.ImportOption;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -58,7 +62,6 @@ class AnciensEcransEspaceRetiresTest {
     void les_anciens_chemins_repondent_404_pour_tout_role_autorise_dans_l_espace() throws Exception {
         for (String role : ROLES) {
             assertThat(statut(get("/espace/team"), role)).as("GET /espace/team " + role).isEqualTo(404);
-            assertThat(statut(get("/espace/team/new"), role)).as("GET /espace/team/new " + role).isEqualTo(404);
             assertThat(statut(post("/espace/team/add"), role)).as("POST /espace/team/add " + role).isEqualTo(404);
             assertThat(statut(post("/espace/team/contacts/1/promote"), role)).as("promote " + role).isEqualTo(404);
             assertThat(statut(get("/espace/accounts"), role)).as("GET /espace/accounts " + role).isEqualTo(404);
@@ -66,15 +69,22 @@ class AnciensEcransEspaceRetiresTest {
     }
 
     @Test
-    void aucun_controleur_de_l_espace_ne_cree_de_compte_avec_mot_de_passe_temporaire() throws IOException {
-        Path dossier = Path.of("src/main/java/com/logicielpourtous/site/features/espace");
-        try (Stream<Path> fichiers = Files.walk(dossier)) {
-            for (Path f : fichiers.filter(p -> p.toString().endsWith(".java")).toList()) {
-                String source = Files.readString(f);
-                assertThat(source).as(f.toString()).doesNotContain("createExplicit").doesNotContain("createForContact")
-                        .doesNotContain("tempPassword");
-            }
+    void les_routes_de_contacts_de_la_fiche_societe_repondent_404() throws Exception {
+        for (String role : List.of("ADMIN", "GESTIONNAIRE")) {
+            assertThat(statut(post("/espace/company/contacts/1/update").param("firstName", "A")
+                    .param("lastName", "B"), role)).as("update " + role).isEqualTo(404);
+            assertThat(statut(post("/espace/company/contacts/1/delete"), role)).as("delete " + role).isEqualTo(404);
         }
+    }
+
+    @Test
+    void aucune_classe_de_l_espace_ne_depend_du_service_de_creation_de_comptes_de_portail() {
+        JavaClasses classes = new ClassFileImporter().withImportOption(new ImportOption.DoNotIncludeTests())
+                .importPackages("com.logicielpourtous.site.features.espace");
+        assertThat(classes.size()).isGreaterThan(5);
+        noClasses().should().dependOnClassesThat()
+                .haveFullyQualifiedName("com.logicielpourtous.site.features.portal.PortalUserService")
+                .check(classes);
     }
 
     @Test

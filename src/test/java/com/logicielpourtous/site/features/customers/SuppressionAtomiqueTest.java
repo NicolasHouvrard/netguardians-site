@@ -175,9 +175,7 @@ class SuppressionAtomiqueTest {
     }
 
     @Test
-    void refusDeLaBaseALaSuppressionDUnContactDeLEspaceConserveLeCompte() {
-        jdbc.execute("CREATE TABLE IF NOT EXISTS zz_test_atomicite_contact (contact_id bigint REFERENCES contacts(id))");
-        jdbc.update("INSERT INTO zz_test_atomicite_contact (contact_id) VALUES (?)", contactId);
+    void la_suppression_d_un_contact_par_l_espace_n_existe_plus_et_conserve_le_compte() throws Exception {
         User gestionnaire = new User();
         gestionnaire.setEmail("gest-" + UUID.randomUUID() + "@exemple.org");
         gestionnaire.setPassword("x");
@@ -185,22 +183,13 @@ class SuppressionAtomiqueTest {
         gestionnaire.setActive(true);
         gestionnaire.setCustomerId(fiche);
         gestionnaire.setRoles(new java.util.HashSet<>(Set.of(new Role("GESTIONNAIRE"))));
-        try {
-            Throwable erreur = null;
-            try {
-                mockMvc.perform(post("/espace/company/contacts/{cid}/delete", contactId)
-                        .with(user(ComptesDeTest.persister(new CustomUserDetails(gestionnaire)))).with(csrf()));
-            }
-            catch (Exception e) {
-                erreur = e;
-            }
-            assertThat(erreur).isNotNull();
-            assertThat(causeEstUneCleEtrangere(erreur)).as(String.valueOf(erreur)).isTrue();
-            assertThat(compter("contacts", contactId)).isEqualTo(1);
-            assertThat(compter("users", userId)).isEqualTo(1);
-        }
-        finally {
-            jdbc.execute("DROP TABLE IF EXISTS zz_test_atomicite_contact");
-        }
+
+        int statut = mockMvc.perform(post("/espace/company/contacts/{cid}/delete", contactId)
+                .with(user(ComptesDeTest.persister(new CustomUserDetails(gestionnaire)))).with(csrf()))
+                .andReturn().getResponse().getStatus();
+
+        assertThat(statut).isEqualTo(404);
+        assertThat(compter("contacts", contactId)).isEqualTo(1);
+        assertThat(compter("users", userId)).isEqualTo(1);
     }
 }

@@ -138,13 +138,14 @@ class ComptesSsoSeulementWebTest {
                 .andReturn().getResponse().getRedirectedUrl();
     }
 
-    private String modifierParEspace(Contact c, String nouvelleAdresse) throws Exception {
+    /** Ancienne route de la fiche societe : n'existe plus, renvoie le statut HTTP (404 attendu). */
+    private int modifierParEspace(Contact c, String nouvelleAdresse) throws Exception {
         MockHttpSession session = new MockHttpSession();
         session.setAttribute("portalViewClientId", c.getCustomer().getId());
         return mockMvc.perform(post("/espace/company/contacts/{ct}/update", c.getId())
                         .param("firstName", "A").param("lastName", "B").param("email", nouvelleAdresse)
                         .session(session).with(user(adminLocal())).with(csrf()))
-                .andReturn().getResponse().getRedirectedUrl();
+                .andReturn().getResponse().getStatus();
     }
 
     // ---------- I3 : aucun mot de passe local ----------
@@ -209,12 +210,12 @@ class ComptesSsoSeulementWebTest {
     }
 
     @Test
-    void espace_refuse_de_changer_l_adresse_d_un_compte_federe() throws Exception {
+    void espace_ne_change_plus_l_adresse_d_un_compte_federe_route_absente() throws Exception {
         User f = federe();
         String avant = f.getEmail();
         Contact c = contactDe(f);
 
-        modifierParEspace(c, adresse());
+        assertThat(modifierParEspace(c, adresse())).isEqualTo(404);
 
         assertThat(recharger(f).getEmail()).isEqualTo(avant);
     }
@@ -237,15 +238,15 @@ class ComptesSsoSeulementWebTest {
     }
 
     @Test
-    void espace_un_changement_d_adresse_efface_la_verification() throws Exception {
+    void espace_ne_change_plus_l_adresse_ni_la_verification_d_un_compte_local_route_absente() throws Exception {
         User u = local("p");
-        String nouvelle = adresse();
+        String avant = u.getEmail();
 
-        modifierParEspace(contactDe(u), nouvelle);
+        assertThat(modifierParEspace(contactDe(u), adresse())).isEqualTo(404);
 
         User apres = recharger(u);
-        assertThat(apres.getEmail()).isEqualTo(nouvelle);
-        assertThat(apres.getEmailVerifiedAt()).isNull();
+        assertThat(apres.getEmail()).isEqualTo(avant);
+        assertThat(apres.getEmailVerifiedAt()).isNotNull();
     }
 
     @Test
@@ -253,7 +254,7 @@ class ComptesSsoSeulementWebTest {
         User tiers = local("mot-de-passe-du-tiers");
         String federee = adresse();
 
-        modifierParEspace(contactDe(tiers), federee);
+        modifierParIntra(contactDe(tiers), federee);
         LicenceClient client = mock(LicenceClient.class);
         when(client.lireAdministrateurs())
                 .thenReturn(Optional.of(new LicenceClient.AdministrateursLus(1L, List.of(federee))));

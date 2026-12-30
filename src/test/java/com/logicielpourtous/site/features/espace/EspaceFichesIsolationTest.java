@@ -149,37 +149,38 @@ class EspaceFichesIsolationTest {
     }
 
     @Test
-    void gestionnaireSupprimeUnContactAvecCompteDeSaSocieteEtLeCompteSuit() throws Exception {
+    void gestionnaireNeSupprimePlusUnContactAvecCompteRouteAbsenteEtCompteIntact() throws Exception {
         Compte c = compte(ficheMienne);
 
         MvcResult res = mockMvc.perform(post("/espace/company/contacts/{cid}/delete", c.contactId())
                 .with(user(gestionnaire(ficheMienne))).with(csrf())).andReturn();
 
-        assertThat(res.getResponse().getStatus()).isEqualTo(302);
+        assertThat(res.getResponse().getStatus()).isEqualTo(404);
         entityManager.flush();
         entityManager.clear();
-        assertThat(contactRepository.findById(c.contactId())).isEmpty();
-        assertThat(userRepository.findById(c.userId())).isEmpty();
+        assertThat(contactRepository.findById(c.contactId())).isPresent();
+        assertThat(userRepository.findById(c.userId())).isPresent();
     }
 
     @Test
-    void gestionnaireModifieUnContactAvecCompteDeSaSocieteEtLeCompteSuit() throws Exception {
+    void gestionnaireNeModifiePlusUnContactAvecCompteRouteAbsenteEtCompteIntact() throws Exception {
         Compte c = compte(ficheMienne);
+        String avant = userRepository.findById(c.userId()).orElseThrow().getEmail();
 
         MvcResult res = mockMvc.perform(post("/espace/company/contacts/{cid}/update", c.contactId())
                 .param("firstName", "Nouveau").param("lastName", "Nom").param("email", "n-" + marque + "@exemple.org")
                 .with(user(gestionnaire(ficheMienne))).with(csrf())).andReturn();
 
-        assertThat(res.getResponse().getStatus()).isEqualTo(302);
+        assertThat(res.getResponse().getStatus()).isEqualTo(404);
         entityManager.flush();
         entityManager.clear();
         User u = userRepository.findById(c.userId()).orElseThrow();
-        assertThat(u.getFullName()).isEqualTo("Nouveau Nom");
-        assertThat(u.getEmail()).isEqualTo("n-" + marque + "@exemple.org");
+        assertThat(u.getEmail()).isEqualTo(avant);
+        assertThat(u.getFullName()).isNotEqualTo("Nouveau Nom");
     }
 
     @Test
-    void gestionnaireSupprimeUnSiteAvecContactAvecCompteEtLeCompteSuit() throws Exception {
+    void gestionnaireNePeutPasSupprimerUnSiteDontUnContactAUnCompte() throws Exception {
         Compte c = compte(ficheMienne);
         Long site = siteDe(ficheMienne);
         jdbc.update("UPDATE contacts SET site_id = ? WHERE id = ?", site, c.contactId());
@@ -191,8 +192,9 @@ class EspaceFichesIsolationTest {
         assertThat(res.getResponse().getStatus()).isEqualTo(302);
         entityManager.flush();
         entityManager.clear();
-        assertThat(siteRepository.findById(site)).isEmpty();
-        assertThat(userRepository.findById(c.userId())).isEmpty();
+        assertThat(siteRepository.findById(site)).isPresent();
+        assertThat(contactRepository.findById(c.contactId())).isPresent();
+        assertThat(userRepository.findById(c.userId())).isPresent();
     }
 
     // ---------- gestion des comptes de l'intranet : ADMIN du partenaire principal ----------
