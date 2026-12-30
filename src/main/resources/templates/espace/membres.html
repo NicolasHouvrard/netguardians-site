@@ -13,6 +13,33 @@
         <h4 class="mb-0"><i class="fas fa-users me-2 text-primary"></i>Membres de la société</h4>
     </div>
 
+    <div th:if="${invitationsActives}" class="card border-0 shadow-sm mb-4">
+        <div class="card-body">
+            <h6 class="mb-3"><i class="fas fa-user-plus me-2 text-primary"></i>Inviter un membre</h6>
+            <form method="post" th:action="@{/espace/membres/inviter}" class="row g-2 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label small" for="invitation-nom">Nom</label>
+                    <input type="text" class="form-control" id="invitation-nom" name="nom" maxlength="200" required>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small" for="invitation-email">Adresse e-mail</label>
+                    <input type="email" class="form-control" id="invitation-email" name="email" maxlength="320" required>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small" for="invitation-role">Rôle</label>
+                    <select class="form-select" id="invitation-role" name="role">
+                        <option value="COLLABORATEUR" selected>Collaborateur</option>
+                        <option value="GESTIONNAIRE">Gestionnaire</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <button type="submit" class="btn btn-primary w-100">Inviter</button>
+                </div>
+            </form>
+            <div class="small text-muted mt-2">La personne reçoit un lien à usage unique, valable 7 jours.</div>
+        </div>
+    </div>
+
     <div class="card border-0 shadow-sm">
         <div class="card-body p-0">
             <div th:if="${membres == null or #lists.isEmpty(membres)}" class="text-center py-5 text-muted">
@@ -58,6 +85,41 @@
                           onsubmit="return confirm('Retirer ce membre de la société ?');">
                         <button type="submit" class="btn btn-outline-danger btn-sm">
                             <i class="fas fa-user-minus me-1"></i>Retirer
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div th:if="${invitationsActives}" class="card border-0 shadow-sm mt-4">
+        <div class="card-header bg-transparent fw-semibold">Invitations en attente</div>
+        <div class="card-body p-0">
+            <div th:if="${invitations == null or #lists.isEmpty(invitations)}" class="text-center py-4 text-muted">
+                Aucune invitation en attente.
+            </div>
+            <div th:each="i : ${invitations}" class="d-flex align-items-center px-4 py-3 border-bottom gap-3">
+                <div class="flex-grow-1">
+                    <div class="fw-semibold" th:text="${i.nom}"></div>
+                    <div class="small text-muted">
+                        <i class="fas fa-envelope me-1"></i><span th:text="${i.email}"></span>
+                    </div>
+                </div>
+                <div>
+                    <span th:if="${i.role == 'GESTIONNAIRE'}" class="badge text-bg-warning">Gestionnaire</span>
+                    <span th:if="${i.role != 'GESTIONNAIRE'}" class="badge text-bg-secondary">Collaborateur</span>
+                </div>
+                <div class="small text-muted">Expire le <span th:text="${i.expiration}"></span></div>
+                <div class="d-flex gap-2">
+                    <form method="post" th:action="@{/espace/membres/invitations/{id}/renvoyer(id=${i.id})}">
+                        <button type="submit" class="btn btn-outline-primary btn-sm">
+                            <i class="fas fa-paper-plane me-1"></i>Renvoyer
+                        </button>
+                    </form>
+                    <form method="post" th:action="@{/espace/membres/invitations/{id}/annuler(id=${i.id})}"
+                          onsubmit="return confirm('Annuler cette invitation ?');">
+                        <button type="submit" class="btn btn-outline-danger btn-sm">
+                            <i class="fas fa-times me-1"></i>Annuler
                         </button>
                     </form>
                 </div>

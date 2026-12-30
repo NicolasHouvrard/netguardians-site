@@ -155,6 +155,25 @@ class MembresSocieteServiceTest {
     }
 
     @Test
+    void retrograderEtRetirerDisentSiLaCibleEtaitLAppelant() {
+        service.elever(aCollaborateur.getId());
+        assertThat(service.retrograder(aCollaborateur.getId())).isFalse();
+        assertThat(service.retirer(aCollaborateur.getId())).isFalse();
+    }
+
+    @Test
+    void retrograderSoiMemeRenvoieVrai() {
+        service.elever(aCollaborateur.getId());
+        assertThat(service.retrograder(aGestionnaire.getId())).isTrue();
+    }
+
+    @Test
+    void retirerSoiMemeRenvoieVrai() {
+        service.elever(aCollaborateur.getId());
+        assertThat(service.retirer(aGestionnaire.getId())).isTrue();
+    }
+
+    @Test
     void retrograderUnCollaborateurNeChangeRien() {
         service.retrograder(aCollaborateur.getId());
         assertThat(rolesDe(aCollaborateur)).containsExactly(CLIENT);

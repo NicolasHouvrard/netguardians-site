@@ -82,9 +82,12 @@ public class MembresSocieteService {
         }
     }
 
-    /** Fait d'un gestionnaire un collaborateur ; {@link DernierManagerException} si c'est le dernier. */
+    /**
+     * Fait d'un gestionnaire un collaborateur ; {@link DernierManagerException} si c'est le dernier. Renvoie vrai si la
+     * cible est l'appartenance de l'appelant (determine sous le verrou de la societe).
+     */
     @Transactional
-    public void retrograder(Long appartenanceId) {
+    public boolean retrograder(Long appartenanceId) {
         Session s = session();
         verrouiller(s);
         exigerGestionnaire(s);
@@ -92,16 +95,21 @@ public class MembresSocieteService {
         if (estGestionnaire(cible)) {
             managers.retrograderManager(cible.getUserId(), s.societeId(), s.tenantId());
         }
+        return s.userId().equals(cible.getUserId());
     }
 
-    /** Retire un membre de la societe (son compte est conserve) ; {@link DernierManagerException} si c'est le dernier gestionnaire. */
+    /**
+     * Retire un membre de la societe (son compte est conserve) ; {@link DernierManagerException} si c'est le dernier
+     * gestionnaire. Renvoie vrai si la cible est l'appartenance de l'appelant (determine sous le verrou).
+     */
     @Transactional
-    public void retirer(Long appartenanceId) {
+    public boolean retirer(Long appartenanceId) {
         Session s = session();
         verrouiller(s);
         exigerGestionnaire(s);
         Appartenance cible = cible(s, appartenanceId);
         managers.retirerUtilisateur(cible.getUserId(), s.societeId(), s.tenantId());
+        return s.userId().equals(cible.getUserId());
     }
 
     Session session() {

@@ -1,5 +1,10 @@
 package com.logicielpourtous.site.features.espace;
 
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.function.Function;
+
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
@@ -12,8 +17,8 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import com.logicielpourtous.site.features.clients.AccesMembresRefuseException;
 import com.logicielpourtous.site.features.clients.DernierManagerException;
+import com.logicielpourtous.site.features.clients.InvitationsSocieteService;
 import com.logicielpourtous.site.features.clients.MembresSocieteService;
-import com.logicielpourtous.site.features.clients.MembresSocieteService.Membre;
 
 /**
  * Ecran des membres de la societe de la session. Les droits sont relus en base par {@link MembresSocieteService} a
@@ -32,16 +37,30 @@ public class EspaceMembresController {
     private static final String DERNIER_GESTIONNAIRE =
             "Impossible : c'est le dernier gestionnaire de la société. Nommez d'abord un autre gestionnaire.";
 
-    private final MembresSocieteService membres;
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+            .withZone(ZoneId.of("Europe/Paris"));
 
-    public EspaceMembresController(MembresSocieteService membres) {
+    private final MembresSocieteService membres;
+    /** Absent hors Maitre : l'ecran n'y propose alors ni formulaire ni carte d'invitations. */
+    private final ObjectProvider<InvitationsSocieteService> invitations;
+
+    public EspaceMembresController(MembresSocieteService membres,
+            ObjectProvider<InvitationsSocieteService> invitations) {
         this.membres = membres;
+        this.invitations = invitations;
     }
 
     @GetMapping
     public String liste(Model model) {
         try {
             model.addAttribute("membres", membres.lister());
+            InvitationsSocieteService service = invitations.getIfAvailable();
+            model.addAttribute("invitationsActives", service != null);
+            if (service != null) {
+                model.addAttribute("invitations", service.enAttente().stream()
+                        .map(i -> new LigneInvitation(i.id(), i.nom(), i.email(), i.role(), DATE.format(i.expireA())))
+                        .toList());
+            }
         }
         catch (AccesMembresRefuseException e) {
             throw new AccessDeniedException("Acces refuse.");
@@ -51,29 +70,29 @@ public class EspaceMembresController {
 
     @PostMapping("/{appartenanceId}/elever")
     public String elever(@PathVariable Long appartenanceId, RedirectAttributes ra) {
-        return agir(appartenanceId, ra, false, "Le membre est maintenant gestionnaire.", membres::elever);
+        return agir(appartenanceId, ra, "Le membre est maintenant gestionnaire.", id -> {
+            membres.elever(id);
+            return false;
+        });
     }
 
     @PostMapping("/{appartenanceId}/retrograder")
     public String retrograder(@PathVariable Long appartenanceId, RedirectAttributes ra) {
-        return agir(appartenanceId, ra, true, "Le membre n'est plus gestionnaire.", membres::retrograder);
+        return agir(appartenanceId, ra, "Le membre n'est plus gestionnaire.", membres::retrograder);
     }
 
     @PostMapping("/{appartenanceId}/retirer")
     public String retirer(@PathVariable Long appartenanceId, RedirectAttributes ra) {
-        return agir(appartenanceId, ra, true, "Le membre a été retiré de la société.", membres::retirer);
+        return agir(appartenanceId, ra, "Le membre a été retiré de la société.", membres::retirer);
     }
 
     /**
-     * Execute l'action puis redirige (PRG). Pour une action qui retire a l'auteur son droit de gestion, il est ensuite
-     * renvoye hors de cette page.
+     * Execute l'action puis redirige (PRG). L'action indique, sous le verrou de la societe, si elle visait l'auteur
+     * lui-meme : il est alors renvoye hors de cette page, sans lecture prealable de la liste.
      */
-    private String agir(Long appartenanceId, RedirectAttributes ra, boolean peutPerdreLeDroit, String succes,
-            java.util.function.Consumer<Long> action) {
+    private String agir(Long appartenanceId, RedirectAttributes ra, String succes, Function<Long, Boolean> action) {
         try {
-            boolean surSoi = peutPerdreLeDroit && membres.lister().stream()
-                    .anyMatch(m -> m.moi() && m.appartenanceId().equals(appartenanceId));
-            action.accept(appartenanceId);
+            boolean surSoi = action.apply(appartenanceId);
             ra.addFlashAttribute("successMessage", succes);
             return surSoi ? ESPACE : PAGE;
         }
@@ -84,5 +103,9 @@ public class EspaceMembresController {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
         }
         return PAGE;
+    }
+
+    /** Ligne de la carte « Invitations en attente » : textes deja prets a afficher, aucun jeton. */
+    public record LigneInvitation(Long id, String nom, String email, String role, String expiration) {
     }
 }
