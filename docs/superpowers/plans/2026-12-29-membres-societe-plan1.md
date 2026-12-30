@@ -12,7 +12,7 @@
 
 ## Contraintes globales
 
-- Rôles de société : `ROLE_CLIENT` (collaborateur) et `ROLE_GESTIONNAIRE` (gestionnaire) ; **un seul** par appartenance. `ROLE_GESTIONNAIRE_PARTENAIRE` et `ROLE_GESTIONNAIRE_PRINCIPAL` ne sont jamais posés ni retirés depuis l'écran.
+- Rôles de société : `ROLE_CLIENT` (collaborateur) et `ROLE_GESTIONNAIRE` (gestionnaire) ; **un seul** par appartenance. `ROLE_GESTIONNAIRE_PRINCIPAL` n'est jamais posé ni retiré depuis l'écran ; `ROLE_GESTIONNAIRE_PARTENAIRE` est posé par le service des membres (jamais choisi) à l'élévation en gestionnaire d'une société partenaire.
 - Les rôles historiques sans préfixe (`CLIENT`, `GESTIONNAIRE`) ne sont plus créés par aucun chemin.
 - L'autorisation vient de la session (`IdentiteContrat.courante()` : `userId`, `societeId`, `tenantId`, `roles`), jamais d'un paramètre. Isolation entre sociétés ET entre tenants testée.
 - Dernier gestionnaire : refusé (`DernierManagerException`), message clair. Retrait = suppression de l'appartenance, jamais du compte.

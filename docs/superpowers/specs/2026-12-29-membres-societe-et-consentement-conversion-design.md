@@ -47,7 +47,7 @@ mot de passe fourni (écarté : mot de passe visible, compte actif sans vérific
 
 - Membre = `Appartenance` avec `societe_id` non nul. Rôles de société : `ROLE_CLIENT` (collaborateur) et
   `ROLE_GESTIONNAIRE` (gestionnaire). **Un seul rôle de société par appartenance** ; le gestionnaire n'a pas besoin de
-  `ROLE_CLIENT` en plus. Les rôles `ROLE_GESTIONNAIRE_PARTENAIRE` et `ROLE_GESTIONNAIRE_PRINCIPAL` restent posés par les
+  `ROLE_CLIENT` en plus. Dans une société partenaire (convertie ou racine), le gestionnaire reçoit en plus `ROLE_GESTIONNAIRE_PARTENAIRE`, posé par le service des membres à l'élévation et à l'acceptation d'une invitation en gestionnaire (jamais choisi par l'utilisateur) ; `ROLE_GESTIONNAIRE_PRINCIPAL` reste posé par les
   services du cœur (conversion, activation, principal), jamais depuis l'écran des membres.
 - Les rôles historiques sans préfixe ni type (`CLIENT`, `GESTIONNAIRE`, créés à la volée par `PortalUserService.ensureRole`)
   disparaissent : base vide, plus aucun chemin ne les crée. `PortalUserService.createExplicit`/`createForContact`
@@ -109,7 +109,7 @@ mot de passe fourni (écarté : mot de passe visible, compte actif sans vérific
 ## 5. Sécurité (à respecter, liste non exhaustive)
 
 - Autorisation toujours dérivée de la session (société active), jamais d'un paramètre ; isolation entre sociétés testée.
-- Anti-escalade : liste fermée de rôles ; aucun rôle ADMIN, PRINCIPAL ou PARTENAIRE depuis l'écran ; un collaborateur ne
+- Anti-escalade : liste fermée de rôles ; aucun rôle ADMIN, PRINCIPAL ou PARTENAIRE choisi depuis l'écran (le rôle partenaire du gestionnaire d'une société partenaire n'est posé que par le service, jamais par un paramètre) ; un collaborateur ne
   s'élève pas lui-même.
 - Dernier gestionnaire : refusé par `ManagersService` (`DernierManagerException`), message clair à l'utilisateur.
 - Aucun mot de passe en clair, nulle part (flash, journal, mail).
@@ -141,8 +141,8 @@ incluent : isolation entre deux sociétés, dernier gestionnaire, absence d'orac
 ## 8. Réponses aux questions de la relecture « réalisateur » (décisions du concepteur)
 
 1. **Gestionnaire d'un partenaire ou de la racine.** Il garde `ROLE_GESTIONNAIRE` (c'est lui qui compte pour la règle du
-   dernier gestionnaire, via `ManagersService` réutilisé tel quel) ; `ROLE_GESTIONNAIRE_PARTENAIRE` n'est qu'un marqueur
-   supplémentaire posé par le cœur. L'écran liste et modifie **uniquement les appartenances du tenant de la session
+   dernier gestionnaire, via `ManagersService` réutilisé tel quel) ; `ROLE_GESTIONNAIRE_PARTENAIRE` est un marqueur
+   supplémentaire, posé par le service des membres à l'élévation et à l'acceptation dans une société partenaire (décision utilisateur I-2). L'écran liste et modifie **uniquement les appartenances du tenant de la session
    active** pour la société active : une personne a deux appartenances (client chez le principal, partenaire chez
    elle-même) mais l'écran ne voit que celle de son tenant courant.
 2. **Nouveau membre d'un partenaire ou de la racine.** Son appartenance est dans le tenant propriétaire de la société ;
