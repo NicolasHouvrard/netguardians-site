@@ -325,6 +325,7 @@ class MembresSocieteServiceTest {
         Appartenance restante = appartenance(collaborateur, autreTenant, autreSociete, GESTIONNAIRE);
         restante.setCustomerId(555L);
         appartenances.saveAndFlush(restante);
+        jdbc.update("UPDATE societes_identites SET fiche_type = 'customers', fiche_id = 444 WHERE id = ?", societe);
         aCollaborateur.setCustomerId(444L);
         appartenances.saveAndFlush(aCollaborateur);
         collaborateur.setCustomerId(444L);
@@ -335,6 +336,44 @@ class MembresSocieteServiceTest {
         var charge = (com.logicielpourtous.site.features.auth.CustomUserDetails) detailsService.charger(collaborateur.getEmail(), null);
         assertThat(charge.getCustomerId()).isEqualTo(555L);
         assertThat(autorites(collaborateur)).contains(GESTIONNAIRE).doesNotContain(CLIENT);
+    }
+
+    @Test
+    void retirerUnMembreSansFicheClientRetireQuandMemeSesRolesDeSocieteDeLaFiche() {
+        // customer_id nul : la fiche garde pourtant ni ROLE_CLIENT ni ROLE_GESTIONNAIRE une fois sans appartenance.
+        service.elever(aCollaborateur.getId());
+        service.retirer(aCollaborateur.getId());
+        assertThat(autorites(collaborateur)).doesNotContain(CLIENT, GESTIONNAIRE);
+        assertThat(users.findById(collaborateur.getId()).orElseThrow().getCustomerId()).isNull();
+    }
+
+    @Test
+    void retirerAvecUneAppartenanceRestanteSansFicheClientDetacheLaFicheDeLaSocieteRetiree() {
+        Tenant autreTenant = tenant();
+        Long autreSociete = societe("MS6");
+        appartenance(collaborateur, autreTenant, autreSociete, GESTIONNAIRE);
+        jdbc.update("UPDATE societes_identites SET fiche_type = 'customers', fiche_id = 444 WHERE id = ?", societe);
+        collaborateur.setCustomerId(444L);
+        users.saveAndFlush(collaborateur);
+
+        service.retirer(aCollaborateur.getId());
+
+        var charge = (com.logicielpourtous.site.features.auth.CustomUserDetails) detailsService.charger(collaborateur.getEmail(), null);
+        assertThat(charge.getCustomerId()).isNull();
+        assertThat(charge.getTenant().getId()).isEqualTo(autreTenant.getId());
+    }
+
+    @Test
+    void unCompteDeLaFicheDUneAutreSocieteNEstPasModifiable() {
+        Long autreSociete = societe("MS7");
+        jdbc.update("UPDATE societes_identites SET fiche_type = 'customers', fiche_id = 777 WHERE id = ?", autreSociete);
+        collaborateur.setCustomerId(777L);
+        users.saveAndFlush(collaborateur);
+        verifierRefusPartout(aCollaborateur.getId());
+        assertThat(rolesDe(aCollaborateur)).containsExactly(CLIENT);
+        var fiche = users.findById(collaborateur.getId()).orElseThrow();
+        assertThat(fiche.getCustomerId()).isEqualTo(777L);
+        assertThat(fiche.getRoles()).extracting(Role::getName).containsExactly(CLIENT);
     }
 
     // ---- comptes reserves ----

@@ -397,7 +397,7 @@ public class ManagersService {
             a.getRoles().add(manager);
             appartenances.save(a);
         }
-        aligneLaFicheSiSeuleAppartenance(userId, manager);
+        aligneLaFicheSiSeuleAppartenance(userId, societeId, manager);
     }
 
     /**
@@ -419,7 +419,7 @@ public class ManagersService {
             a.getRoles().add(client);
             appartenances.save(a);
         }
-        aligneLaFicheSiSeuleAppartenance(userId, client);
+        aligneLaFicheSiSeuleAppartenance(userId, societeId, client);
     }
 
     /** Retire un utilisateur de la societe ; refuse si c'est son dernier manager. */
@@ -511,11 +511,15 @@ public class ManagersService {
      * Avec une seule appartenance, les autorites de la session viennent de la fiche : son role de societe (client ou
      * manager, prefixe ou non) est remplace par {@code nouveau}. Avec plusieurs, la fiche reste intacte.
      */
-    private void aligneLaFicheSiSeuleAppartenance(Long userId, Role nouveau) {
+    private void aligneLaFicheSiSeuleAppartenance(Long userId, Long societeId, Role nouveau) {
         if (appartenances.findByUserIdOrderById(userId).size() != 1) {
             return;
         }
         users.findById(userId).ifPresent(u -> {
+            // Une fiche qui designe la fiche client d'une AUTRE societe n'est pas ecrite pour le compte de celle-ci.
+            if (u.getCustomerId() != null && !ficheDesigne(u.getCustomerId(), societeId)) {
+                return;
+            }
             u.getRoles().removeIf(ManagersService::roleDeSociete);
             u.getRoles().add(nouveau);
             users.save(u);
@@ -527,28 +531,38 @@ public class ManagersService {
      * designait la fiche de cette societe, son {@code customer_id} ; avec une seule restante, la fiche reprend les roles
      * de societe (et la fiche client) de cette appartenance ; avec plusieurs, elle reste intacte.
      */
+    private boolean ficheDesigne(Long customerId, Long societeId) {
+        Integer n = jdbc.queryForObject("SELECT count(*) FROM societes_identites WHERE id = ? "
+                + "AND fiche_type = 'customers' AND fiche_id = ?", Integer.class, societeId, customerId);
+        return n != null && n > 0;
+    }
+
     private void aligneLaFicheApresRetrait(Long userId, Long societeId) {
         List<Appartenance> restantes = appartenances.findByUserIdOrderById(userId);
         if (restantes.size() > 1) {
             return;
         }
         users.findById(userId).ifPresent(u -> {
+            boolean designe = u.getCustomerId() != null && ficheDesigne(u.getCustomerId(), societeId);
+            u.getRoles().removeIf(ManagersService::roleDeSociete);
             if (restantes.isEmpty()) {
-                Integer designe = u.getCustomerId() == null ? 0 : jdbc.queryForObject(
-                        "SELECT count(*) FROM societes_identites WHERE id = ? AND fiche_type = 'customers' "
-                                + "AND fiche_id = ?", Integer.class, societeId, u.getCustomerId());
-                if (designe == null || designe == 0) {
-                    return;
+                // Sans appartenance, la fiche ne garde aucun role de societe ; elle n'est detachee que si elle designait
+                // la societe quittee (une fiche d'une autre societe reste celle de cet autre espace).
+                if (designe) {
+                    u.setCustomerId(null);
                 }
-                u.setCustomerId(null);
-                u.getRoles().removeIf(ManagersService::roleDeSociete);
             }
             else {
                 Appartenance reste = restantes.get(0);
-                u.getRoles().removeIf(ManagersService::roleDeSociete);
                 reste.getRoles().stream().filter(ManagersService::roleDeSociete).forEach(r -> u.getRoles().add(r));
                 if (reste.getCustomerId() != null) {
                     u.setCustomerId(reste.getCustomerId());
+                }
+                else if (designe) {
+                    u.setCustomerId(null);
+                }
+                if (designe && reste.getTenant() != null) {
+                    u.setTenant(reste.getTenant());
                 }
             }
             users.save(u);
