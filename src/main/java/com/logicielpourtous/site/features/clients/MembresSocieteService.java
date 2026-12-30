@@ -6,6 +6,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+
+import com.logicielpourtous.site.features.commun.ServerRole;
+import com.logicielpourtous.site.features.portal.PortalUserService;
+import com.logicielpourtous.site.features.role.AdminServeur;
+import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.user.Appartenance;
 import com.logicielpourtous.site.features.user.AppartenanceRepository;
 import com.logicielpourtous.site.features.user.User;
@@ -34,7 +40,7 @@ public class MembresSocieteService {
             boolean moi) {
     }
 
-    private record Session(Long userId, Long societeId, Long tenantId) {
+    private record Session(Long userId, Long societeId, Long tenantId, java.util.Set<String> roles, String roleServeur) {
     }
 
     private final IdentiteContrat identite;
@@ -108,7 +114,7 @@ public class MembresSocieteService {
         if (id == null || id.userId() == null || id.societeId() == null || id.tenantId() == null) {
             throw new AccesMembresRefuseException();
         }
-        return new Session(id.userId(), id.societeId(), id.tenantId());
+        return new Session(id.userId(), id.societeId(), id.tenantId(), id.roles(), String.valueOf(id.roleServeur()));
     }
 
     /** Verrou de la societe, pris avant toute lecture : les controles ci-dessous voient l'etat serialise. */
@@ -132,10 +138,47 @@ public class MembresSocieteService {
         if (appartenanceId == null) {
             throw new AccesMembresRefuseException();
         }
-        return appartenances.findById(appartenanceId)
-                .filter(a -> s.societeId().equals(a.getSocieteId()) && dansLeTenant(a, s.tenantId()))
+        Appartenance a = appartenances.findById(appartenanceId)
+                .filter(x -> s.societeId().equals(x.getSocieteId()) && dansLeTenant(x, s.tenantId()))
                 .orElseThrow(AccesMembresRefuseException::new);
+        if (compteReserve(a, s)) {
+            throw new AccesMembresRefuseException();
+        }
+        return a;
     }
+
+    /**
+     * Compte qu'un gestionnaire de societe ne modifie pas : compte protege (administrateur du serveur) ou compte portant,
+     * sur sa fiche ou sur une appartenance, un role qui n'est ni un role de societe ni un role de partenaire.
+     */
+    private boolean compteReserve(Appartenance a, Session s) {
+        User u = users.findById(a.getUserId()).orElse(null);
+        if (u == null) {
+            return true;
+        }
+        List<Appartenance> siennes = appartenances.findByUserIdOrderById(u.getId());
+        ServerRole serveur;
+        try {
+            serveur = ServerRole.valueOf(s.roleServeur());
+        }
+        catch (RuntimeException e) {
+            serveur = ServerRole.MASTER;
+        }
+        List<SimpleGrantedAuthority> droits = s.roles().stream().map(SimpleGrantedAuthority::new).toList();
+        if (AdminServeur.compteProtege(u.getRoles(), siennes.stream().map(Appartenance::getRoles).toList(), droits,
+                serveur)) {
+            return true;
+        }
+        return !tousRolesAdmis(u.getRoles()) || siennes.stream().anyMatch(x -> !tousRolesAdmis(x.getRoles()));
+    }
+
+    private static boolean tousRolesAdmis(java.util.Collection<Role> roles) {
+        return roles.stream().allMatch(r -> r.getName() != null
+                && (ROLES_DE_SOCIETE.contains(PortalUserService.nomDeRole(r.getName())) || "PARTENAIRE".equals(r.getType())));
+    }
+
+    private static final java.util.Set<String> ROLES_DE_SOCIETE = java.util.Set.of(ManagersService.ROLE_CLIENT,
+            ManagersService.ROLE_MANAGER);
 
     private Membre versMembre(Appartenance a, Session s) {
         User u = users.findById(a.getUserId()).orElse(null);

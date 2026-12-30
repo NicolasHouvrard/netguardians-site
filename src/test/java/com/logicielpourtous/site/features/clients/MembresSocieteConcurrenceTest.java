@@ -1,6 +1,7 @@
 package com.logicielpourtous.site.features.clients;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
@@ -12,6 +13,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +21,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import com.logicielpourtous.site.sdk.IdentiteContrat;
 import com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante;
@@ -30,6 +33,7 @@ class MembresSocieteConcurrenceTest {
     @Autowired private MembresSocieteService service;
     @Autowired private JdbcTemplate jdbc;
     @MockitoBean private IdentiteContrat identite;
+    @MockitoSpyBean private ManagersService managers;
 
     private Long tenantId;
     private Long societeId;
@@ -65,6 +69,20 @@ class MembresSocieteConcurrenceTest {
         // La session est celle de A ; un thread retrograde B, l'autre A lui-meme : une seule operation peut aboutir.
         when(identite.courante()).thenReturn(new IdentiteCourante(a, Set.of(), societeId, tenantId, "MASTER"));
 
+        // Force le chevauchement : chaque operation attend (au plus 2 s), apres ses controles et avant d'ecrire, que l'autre en soit aussi la.
+        // Avec le verrou de la societe la seconde ne peut pas arriver jusque-la : l'attente de la premiere expire.
+        CountDownLatch rencontre = new CountDownLatch(2);
+        doAnswer(inv -> {
+            rencontre.countDown();
+            rencontre.await(2, TimeUnit.SECONDS);
+            if (!a.equals(inv.getArgument(0))) {
+                // L'operation visant B laisse l'autre (qui vise A) ecrire d'abord : sans verrou de societe, elle
+                // s'appuierait sur un etat perime ou A est encore gestionnaire.
+                Thread.sleep(700);
+            }
+            return inv.callRealMethod();
+        }).when(managers).retrograderManager(org.mockito.ArgumentMatchers.anyLong(),
+                org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong());
         CountDownLatch depart = new CountDownLatch(1);
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {

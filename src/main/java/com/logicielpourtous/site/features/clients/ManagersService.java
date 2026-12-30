@@ -362,7 +362,7 @@ public class ManagersService {
         if (nombreUtilisateurs(membres) < 2) {
             throw new DernierManagerException("La societe n'a qu'un seul utilisateur : son statut de manager ne peut pas etre retire.");
         }
-        if (nombreManagers(membres) < 2) {
+        if (autresManagers(membres, userId, tenantId != null) < 1) {
             throw new DernierManagerException("Impossible de retirer le dernier manager : une societe doit toujours avoir un manager.");
         }
         retirerRoleDedie(userId, siennes);
@@ -397,6 +397,7 @@ public class ManagersService {
             a.getRoles().add(manager);
             appartenances.save(a);
         }
+        aligneLaFicheSiSeuleAppartenance(userId, manager);
     }
 
     /**
@@ -418,6 +419,7 @@ public class ManagersService {
             a.getRoles().add(client);
             appartenances.save(a);
         }
+        aligneLaFicheSiSeuleAppartenance(userId, client);
     }
 
     /** Retire un utilisateur de la societe ; refuse si c'est son dernier manager. */
@@ -440,12 +442,13 @@ public class ManagersService {
         if (siennes.isEmpty()) {
             throw new IllegalArgumentException("L'utilisateur " + userId + " n'appartient pas a la societe " + societeId + ".");
         }
-        if (siennes.stream().anyMatch(ManagersService::estManager) && nombreManagers(membres) < 2) {
+        if (siennes.stream().anyMatch(ManagersService::estManager) && autresManagers(membres, userId, tenantId != null) < 1) {
             throw new DernierManagerException("Impossible de retirer le dernier manager de la societe : "
                     + "nommez d'abord un autre manager.");
         }
         retirerRoleDedie(userId, siennes);
         appartenances.deleteAll(siennes);
+        aligneLaFicheApresRetrait(userId, societeId);
     }
 
     private List<Appartenance> membresDe(Long societeId, Long tenantId) {
@@ -478,9 +481,78 @@ public class ManagersService {
         return membres.stream().map(Appartenance::getUserId).distinct().count();
     }
 
-    private static long nombreManagers(List<Appartenance> membres) {
+    /**
+     * Nombre de personnes, autres que {@code userId}, qui sont manager ; avec {@code seulementActifs} (operations de
+     * l'ecran des membres), seuls comptent les comptes actifs. Les chemins historiques (sans tenant) comptent tous les
+     * managers, comme avant.
+     */
+    private long autresManagers(List<Appartenance> membres, Long userId, boolean seulementActifs) {
         return membres.stream().filter(ManagersService::estManager).map(Appartenance::getUserId)
-                .collect(Collectors.toSet()).size();
+                .filter(id -> !id.equals(userId)).collect(Collectors.toSet()).stream()
+                .filter(id -> !seulementActifs || users.findById(id).map(User::isActive).orElse(false)).count();
+    }
+
+    private static final Set<String> NOMS_ROLES_DE_SOCIETE = Set.of(ROLE_CLIENT, ROLE_MANAGER);
+
+    /** Nom prefixe {@code ROLE_} en majuscules (les anciens comptes portent encore des roles sans prefixe). */
+    private static String nomNormalise(String nom) {
+        if (nom == null) {
+            return "";
+        }
+        String net = nom.trim().toUpperCase(java.util.Locale.ROOT);
+        return net.startsWith("ROLE_") ? net : "ROLE_" + net;
+    }
+
+    private static boolean roleDeSociete(Role r) {
+        return NOMS_ROLES_DE_SOCIETE.contains(nomNormalise(r.getName()));
+    }
+
+    /**
+     * Avec une seule appartenance, les autorites de la session viennent de la fiche : son role de societe (client ou
+     * manager, prefixe ou non) est remplace par {@code nouveau}. Avec plusieurs, la fiche reste intacte.
+     */
+    private void aligneLaFicheSiSeuleAppartenance(Long userId, Role nouveau) {
+        if (appartenances.findByUserIdOrderById(userId).size() != 1) {
+            return;
+        }
+        users.findById(userId).ifPresent(u -> {
+            u.getRoles().removeIf(ManagersService::roleDeSociete);
+            u.getRoles().add(nouveau);
+            users.save(u);
+        });
+    }
+
+    /**
+     * Apres le retrait d'un membre : sans aucune appartenance restante, la fiche perd ses roles de societe et, si elle
+     * designait la fiche de cette societe, son {@code customer_id} ; avec une seule restante, la fiche reprend les roles
+     * de societe (et la fiche client) de cette appartenance ; avec plusieurs, elle reste intacte.
+     */
+    private void aligneLaFicheApresRetrait(Long userId, Long societeId) {
+        List<Appartenance> restantes = appartenances.findByUserIdOrderById(userId);
+        if (restantes.size() > 1) {
+            return;
+        }
+        users.findById(userId).ifPresent(u -> {
+            if (restantes.isEmpty()) {
+                Integer designe = u.getCustomerId() == null ? 0 : jdbc.queryForObject(
+                        "SELECT count(*) FROM societes_identites WHERE id = ? AND fiche_type = 'customers' "
+                                + "AND fiche_id = ?", Integer.class, societeId, u.getCustomerId());
+                if (designe == null || designe == 0) {
+                    return;
+                }
+                u.setCustomerId(null);
+                u.getRoles().removeIf(ManagersService::roleDeSociete);
+            }
+            else {
+                Appartenance reste = restantes.get(0);
+                u.getRoles().removeIf(ManagersService::roleDeSociete);
+                reste.getRoles().stream().filter(ManagersService::roleDeSociete).forEach(r -> u.getRoles().add(r));
+                if (reste.getCustomerId() != null) {
+                    u.setCustomerId(reste.getCustomerId());
+                }
+            }
+            users.save(u);
+        });
     }
 
     /** Societe du partenaire principal du serveur ; faux si le principal n'est pas determinable. */

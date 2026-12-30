@@ -18,6 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.logicielpourtous.site.features.auth.CustomUserDetailsService;
 import com.logicielpourtous.site.features.clients.MembresSocieteService.Membre;
 import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
@@ -44,6 +45,7 @@ class MembresSocieteServiceTest {
     @Autowired private UserRepository users;
     @Autowired private RoleRepository roles;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private CustomUserDetailsService detailsService;
     @MockitoBean private IdentiteContrat identite;
 
     private Tenant tenant;
@@ -59,6 +61,10 @@ class MembresSocieteServiceTest {
         societe = societe("MS1");
         gestionnaire = user("g");
         collaborateur = user("c");
+        gestionnaire.getRoles().add(role(GESTIONNAIRE));
+        users.saveAndFlush(gestionnaire);
+        collaborateur.getRoles().add(role(CLIENT));
+        users.saveAndFlush(collaborateur);
         aGestionnaire = appartenance(gestionnaire, tenant, societe, GESTIONNAIRE);
         aCollaborateur = appartenance(collaborateur, tenant, societe, CLIENT);
         session(gestionnaire, tenant, societe);
@@ -278,7 +284,108 @@ class MembresSocieteServiceTest {
         assertThat(inexistante.getMessage()).isEqualTo(etrangere.getMessage());
     }
 
+    // ---- fiche du compte (autorites de session d'un membre a une seule appartenance) ----
+
+    @Test
+    void eleverPuisRetrograderAlignentLesAutoritesDeLaFiche() {
+        service.elever(aCollaborateur.getId());
+        assertThat(autorites(collaborateur)).contains(GESTIONNAIRE).doesNotContain(CLIENT);
+        service.retrograder(aCollaborateur.getId());
+        assertThat(autorites(collaborateur)).contains(CLIENT).doesNotContain(GESTIONNAIRE);
+    }
+
+    @Test
+    void laRetrogradationRetireAussiLesAnciensRolesSansPrefixeDeLaFiche() {
+        service.elever(aCollaborateur.getId());
+        collaborateur.getRoles().clear();
+        collaborateur.getRoles().add(roles.findByName("GESTIONNAIRE").orElseGet(() -> roles.save(new Role("GESTIONNAIRE", "Gestionnaire", "CLIENT"))));
+        users.saveAndFlush(collaborateur);
+        service.retrograder(aCollaborateur.getId());
+        assertThat(autorites(collaborateur)).contains(CLIENT).doesNotContain(GESTIONNAIRE, "GESTIONNAIRE");
+    }
+
+    @Test
+    void retirerDetacheLaFicheDeLaSociete() {
+        Long fiche = 987_654_321L;
+        jdbc.update("UPDATE societes_identites SET fiche_type = 'customers', fiche_id = ? WHERE id = ?", fiche, societe);
+        collaborateur.setCustomerId(fiche);
+        users.saveAndFlush(collaborateur);
+
+        service.retirer(aCollaborateur.getId());
+
+        var charge = (com.logicielpourtous.site.features.auth.CustomUserDetails) detailsService.charger(collaborateur.getEmail(), null);
+        assertThat(charge.getCustomerId()).isNull();
+        assertThat(autorites(collaborateur)).doesNotContain(CLIENT, GESTIONNAIRE);
+    }
+
+    @Test
+    void retirerAlignelaFicheSurLAppartenanceRestante() {
+        Tenant autreTenant = tenant();
+        Long autreSociete = societe("MS5");
+        Appartenance restante = appartenance(collaborateur, autreTenant, autreSociete, GESTIONNAIRE);
+        restante.setCustomerId(555L);
+        appartenances.saveAndFlush(restante);
+        aCollaborateur.setCustomerId(444L);
+        appartenances.saveAndFlush(aCollaborateur);
+        collaborateur.setCustomerId(444L);
+        users.saveAndFlush(collaborateur);
+
+        service.retirer(aCollaborateur.getId());
+
+        var charge = (com.logicielpourtous.site.features.auth.CustomUserDetails) detailsService.charger(collaborateur.getEmail(), null);
+        assertThat(charge.getCustomerId()).isEqualTo(555L);
+        assertThat(autorites(collaborateur)).contains(GESTIONNAIRE).doesNotContain(CLIENT);
+    }
+
+    // ---- comptes reserves ----
+
+    @Test
+    void unAdministrateurDuServeurNEstPasModifiableSurLeMaitre() {
+        Role admin = roles.findByName("ROLE_ADMIN_SERVEUR").orElseGet(() -> roles.save(new Role("ROLE_ADMIN_SERVEUR", "Admin serveur", "ADMIN")));
+        collaborateur.getRoles().add(admin);
+        users.saveAndFlush(collaborateur);
+        verifierRefusPartout(aCollaborateur.getId());
+        assertThat(appartenances.findById(aCollaborateur.getId())).isPresent();
+        assertThat(rolesDe(aCollaborateur)).containsExactly(CLIENT);
+    }
+
+    @Test
+    void unCompteAdministrateurNEstPasModifiable() {
+        Role admin = roles.findByName("ROLE_ADMIN").orElseGet(() -> roles.save(new Role("ROLE_ADMIN", "Admin", "ADMIN")));
+        collaborateur.getRoles().add(admin);
+        users.saveAndFlush(collaborateur);
+        verifierRefusPartout(aCollaborateur.getId());
+        assertThat(rolesDe(aCollaborateur)).containsExactly(CLIENT);
+    }
+
+    // ---- gestionnaires actifs, role principal ----
+
+    @Test
+    void unGestionnaireInactifNeProtegePasLeDernierGestionnaireActif() {
+        service.elever(aCollaborateur.getId());
+        collaborateur.setActive(false);
+        users.saveAndFlush(collaborateur);
+        assertThatThrownBy(() -> service.retrograder(aGestionnaire.getId())).isInstanceOf(DernierManagerException.class);
+        assertThatThrownBy(() -> service.retirer(aGestionnaire.getId())).isInstanceOf(DernierManagerException.class);
+        assertThat(rolesDe(aGestionnaire)).containsExactly(GESTIONNAIRE);
+    }
+
+    @Test
+    void laRetrogradationRetireLeRolePrincipalMaisGardeLeRolePartenaire() {
+        service.elever(aCollaborateur.getId());
+        aGestionnaire.getRoles().add(role("ROLE_GESTIONNAIRE_PRINCIPAL"));
+        aGestionnaire.getRoles().add(role("ROLE_GESTIONNAIRE_PARTENAIRE"));
+        appartenances.saveAndFlush(aGestionnaire);
+        service.retrograder(aGestionnaire.getId());
+        assertThat(rolesDe(aGestionnaire)).containsExactlyInAnyOrder(CLIENT, "ROLE_GESTIONNAIRE_PARTENAIRE");
+    }
+
     // ---- aides ----
+
+    private Set<String> autorites(User u) {
+        return detailsService.charger(u.getEmail(), null).getAuthorities().stream()
+                .map(a -> a.getAuthority()).collect(java.util.stream.Collectors.toSet());
+    }
 
     private void verifierRefusPartout(Long appartenanceId) {
         assertThatThrownBy(() -> service.elever(appartenanceId)).isInstanceOf(AccesMembresRefuseException.class);
