@@ -28,6 +28,7 @@ import com.logicielpourtous.site.support.TenantsDeTest;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import com.logicielpourtous.site.support.ComptesDeTest;
 
 /**
  * Mots de passe et adresses poses par le personnel ou un administrateur depuis l'intranet : refuses pour un compte
@@ -105,7 +106,7 @@ class MotDePasseComptesSsoWebTest {
         p.setFullName("Personnel");
         p.setActive(true);
         p.setRoles(Set.of(new Role(role, role, "ESN")));
-        return new CustomUserDetails(p);
+        return ComptesDeTest.persister(new CustomUserDetails(p));
     }
 
     private static final List<String> ROLES_INTRANET = List.of("ROLE_USER", "ROLE_ADMIN");

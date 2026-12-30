@@ -7,6 +7,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
@@ -169,11 +170,13 @@ class ApparenceControllerTest {
 
     @Test
     void sansIdentifiantDeSession_refuseEtN_ecritRien() throws Exception {
+        // Un administrateur sans compte en base est coupe des le filtre de revalidation (session fermee, renvoi vers la
+        // connexion) : le controleur n'est jamais atteint.
         CustomUserDetails sansId = compte("ADMIN", false);
         mockMvc.perform(post("/admin/apparence/arrondi").param("valeur", "10").with(user(sansId)).with(csrf()))
-                .andExpect(status().isForbidden());
+                .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/login"));
         mockMvc.perform(post("/admin/apparence/reinitialiser").with(user(sansId)).with(csrf()))
-                .andExpect(status().isForbidden());
+                .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/login"));
         assertThat(reglages.count()).isZero();
         assertThat(lignesJournal()).isZero();
     }

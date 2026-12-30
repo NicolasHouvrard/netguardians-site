@@ -20,15 +20,17 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 
 /**
- * Chaine web : les administrateurs federes (comptes ouverts seulement par la connexion unique) ne s'authentifient que
- * par Authelia. Pour toute session portant {@code ROLE_ADMIN}, le compte est relu en base a chaque requete ; s'il est
- * ouvert seulement par la connexion unique (en base ou dans la session), la session n'est gardee que si elle a ete
- * ouverte par Authelia (marqueur {@link CompteUniqueLogoutHandler#COMPTE_UNIQUE}) et si le compte est toujours actif
- * et administrateur. Sinon la session est fermee et la personne renvoyee vers {@code /login}.
+ * Chaine web : revalidation de tous les administrateurs (locaux ou federes). Pour toute session portant
+ * {@code ROLE_ADMIN}, le compte est relu en base a chaque requete (une seule lecture) : la session n'est gardee que si
+ * le compte existe, est actif et detient toujours le role administrateur (fiche ou appartenance active). Un compte
+ * ouvert seulement par la connexion unique (en base ou dans la session) exige en plus une session ouverte par Authelia
+ * (marqueur {@link CompteUniqueLogoutHandler#COMPTE_UNIQUE}). Sinon la session est fermee et la personne renvoyee vers
+ * {@code /login} (401 avec {@code HX-Redirect} pour une requete HTMX).
  * <p>
- * Les autres comptes (dont l'administrateur local de secours) ne sont pas concernes : un compte introuvable ou une
- * erreur de lecture ne ferme que la session d'un compte deja connu comme connexion unique (echec ferme pour eux).
- * Pas un composant Spring : il n'est enregistre que dans la chaine web.
+ * Seul l'echec de lecture (exception) tolere le compte de secours local, pour qu'une panne de la base ne ferme pas la
+ * session qui permet de la diagnostiquer ; un compte de la connexion unique est coupe dans ce cas. Les chemins de
+ * connexion, d'erreur, les statiques et la supervision ne sont jamais filtres. Pas un composant Spring : il n'est
+ * enregistre que dans la chaine web.
  */
 public class RevalidationAdministrateurFiltre extends OncePerRequestFilter {
 
@@ -41,6 +43,12 @@ public class RevalidationAdministrateurFiltre extends OncePerRequestFilter {
     }
 
     @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        return RevalidationAppartenancesFiltre.cheminIgnore(
+                request.getRequestURI().substring(request.getContextPath().length()));
+    }
+
+    @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -50,12 +58,18 @@ public class RevalidationAdministrateurFiltre extends OncePerRequestFilter {
             boolean parAuthelia = session != null
                     && Boolean.TRUE.equals(session.getAttribute(CompteUniqueLogoutHandler.COMPTE_UNIQUE));
             if (!sessionAdmise(compte, parAuthelia)) {
-                log.info("Session d'administrateur fédéré fermée : {}", compte.getUsername());
+                log.info("Session d'administrateur fermée : compte {}", compte.getUserId());
                 if (session != null) {
                     session.invalidate();
                 }
                 SecurityContextHolder.clearContext();
-                response.sendRedirect(request.getContextPath() + "/login");
+                if (request.getHeader("HX-Request") != null) {
+                    response.setHeader("HX-Redirect", request.getContextPath() + "/login");
+                    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                }
+                else {
+                    response.sendRedirect(request.getContextPath() + "/login");
+                }
                 return;
             }
         }
@@ -67,13 +81,13 @@ public class RevalidationAdministrateurFiltre extends OncePerRequestFilter {
         try {
             statut = comptes.trouverParId(compte.getUserId());
         } catch (RuntimeException e) {
-            // Echec ferme pour un compte de la connexion unique ; les autres ne dependent pas de cette lecture.
+            // Echec de lecture : seul le compte de secours local reste servi ; la connexion unique est coupee.
             return !compte.isSsoSeulement();
         }
-        boolean ssoSeulement = compte.isSsoSeulement() || statut.map(StatutCompte::ssoSeulement).orElse(false);
-        if (!ssoSeulement) {
-            return true;
+        // Lecture reussie : le compte doit exister, etre actif et rester administrateur, local ou federe.
+        if (statut.isEmpty() || !statut.get().actif() || !statut.get().administrateur()) {
+            return false;
         }
-        return parAuthelia && statut.map(s -> s.actif() && s.administrateur()).orElse(false);
+        return !(compte.isSsoSeulement() || statut.get().ssoSeulement()) || parAuthelia;
     }
 }

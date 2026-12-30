@@ -31,6 +31,7 @@ import com.logicielpourtous.site.features.commun.WidgetPublicActif;
 import com.logicielpourtous.site.features.commun.WidgetsPublicsPlugins;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.user.User;
+import com.logicielpourtous.site.support.ComptesDeTest;
 
 /**
  * Widgets publics de plugin dans l'éditeur de pages et dans le rendu public. Les plugins sont simulés par un faux
@@ -125,7 +126,7 @@ class WidgetsPluginsPagesTest {
 		u.setActive(true);
 		u.setTenant(tenant);
 		u.setRoles(Set.of(new Role("ADMIN", "ADMIN", "ESN")));
-		return new CustomUserDetails(u);
+		return ComptesDeTest.persister(new CustomUserDetails(u));
 	}
 
 	private static int occurrences(String texte, String motif) {

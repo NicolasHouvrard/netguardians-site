@@ -35,7 +35,8 @@ import jakarta.servlet.http.HttpSession;
  * desactive ou supprime) ou d'echec de lecture (refus ferme), la session est fermee et la personne renvoyee vers
  * {@code /login} (401 avec {@code HX-Redirect} pour une requete HTMX) ; la reconnexion recharge un etat frais.
  * <p>
- * Tout compte identifie est revalide, y compris sans appartenance en session (connexion unique, comptes historiques) :
+ * Les administrateurs (ROLE_ADMIN en session) sont revalides par {@link RevalidationAdministrateurFiltre}, une seule lecture
+ * par requete. Tout compte identifie est revalide, y compris sans appartenance en session (connexion unique, comptes historiques) :
  * sa fiche doit exister (un compte supprime est coupe), etre active et porter les roles de la session. Un principal qui
  * n'est pas un {@link CustomUserDetails} (utilisateur technique, jeton) n'est jamais concerne. Cout : une lecture de
  * la fiche et une des appartenances (avec leurs roles et tenants, en une requete) par requete. Pas un
@@ -69,6 +70,11 @@ public class RevalidationAppartenancesFiltre extends OncePerRequestFilter {
         if (PAGE_RESULTAT_INVITATION.equals(chemin)) {
             return true;
         }
+        return cheminIgnore(chemin);
+    }
+
+    /** Connexion, deconnexion, erreur, statiques et supervision : jamais revalides (pas de boucle de redirection). */
+    static boolean cheminIgnore(String chemin) {
         return CHEMINS_IGNORES.stream().anyMatch(p -> chemin.equals(p) || chemin.startsWith(p + "/")
                 || (p.equals("/favicon") && chemin.startsWith(p)));
     }

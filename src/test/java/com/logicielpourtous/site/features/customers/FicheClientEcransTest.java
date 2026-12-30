@@ -23,6 +23,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import com.logicielpourtous.site.support.ComptesDeTest;
 
 /**
  * Les ecrans de fiche societe (/intra/customers) fonctionnent sans lien vers les modules metier
@@ -58,7 +59,7 @@ class FicheClientEcransTest {
         user.setActive(true);
         user.setTenant(tenant);
         user.setRoles(Set.of(new Role("ADMIN", "Admin", "ESN")));
-        return new CustomUserDetails(user);
+        return ComptesDeTest.persister(new CustomUserDetails(user));
     }
 
     private Customer fiche() {

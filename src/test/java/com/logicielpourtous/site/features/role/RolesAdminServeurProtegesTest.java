@@ -25,6 +25,7 @@ import com.logicielpourtous.site.features.auth.CustomUserDetails;
 import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.user.User;
+import com.logicielpourtous.site.support.ComptesDeTest;
 
 /**
  * Les ecrans de gestion des roles ne permettent ni de creer un role equivalent a ADMIN Serveur, ni de supprimer ce
@@ -148,11 +149,26 @@ class RolesAdminServeurProtegesTest {
         u.setFullName("Appelant");
         u.setActive(true);
         u.setTenant(tenantRepository.save(t));
+        // Le compte est relu en base a chaque requete : sa fiche porte l'administration, mais jamais ROLE_ADMIN_SERVEUR
+        // (le test controle justement qui le detient) ; la copie de session, elle, porte tous les roles voulus.
+        Set<Role> enBase = new HashSet<>();
         Set<Role> ensemble = new HashSet<>();
         for (String r : roles) {
             ensemble.add(new Role(r, r, "ESN"));
+            if (!"ROLE_ADMIN_SERVEUR".equals(r)) {
+                enBase.add(new Role(r, r, "ESN"));
+            }
         }
-        u.setRoles(ensemble);
-        return new CustomUserDetails(u);
+        u.setRoles(enBase);
+        ComptesDeTest.persister(new CustomUserDetails(u));
+        User copie = new User();
+        org.springframework.test.util.ReflectionTestUtils.setField(copie, "id", u.getId());
+        copie.setEmail(u.getEmail());
+        copie.setPassword("test");
+        copie.setFullName("Appelant");
+        copie.setActive(true);
+        copie.setTenant(u.getTenant());
+        copie.setRoles(ensemble);
+        return new CustomUserDetails(copie);
     }
 }

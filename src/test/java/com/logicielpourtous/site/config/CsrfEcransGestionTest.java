@@ -36,6 +36,7 @@ import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.role.RoleRepository;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.support.TenantsDeTest;
+import com.logicielpourtous.site.support.ComptesDeTest;
 
 /**
  * Jeton CSRF des ecrans de gestion, par grande famille d'ecrans : une requete modifiante sans jeton est refusee
@@ -236,7 +237,7 @@ class CsrfEcransGestionTest {
         Customer societe = fiche();
         User u = portalUserService.createExplicit("csrf-" + UUID.randomUUID() + "@exemple.org", "Client csrf",
                 "mot-de-passe", societe.getId(), role).user();
-        return new CustomUserDetails(u);
+        return ComptesDeTest.persister(new CustomUserDetails(u));
     }
 
     private CustomUserDetails admin() {
@@ -252,6 +253,6 @@ class CsrfEcransGestionTest {
         user.setActive(true);
         user.setTenant(tenant);
         user.setRoles(Set.of(new Role("ADMIN", "Admin", "ESN")));
-        return new CustomUserDetails(user);
+        return ComptesDeTest.persister(new CustomUserDetails(user));
     }
 }

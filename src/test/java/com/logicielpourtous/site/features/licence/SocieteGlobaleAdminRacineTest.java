@@ -37,6 +37,7 @@ import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.user.User;
+import com.logicielpourtous.site.support.ComptesDeTest;
 
 /**
  * Ecran de la societe globale : declarer ou activer la racine des partenaires. Le service d'activation est simule
@@ -221,6 +222,6 @@ class SocieteGlobaleAdminRacineTest {
             ensemble.add(new Role(r, r, "ESN"));
         }
         user.setRoles(ensemble);
-        return new CustomUserDetails(user);
+        return ComptesDeTest.persister(new CustomUserDetails(user));
     }
 }

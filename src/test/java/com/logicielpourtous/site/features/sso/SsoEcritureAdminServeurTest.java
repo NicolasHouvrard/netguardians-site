@@ -28,6 +28,7 @@ import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.user.User;
+import com.logicielpourtous.site.support.ComptesDeTest;
 
 /**
  * Ecriture des reglages du compte unique : sur le Maitre elle est reservee au role ADMIN Serveur ; sur les autres
@@ -123,6 +124,6 @@ class SsoEcritureAdminServeurTest {
             ensemble.add(new Role(r, r, "ESN"));
         }
         u.setRoles(ensemble);
-        return new CustomUserDetails(u);
+        return ComptesDeTest.persister(new CustomUserDetails(u));
     }
 }

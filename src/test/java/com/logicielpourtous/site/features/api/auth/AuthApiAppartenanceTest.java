@@ -101,7 +101,7 @@ class AuthApiAppartenanceTest {
         String suffixe = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         alpha = tenant("Societe Alpha " + suffixe, "test_jwt_alpha_" + suffixe);
         beta = tenant("Societe Beta " + suffixe, "test_jwt_beta_" + suffixe);
-        Role admin = role("ADMIN", "ESN");
+        Role admin = role("ROLE_ADMIN", "ESN");
         Role client = role("CLIENT", "CLIENT");
 
         // Personne de deux societes : ADMIN dans Alpha, CLIENT dans Beta.

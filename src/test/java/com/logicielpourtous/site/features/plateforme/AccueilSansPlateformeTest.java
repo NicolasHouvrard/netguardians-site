@@ -31,6 +31,7 @@ import com.logicielpourtous.site.features.role.RoleRepository;
 import com.logicielpourtous.site.features.user.Appartenance;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
+import com.logicielpourtous.site.support.ComptesDeTest;
 
 /**
  * Sans {@code app.plateforme.actif=true}, l'accueil à tuiles existe quand même : c'est l'entrée de l'intranet et de
@@ -146,7 +147,7 @@ class AccueilSansPlateformeTest {
 		u.setRoles(new HashSet<>(Set.of(r)));
 		u = userRepository.saveAndFlush(u);
 		if (!"GESTIONNAIRE".equals(role)) {
-			return new CustomUserDetails(u);
+			return ComptesDeTest.persister(new CustomUserDetails(u));
 		}
 		// Un gestionnaire l'est aussi en base (ecran des membres : droits relus a chaque requete).
 		Long societe = jdbc.queryForObject("INSERT INTO societes_identites (tva, type, proprietaire_tenant_id) "
@@ -159,7 +160,7 @@ class AccueilSansPlateformeTest {
 		a.setRoles(new HashSet<>(Set.of(roleRepository.findByName("ROLE_GESTIONNAIRE")
 			.orElseGet(() -> roleRepository.save(new Role("ROLE_GESTIONNAIRE", "ROLE_GESTIONNAIRE", "CLIENT"))))));
 		a = appartenanceRepository.saveAndFlush(a);
-		return new CustomUserDetails(u, List.of(a), null);
+		return ComptesDeTest.persister(new CustomUserDetails(u, List.of(a), null));
 	}
 
 	@Test

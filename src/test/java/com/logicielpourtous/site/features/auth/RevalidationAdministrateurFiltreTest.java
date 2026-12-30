@@ -3,6 +3,7 @@ package com.logicielpourtous.site.features.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -185,7 +186,7 @@ class RevalidationAdministrateurFiltreTest {
     }
 
     @Test
-    void un_administrateur_local_de_secours_n_est_pas_concerne() throws Exception {
+    void un_administrateur_local_inchange_reste_servi_sans_boucle() throws Exception {
         User admin = adminLocal();
         CustomUserDetails d = ouvrir(admin.getEmail());
         assertThat(d.isSsoSeulement()).isFalse();
@@ -195,5 +196,118 @@ class RevalidationAdministrateurFiltreTest {
         mockMvc.perform(get("/admin/apparence").with(user(d)).session(session)).andExpect(status().isOk());
 
         assertThat(session.isInvalid()).isFalse();
+    }
+
+    // ---- administrateur local : relu en base a chaque requete ----
+
+    private void exigerSessionFermee(CustomUserDetails d, MockHttpSession session) throws Exception {
+        mockMvc.perform(get("/admin/apparence").with(user(d)).session(session))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/login"));
+        assertThat(session.isInvalid()).isTrue();
+    }
+
+    @Test
+    void un_administrateur_local_desactive_apres_connexion_est_coupe_a_la_requete_suivante() throws Exception {
+        User admin = adminLocal();
+        CustomUserDetails d = ouvrir(admin.getEmail());
+        MockHttpSession session = new MockHttpSession();
+        mockMvc.perform(get("/admin/apparence").with(user(d)).session(session)).andExpect(status().isOk());
+
+        admin = userRepository.findById(admin.getId()).orElseThrow();
+        admin.setActive(false);
+        userRepository.saveAndFlush(admin);
+
+        exigerSessionFermee(d, session);
+    }
+
+    @Test
+    void un_administrateur_local_supprime_est_coupe() throws Exception {
+        User admin = adminLocal();
+        CustomUserDetails d = ouvrir(admin.getEmail());
+        userRepository.deleteById(admin.getId());
+        userRepository.flush();
+
+        exigerSessionFermee(d, new MockHttpSession());
+    }
+
+    @Test
+    void un_administrateur_local_retrograde_est_coupe() throws Exception {
+        User admin = adminLocal();
+        CustomUserDetails d = ouvrir(admin.getEmail());
+        admin = userRepository.findById(admin.getId()).orElseThrow();
+        admin.getRoles().clear();
+        admin.getRoles().add(roleRepository.findByName("ROLE_USER").orElseThrow());
+        userRepository.saveAndFlush(admin);
+
+        exigerSessionFermee(d, new MockHttpSession());
+    }
+
+    @Test
+    void la_coupure_d_un_administrateur_local_repond_401_et_hx_redirect_en_htmx() throws Exception {
+        User admin = adminLocal();
+        CustomUserDetails d = ouvrir(admin.getEmail());
+        admin = userRepository.findById(admin.getId()).orElseThrow();
+        admin.setActive(false);
+        userRepository.saveAndFlush(admin);
+        MockHttpSession session = new MockHttpSession();
+
+        mockMvc.perform(get("/admin/apparence").header("HX-Request", "true").with(user(d)).session(session))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("HX-Redirect", "/login"));
+        assertThat(session.isInvalid()).isTrue();
+    }
+
+    @Test
+    void les_chemins_de_connexion_et_les_statiques_ne_bouclent_pas_pour_un_administrateur_coupe() throws Exception {
+        User admin = adminLocal();
+        CustomUserDetails d = ouvrir(admin.getEmail());
+        admin = userRepository.findById(admin.getId()).orElseThrow();
+        admin.setActive(false);
+        userRepository.saveAndFlush(admin);
+
+        for (String chemin : new String[] {"/login", "/error", "/css/inexistant.css", "/actuator/health"}) {
+            MockHttpSession session = new MockHttpSession();
+            mockMvc.perform(get(chemin).with(user(d)).session(session)).andDo(r -> {
+                assertThat(r.getResponse().getHeader("HX-Redirect")).as(chemin).isNull();
+                assertThat(session.isInvalid()).as(chemin).isFalse();
+            });
+        }
+    }
+
+    @Test
+    void une_erreur_de_lecture_ne_tolere_que_le_compte_de_secours_local() throws Exception {
+        ComptesAdministrateurs enPanne = org.mockito.Mockito.mock(ComptesAdministrateurs.class);
+        org.mockito.Mockito.when(enPanne.trouverParId(org.mockito.ArgumentMatchers.anyLong()))
+                .thenThrow(new IllegalStateException("base indisponible"));
+        RevalidationAdministrateurFiltre filtre = new RevalidationAdministrateurFiltre(enPanne);
+
+        User secours = adminLocal();
+        CustomUserDetails local = ouvrir(secours.getEmail());
+        assertThat(servi(filtre, local, new MockHttpSession())).isTrue();
+
+        String email = adresse();
+        comptes.creerAdministrateurSansMotDePasse(email);
+        CustomUserDetails federe = ouvrir(email);
+        assertThat(servi(filtre, federe, sessionAuthelia())).isFalse();
+    }
+
+    /** Vrai si la requete passe la chaine ; faux si le filtre ferme la session. */
+    private static boolean servi(RevalidationAdministrateurFiltre filtre, CustomUserDetails d, MockHttpSession session)
+            throws Exception {
+        var contexte = org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
+        contexte.setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                d, null, d.getAuthorities()));
+        org.springframework.security.core.context.SecurityContextHolder.setContext(contexte);
+        try {
+            var requete = new org.springframework.mock.web.MockHttpServletRequest("GET", "/admin/apparence");
+            requete.setSession(session);
+            var reponse = new org.springframework.mock.web.MockHttpServletResponse();
+            var chaine = new org.springframework.mock.web.MockFilterChain();
+            filtre.doFilter(requete, reponse, chaine);
+            return chaine.getRequest() != null;
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
     }
 }

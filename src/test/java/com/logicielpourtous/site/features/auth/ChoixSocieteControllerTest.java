@@ -89,7 +89,7 @@ class ChoixSocieteControllerTest {
         ficheId = customerRepository.save(fiche).getId();
 
         // Personne enregistree : membre d'Alpha (ADMIN, sans fiche) et de Beta (CLIENT, fiche Dupont).
-        Role admin = role("ADMIN", "ESN");
+        Role admin = role("ROLE_ADMIN", "ESN");
         Role client = role("CLIENT", "CLIENT");
         User u = new User();
         u.setEmail("choix-" + UUID.randomUUID() + "@exemple.fr");
@@ -147,7 +147,7 @@ class ChoixSocieteControllerTest {
     @Test
     void enAttenteDeChoix_libellesClairsAdministrationEtSocietePartenaire() throws Exception {
         // Compte du Maitre : appartenance sans societe (administration) + appartenance avec societe PARTENAIRE+GLOBALE.
-        Role admin = role("ADMIN", "ESN");
+        Role admin = role("ROLE_ADMIN", "ESN");
         Role gest = role("GESTIONNAIRE", "CLIENT");
         User u = new User();
         u.setEmail("maitre-" + UUID.randomUUID() + "@exemple.fr");
@@ -449,7 +449,7 @@ class ChoixSocieteControllerTest {
 
     @Test
     void deuxAdministrations_sontDistinguees_parLeNomDuTenant() throws Exception {
-        Role admin = role("ADMIN", "ESN");
+        Role admin = role("ROLE_ADMIN", "ESN");
         User u = autrePersonne(alpha);
         Long a = enregistrer(u, alpha, null, admin).getId();
         Long b = enregistrer(u, beta, null, admin).getId();

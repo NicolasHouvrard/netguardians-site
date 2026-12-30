@@ -27,6 +27,7 @@ import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.user.User;
+import com.logicielpourtous.site.support.ComptesDeTest;
 
 /** Course de deux designations simultanees : la violation d'unicite devient un message, pas une erreur 500. */
 @SpringBootTest
@@ -62,6 +63,6 @@ class SocieteGlobaleAdminControllerContrainteTest {
         user.setActive(true);
         user.setTenant(tenant);
         user.setRoles(new java.util.HashSet<>(Set.of(new Role("ADMIN", "ADMIN", "ESN"), new Role("ADMIN_SERVEUR", "ADMIN_SERVEUR", "ESN"))));
-        return new CustomUserDetails(user);
+        return ComptesDeTest.persister(new CustomUserDetails(user));
     }
 }

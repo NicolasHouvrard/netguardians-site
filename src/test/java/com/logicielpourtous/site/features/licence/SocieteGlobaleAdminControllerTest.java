@@ -27,6 +27,7 @@ import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.user.User;
+import com.logicielpourtous.site.support.ComptesDeTest;
 
 /** Ecran {@code /intra/licence/societe-globale} : reserve au role ADMIN Serveur, une seule societe globale. */
 @SpringBootTest
@@ -139,6 +140,6 @@ class SocieteGlobaleAdminControllerTest {
             ensemble.add(new Role(r, r, "ESN"));
         }
         user.setRoles(ensemble);
-        return new CustomUserDetails(user);
+        return ComptesDeTest.persister(new CustomUserDetails(user));
     }
 }

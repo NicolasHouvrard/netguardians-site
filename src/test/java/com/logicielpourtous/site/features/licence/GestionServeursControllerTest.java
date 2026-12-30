@@ -38,6 +38,7 @@ import com.logicielpourtous.site.features.customers.Customer;
 import com.logicielpourtous.site.features.customers.CustomerRepository;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.user.User;
+import com.logicielpourtous.site.support.ComptesDeTest;
 
 /**
  * Ecran I-4 {@code /intra/licence/serveurs} : gestion du registre local des {@code
@@ -213,7 +214,7 @@ class GestionServeursControllerTest {
         user.setTenant(tenant);
         user.setRoles(Set.of(new Role("ADMIN", "Admin", "ESN")));
 
-        return new CustomUserDetails(user);
+        return ComptesDeTest.persister(new CustomUserDetails(user));
     }
 
     // ── Step 5 : rôle PARTNER — génération de jeton (LicenceClient de test, pas de vrai HTTP) ──

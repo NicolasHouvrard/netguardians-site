@@ -101,7 +101,7 @@ class SuppressionAtomiqueTest {
         p.setFullName("Personnel");
         p.setActive(true);
         p.setRoles(Set.of(new Role("ROLE_ADMIN", "ROLE_ADMIN", "ESN")));
-        return new CustomUserDetails(p);
+        return ComptesDeTest.persister(new CustomUserDetails(p));
     }
 
     private Throwable supprimerLaFiche() {

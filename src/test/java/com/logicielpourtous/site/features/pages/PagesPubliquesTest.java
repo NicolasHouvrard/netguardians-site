@@ -24,6 +24,7 @@ import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.user.User;
+import com.logicielpourtous.site.support.ComptesDeTest;
 
 /**
  * Le module {@code pages} est le seul CMS public : accueil, plan du site et robots. L'ancienne console
@@ -99,7 +100,7 @@ class PagesPubliquesTest {
 		user.setActive(true);
 		user.setTenant(tenant);
 		user.setRoles(Set.of(new Role("ADMIN", "ADMIN", "ESN")));
-		return new CustomUserDetails(user);
+		return ComptesDeTest.persister(new CustomUserDetails(user));
 	}
 
 }

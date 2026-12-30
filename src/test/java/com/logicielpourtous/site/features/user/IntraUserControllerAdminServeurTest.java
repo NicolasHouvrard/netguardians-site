@@ -28,6 +28,7 @@ import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.role.RoleRepository;
+import com.logicielpourtous.site.support.ComptesDeTest;
 
 /**
  * Le role ADMIN Serveur ne s'accorde que par un detenteur du role, et seulement sur le Maitre ; un simple ROLE_ADMIN
@@ -411,6 +412,6 @@ class IntraUserControllerAdminServeurTest {
             ensemble.add(new Role(r, r, "ESN"));
         }
         u.setRoles(ensemble);
-        return new CustomUserDetails(u);
+        return ComptesDeTest.persister(new CustomUserDetails(u));
     }
 }

@@ -47,6 +47,7 @@ import com.logicielpourtous.site.support.TenantsDeTest;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import com.logicielpourtous.site.support.ComptesDeTest;
 
 /**
  * Comptes ouverts seulement par la connexion unique (administrateurs federes) : aucun mot de passe local ne peut leur
@@ -128,7 +129,7 @@ class ComptesSsoSeulementWebTest {
         a.setFullName("Admin");
         a.setActive(true);
         a.setRoles(Set.of(new Role("ROLE_ADMIN", "ROLE_ADMIN", "ESN")));
-        return new CustomUserDetails(a);
+        return ComptesDeTest.persister(new CustomUserDetails(a));
     }
 
     private String modifierParIntra(Contact c, String nouvelleAdresse) throws Exception {

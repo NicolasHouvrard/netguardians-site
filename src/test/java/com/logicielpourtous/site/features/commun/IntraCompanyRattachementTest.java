@@ -30,6 +30,7 @@ import com.logicielpourtous.site.support.TenantsDeTest;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import com.logicielpourtous.site.support.ComptesDeTest;
 
 /**
  * Page « Société » des reglages : le bloc de rattachement a une fiche client est masque sur le Maitre, la valeur
@@ -139,6 +140,6 @@ class IntraCompanyRattachementTest {
         u.setActive(true);
         u.setTenant(tenant);
         u.setRoles(Set.of(new Role("ROLE_ADMIN", "ROLE_ADMIN", "ESN")));
-        return new CustomUserDetails(u);
+        return ComptesDeTest.persister(new CustomUserDetails(u));
     }
 }

@@ -23,6 +23,7 @@ import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.user.User;
+import com.logicielpourtous.site.support.ComptesDeTest;
 
 /**
  * Routes des modules retirés en vague 1 : absentes (404), routes voisines du socle intactes.
@@ -47,7 +48,7 @@ class ModulesRetiresVague1Test {
         user.setActive(true);
         user.setTenant(tenant);
         user.setRoles(Set.of(new Role("ROLE_" + role, role, "ESN")));
-        return new CustomUserDetails(user);
+        return ComptesDeTest.persister(new CustomUserDetails(user));
     }
 
     @Test

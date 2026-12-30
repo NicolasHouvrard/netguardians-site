@@ -24,6 +24,7 @@ import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.user.User;
+import com.logicielpourtous.site.support.ComptesDeTest;
 
 /**
  * Protection CSRF CIBLEE de la chaine web (session par cookie) : ecrans sensibles de licence et de
@@ -116,6 +117,6 @@ class CsrfCibleTest {
         user.setActive(true);
         user.setTenant(tenant);
         user.setRoles(Set.of(new Role("ADMIN", "Admin", "ESN"), new Role("ADMIN_SERVEUR", "ADMIN Serveur", "ESN")));
-        return new CustomUserDetails(user);
+        return ComptesDeTest.persister(new CustomUserDetails(user));
     }
 }

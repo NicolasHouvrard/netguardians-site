@@ -52,15 +52,11 @@ public final class ComptesDeTest {
 
     /**
      * Enregistre en base le compte d'un principal fabrique (la revalidation de session relit la fiche en base : un
-     * compte qui n'y est pas, ou aux roles differents, est coupe). Les roles de la fiche deviennent ceux du principal ;
+     * compte qui n'y est pas, ou aux roles differents, est coupe ; les administrateurs aussi). Les roles de la fiche deviennent ceux du principal ;
      * un compte sans identifiant est enregistre (l'identifiant est porte par l'objet partage avec le principal).
      * A appeler dans la transaction du test, avant la premiere requete.
      */
     public static <P extends CustomUserDetails> P persister(P principal) {
-        if (principal.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()))) {
-            // Les administrateurs ne sont pas revalides par le filtre d'appartenances : rien a enregistrer.
-            return principal;
-        }
         var ctx = ContexteDeTestCourant.contexte();
         UserRepository users = ctx.getBean(UserRepository.class);
         RoleRepository roles = ctx.getBean(RoleRepository.class);
@@ -71,7 +67,7 @@ public final class ComptesDeTest {
         }
         Set<Role> persistes = new HashSet<>();
         for (Role r : fiche.getRoles()) {
-            persistes.add(roles.findByName(r.getName())
+            persistes.add(roles.findByName(nomEnBase(r.getName()))
                     .orElseGet(() -> creerRole(roles, r)));
         }
         if (fiche.getId() != null) {
@@ -91,6 +87,15 @@ public final class ComptesDeTest {
         users.saveAndFlush(fiche);
         persisterAppartenances(principal, fiche.getId(), roles, ctx.getBean(AppartenanceRepository.class));
         return principal;
+    }
+
+    /**
+     * Les administrateurs sont relus en base a chaque requete (role {@code ROLE_ADMIN} de la fiche) : un role de test
+     * nomme {@code ADMIN} (sans prefixe) est enregistre sous le nom reel du role, que la revalidation reconnait.
+     */
+    private static String nomEnBase(String nom) {
+        return nom != null && "ROLE_ADMIN".equals(com.logicielpourtous.site.features.portal.PortalUserService.nomDeRole(nom))
+                ? "ROLE_ADMIN" : nom;
     }
 
     /** Roles crees par {@link #persister} (a supprimer a la fin d'une classe sans transaction de test). */

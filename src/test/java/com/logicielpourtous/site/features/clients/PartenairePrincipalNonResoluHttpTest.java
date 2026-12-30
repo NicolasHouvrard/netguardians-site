@@ -25,6 +25,7 @@ import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.sdk.IdentiteContrat;
 import com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante;
+import com.logicielpourtous.site.support.ComptesDeTest;
 
 /**
  * Chaine web complete SANS transaction de test (donnees reellement validees, puis nettoyees) : quand le SIREN recu du
@@ -83,6 +84,6 @@ class PartenairePrincipalNonResoluHttpTest {
         u.setFullName("Admin");
         u.setActive(true);
         u.setRoles(Set.of(new Role("ROLE_ADMIN", "ROLE_ADMIN", "ESN")));
-        return new CustomUserDetails(u);
+        return ComptesDeTest.persister(new CustomUserDetails(u));
     }
 }

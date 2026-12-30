@@ -28,7 +28,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.logicielpourtous.site.features.auth.CustomUserDetails;
 import com.logicielpourtous.site.features.commun.ServerRole;
 import com.logicielpourtous.site.features.commun.Tenant;
-import com.logicielpourtous.site.features.role.Role;
+import com.logicielpourtous.site.features.commun.TenantRepository;
+import com.logicielpourtous.site.features.role.RoleRepository;
+import com.logicielpourtous.site.features.user.UserRepository;
+import com.logicielpourtous.site.support.TenantsDeTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import java.util.ArrayList;
+import java.util.List;
 import com.logicielpourtous.site.features.user.User;
 
 /**
@@ -49,11 +55,21 @@ class RevocationConcurrenteTest {
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private PlatformTransactionManager tm;
 
+    @Autowired private UserRepository userRepository;
+    @Autowired private RoleRepository roleRepository;
+    @Autowired private TenantRepository tenantRepository;
+    @Autowired private JdbcTemplate jdbc;
+
     private Long compteId;
     private Long serveurId;
+    private final List<Long> adminsCrees = new ArrayList<>();
+    private final List<Long> tenantsCrees = new ArrayList<>();
 
     @AfterEach
     void nettoyer() {
+        adminsCrees.forEach(userRepository::deleteById);
+        adminsCrees.clear();
+        TenantsDeTest.supprimer(jdbc, tenantsCrees);
         if (serveurId != null) {
             serveurs.deleteById(serveurId);
         }
@@ -187,20 +203,20 @@ class RevocationConcurrenteTest {
         }));
     }
 
-    /** Administrateur de session (tenant non persiste : rien a nettoyer). */
-    private static CustomUserDetails admin() {
-        Tenant tenant = new Tenant();
-        tenant.setName("Test Tenant");
-        tenant.setSchemaName("test_tenant_" + UUID.randomUUID());
+    /**
+     * Administrateur de session : son compte est relu en base a chaque requete, il est donc enregistre (compte et
+     * tenant eventuel retires par {@link #nettoyer}).
+     */
+    private CustomUserDetails admin() {
         User user = new User();
         user.setEmail("rc-test-" + UUID.randomUUID() + "@logicielpourtous.com");
         user.setPassword("test");
         user.setFullName("Test");
         user.setActive(true);
-        user.setTenant(tenant);
-        Set<Role> roles = new HashSet<>();
-        roles.add(new Role("ADMIN", "ADMIN", "ESN"));
-        user.setRoles(roles);
+        user.setTenant(tenantRepository.findById(TenantsDeTest.premier(jdbc, tenantsCrees)).orElseThrow());
+        user.setRoles(new HashSet<>(Set.of(roleRepository.findByName("ROLE_ADMIN").orElseThrow())));
+        user = userRepository.saveAndFlush(user);
+        adminsCrees.add(user.getId());
         return new CustomUserDetails(user);
     }
 

@@ -102,7 +102,7 @@ class WidgetsPluginsSansPlateformeTest {
 		u.setActive(true);
 		u.setTenant(tenant);
 		u.setRoles(Set.of(new Role("ADMIN", "ADMIN", "ESN")));
-		var ed = mvc.perform(get("/intra/pages/" + page.getId() + "/edit").with(user(new CustomUserDetails(u))))
+		var ed = mvc.perform(get("/intra/pages/" + page.getId() + "/edit").with(user(com.logicielpourtous.site.support.ComptesDeTest.persister(new CustomUserDetails(u)))))
 				.andReturn().getResponse();
 		assertThat(ed.getStatus()).isEqualTo(200);
 	}

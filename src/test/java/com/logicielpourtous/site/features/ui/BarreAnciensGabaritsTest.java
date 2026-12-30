@@ -25,6 +25,7 @@ import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.role.RoleRepository;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
+import com.logicielpourtous.site.support.ComptesDeTest;
 
 /** La barre commune greffée sur les quatre anciens gabarits (public, intranet, administration, espace). */
 @SpringBootTest
@@ -182,6 +183,6 @@ class BarreAnciensGabaritsTest {
 		user.setTenant(tenant);
 		Role r = roleRepository.findByName(role).orElseGet(() -> roleRepository.save(new Role(role, role, "ESN")));
 		user.setRoles(new java.util.HashSet<>(Set.of(r)));
-		return new CustomUserDetails(userRepository.saveAndFlush(user));
+		return ComptesDeTest.persister(new CustomUserDetails(userRepository.saveAndFlush(user)));
 	}
 }
