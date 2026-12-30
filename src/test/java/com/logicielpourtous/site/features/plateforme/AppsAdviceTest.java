@@ -287,10 +287,11 @@ class AppsAdviceTest {
 	}
 
 	@Test
-	void tuilesClient_administrateurNAPasDEspaceClient() {
+	void tuilesClient_administrateurNAPasDEspaceClientSaufLaGestionDesMembres() {
 		connecte("ROLE_ADMIN", "ROLE_CLIENT");
 
-		assertThat(apps(navigationAvecPlugins()).tuilesClient()).isEmpty();
+		assertThat(apps(navigationAvecPlugins()).tuilesClient()).extracting(TuileApp::libelle)
+			.containsExactly("Membres");
 	}
 
 	@Test

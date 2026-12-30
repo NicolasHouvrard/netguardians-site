@@ -616,11 +616,14 @@ public class ManagersService {
                 return;
             }
             u.getRoles().removeIf(ManagersService::roleDeSociete);
+            // Roles dedies (principal, partenaire) : recalcules depuis l'appartenance restante, ni perdus ni residuels.
+            u.getRoles().removeIf(ManagersService::roleDedie);
             if (reste == null) {
                 u.setCustomerId(null);
             }
             else {
-                reste.getRoles().stream().filter(ManagersService::roleDeSociete).forEach(r -> u.getRoles().add(r));
+                reste.getRoles().stream().filter(r -> roleDeSociete(r) || roleDedie(r))
+                        .forEach(r -> u.getRoles().add(r));
                 if (!designeRestante) {
                     u.setCustomerId(reste.getCustomerId());
                 }

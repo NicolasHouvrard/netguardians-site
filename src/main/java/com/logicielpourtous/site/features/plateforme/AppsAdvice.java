@@ -233,7 +233,13 @@ public class AppsAdvice {
 			if (tuilesClient == null) {
 				Set<String> roles = rolesCourants();
 				List<TuileApp> liste = new ArrayList<>();
-				if (!roles.contains("ROLE_ADMIN")) {
+				if (roles.contains("ROLE_ADMIN")) {
+					// Pas d'espace client pour un administrateur, hormis la gestion des membres de la societe de sa session
+					// (la page refuse tout compte qui n'en est pas gestionnaire).
+					TUILES_ESPACE.stream().filter(t -> "/espace/membres".equals(t.tuile().url()))
+							.forEach(t -> liste.add(t.tuile()));
+				}
+				else {
 					TUILES_ESPACE.stream().filter(t -> t.roles().stream().anyMatch(roles::contains))
 							.forEach(t -> liste.add(t.tuile()));
 					if (navigation != null) {

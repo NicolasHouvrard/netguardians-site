@@ -283,6 +283,13 @@ public class PortalUserService {
         Appartenance a = managers.ajouterUtilisateur(user.getId(), societeId, rolesSociete);
         a.setCustomerId(customerId);
         appartenanceRepository.save(a);
+        // Un compte a une seule appartenance : sa fiche porte le tenant de l'appartenance (celui de la societe), pas
+        // « le premier tenant de la base », sinon sa session n'aurait pas de societe active.
+        if (a.getTenant() != null && (user.getTenant() == null || !a.getTenant().getId().equals(user.getTenant().getId()))
+                && appartenanceRepository.findByUserIdOrderById(user.getId()).size() == 1) {
+            user.setTenant(a.getTenant());
+            userRepository.save(user);
+        }
         if (a.getRoles().stream().anyMatch(r -> ManagersService.ROLE_MANAGER.equals(r.getName()))
                 && user.getRoles().stream().noneMatch(PortalUserService::estGestionnaire)) {
             user.getRoles().removeIf(r -> r.getName() != null && "ROLE_CLIENT".equals(nomDeRole(r.getName())));

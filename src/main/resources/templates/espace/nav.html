@@ -22,7 +22,7 @@
             <i class="fas fa-handshake me-1"></i>Devenir partenaire
         </a>
     </li>
-    <li class="nav-item" sec:authorize="hasRole('GESTIONNAIRE')">
+    <li class="nav-item" sec:authorize="hasAnyRole('GESTIONNAIRE', 'ADMIN')">
         <a class="nav-link" href="/espace/membres"
            th:classappend="${currentUri != null and currentUri.startsWith('/espace/membres') ? ' active' : ''}">
             <i class="fas fa-users me-1"></i>Membres

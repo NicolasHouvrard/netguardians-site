@@ -100,5 +100,7 @@ class AnciensEcransEspaceRetiresTest {
     void le_menu_de_l_espace_ne_pointe_plus_vers_les_anciennes_pages() throws IOException {
         String nav = Files.readString(Path.of("src/main/resources/templates/espace/nav.html"));
         assertThat(nav).doesNotContain("/espace/accounts").doesNotContain("/espace/team").contains("/espace/membres");
+        // Le lien Membres est aussi offert a un administrateur (connecte comme racine).
+        assertThat(nav).contains("hasAnyRole('GESTIONNAIRE', 'ADMIN')");
     }
 }
