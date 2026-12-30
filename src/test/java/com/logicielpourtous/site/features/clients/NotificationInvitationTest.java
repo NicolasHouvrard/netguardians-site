@@ -108,6 +108,30 @@ class NotificationInvitationTest {
     }
 
     @Test
+    void un_nom_d_inviteur_ou_d_invite_hors_format_de_personne_est_remplace_par_une_formulation_neutre() {
+        compteGoogleActif();
+        invitation.setNom("www.pirate.com");
+
+        notification.envoyer(invitation, JETON, "Dupont", "pirate.example");
+
+        ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
+        verify(google).sendHtmlEmail(any(MailAccount.class), eq(ADRESSE), any(), html.capture());
+        assertThat(html.getValue()).doesNotContain("pirate").contains("Madame, Monsieur").contains("Un membre de la société");
+    }
+
+    @Test
+    void un_nom_de_personne_valide_est_conserve_pour_l_inviteur() {
+        compteGoogleActif();
+        invitation.setNom("Jean-Pierre O'Neil");
+
+        notification.envoyer(invitation, JETON, "Dupont", "Zoë Müller-Łukasiewicz");
+
+        ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
+        verify(google).sendHtmlEmail(any(MailAccount.class), eq(ADRESSE), any(), html.capture());
+        assertThat(html.getValue()).contains("Zoë Müller-Łukasiewicz").contains("Jean-Pierre O&#39;Neil");
+    }
+
+    @Test
     void les_valeurs_hostiles_sont_echappees_dans_le_corps() {
         compteGoogleActif();
 

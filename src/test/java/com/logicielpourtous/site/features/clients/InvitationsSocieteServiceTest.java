@@ -558,6 +558,70 @@ class InvitationsSocieteServiceTest {
         assertThatThrownBy(() -> service.renvoyer(-5L)).isInstanceOf(AccesMembresRefuseException.class);
     }
 
+    // ---- durcissement : tenant et nom ----
+
+    @Test
+    void uneInvitationEnAttenteDUnAutreTenantNEstNiAnnuleeNiRenouveleeNiRemplacee() {
+        String mail = adresse();
+        Tenant autre = tenant();
+        InvitationSociete etrangere = brute(mail, null);
+        etrangere.setTenantId(autre.getId());
+        etrangere.setRole("ROLE_GESTIONNAIRE");
+        etrangere.setDernierEnvoiA(Instant.now().minus(1, ChronoUnit.DAYS));
+        invitations.saveAndFlush(etrangere);
+        String hash = etrangere.getJetonHash();
+
+        // autre role (annulation) puis meme role (renouvellement) : aucun effet, reponse neutre
+        assertThat(service.inviter(mail, "A", RoleInvite.COLLABORATEUR)).isEqualTo(ResultatInvitation.NEUTRE);
+        assertThat(service.inviter(mail, "A", RoleInvite.GESTIONNAIRE)).isEqualTo(ResultatInvitation.NEUTRE);
+
+        InvitationSociete apres = invitations.findById(etrangere.getId()).orElseThrow();
+        assertThat(apres.getEtat()).isEqualTo(InvitationSociete.Etat.EN_ATTENTE);
+        assertThat(apres.getJetonHash()).isEqualTo(hash);
+        assertThat(enAttente()).isEmpty();
+        verify(envoi, never()).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
+    }
+
+    @Test
+    void uneSocieteDUnAutreTenantProprietaireNAcceptePasDInvitation() {
+        jdbc.update("UPDATE societes_identites SET proprietaire_tenant_id = ? WHERE id = ?", tenant().getId(), societe);
+
+        assertThat(service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR)).isEqualTo(ResultatInvitation.NEUTRE);
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM invitation_societe WHERE societe_id = ?", Long.class, societe))
+                .isZero();
+        verify(envoi, never()).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
+    }
+
+    @Test
+    void uneSocieteSansProprietaireAccepteToujoursUneInvitation() {
+        jdbc.update("UPDATE societes_identites SET proprietaire_tenant_id = NULL WHERE id = ?", societe);
+
+        service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR);
+
+        assertThat(enAttente()).hasSize(1);
+        verify(envoi, times(1)).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
+    }
+
+    @Test
+    void unNomHorsFormatDePersonneEstRemplaceParLaSalutationNeutreSansChangerLaReponse() {
+        List<String> noms = List.of("http://exemple.test/x", "Jean / Paul", "Jean: promo", "jean@exemple.test",
+                "A".repeat(61), "www.pirate.com", "pirate.example", "<b>Jean</b>", "Jean\nBcc", "{{acceptUrl}}");
+        for (String nom : noms) {
+            assertThat(service.inviter(adresse(), nom, RoleInvite.COLLABORATEUR)).isEqualTo(ResultatInvitation.NEUTRE);
+        }
+        assertThat(enAttente()).hasSize(noms.size()).allSatisfy(i -> assertThat(i.getNom()).isNull());
+    }
+
+    @Test
+    void unNomDePersonneValideEstConserve() {
+        service.inviter(adresse(), "  Jean-Pierre O'Neil  ", RoleInvite.COLLABORATEUR);
+        service.inviter(adresse(), "Zoë Müller-Łukasiewicz Jr.", RoleInvite.COLLABORATEUR);
+        service.inviter(adresse(), "J. Dupont", RoleInvite.COLLABORATEUR);
+        assertThat(enAttente()).extracting(InvitationSociete::getNom)
+                .containsExactlyInAnyOrder("Jean-Pierre O'Neil", "Zoë Müller-Łukasiewicz Jr.", "J. Dupont");
+    }
+
     // ---- annuler, lister ----
 
     @Test

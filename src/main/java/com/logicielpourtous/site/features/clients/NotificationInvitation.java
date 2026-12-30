@@ -45,9 +45,9 @@ public class NotificationInvitation {
 
             // Valeurs brutes (sujet = texte brut) ; « {{ » neutralise pour qu'une valeur ne soit jamais re-substituee.
             Map<String, String> brut = new HashMap<>();
-            brut.put("fullName", neutraliser(vide(inv.getNom()) ? NOM_NEUTRE : inv.getNom().strip()));
+            brut.put("fullName", neutraliser(NomPersonne.valide(inv.getNom()).orElse(NOM_NEUTRE)));
             brut.put("societe", neutraliser(vide(nomSociete) ? SOCIETE_NEUTRE : nomSociete.strip()));
-            brut.put("inviteur", neutraliser(vide(nomInviteur) ? INVITEUR_NEUTRE : nomInviteur.strip()));
+            brut.put("inviteur", neutraliser(NomPersonne.valide(nomInviteur).orElse(INVITEUR_NEUTRE)));
             brut.put("acceptUrl", lien);
             brut.put("expiresIn", dureeValidite(inv.getExpireA()));
 

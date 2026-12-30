@@ -80,7 +80,6 @@ public class InvitationsSocieteService {
     static final int PLAFOND_PAR_HEURE_ET_INVITEUR = 10;
     static final Duration DELAI_RENVOI = Duration.ofMinutes(15);
     static final Duration VALIDITE = Duration.ofDays(7);
-    private static final int NOM_MAX = 200;
     private static final Logger log = LoggerFactory.getLogger(InvitationsSocieteService.class);
 
     /** Ce qu'il reste a faire hors verrou une fois l'invitation enregistree. */
@@ -454,8 +453,19 @@ public class InvitationsSocieteService {
         if (dejaMembre(s, mail)) {
             return null;
         }
+        // Societe d'un autre tenant : l'invitation ne pourrait jamais etre acceptee, aucun effet.
+        List<Long> proprietaires = jdbc.query("SELECT proprietaire_tenant_id FROM societes_identites WHERE id = ?",
+                (rs, n) -> rs.getObject(1, Long.class), s.societeId());
+        Long proprietaire = proprietaires.isEmpty() ? null : proprietaires.get(0);
+        if (proprietaire != null && !proprietaire.equals(s.tenantId())) {
+            return null;
+        }
         Optional<InvitationSociete> existante = invitations.findBySocieteIdAndEmailAndEtat(s.societeId(), mail,
                 InvitationSociete.Etat.EN_ATTENTE);
+        // Invitation en attente d'un autre tenant pour cette adresse : ni annulee, ni renouvelee, ni remplacee.
+        if (existante.isPresent() && !s.tenantId().equals(existante.get().getTenantId())) {
+            return null;
+        }
         if (existante.isPresent() && role.roleBase.equals(existante.get().getRole())) {
             return renouveler(existante.get().getId(), s, maintenant);
         }
@@ -576,11 +586,8 @@ public class InvitationsSocieteService {
     }
 
     private static String nomPropre(String nom) {
-        if (nom == null || nom.isBlank()) {
-            return null;
-        }
-        String n = nom.strip();
-        return n.length() > NOM_MAX ? n.substring(0, NOM_MAX) : n;
+        // Hors format de personne : aucune erreur visible, la salutation neutre sera utilisee a l'envoi.
+        return NomPersonne.valide(nom).orElse(null);
     }
 
     private static String libelle(String roleBase) {

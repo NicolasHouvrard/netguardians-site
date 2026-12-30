@@ -124,6 +124,11 @@ class EspaceMembresInvitationsTest {
     @Test
     void nomHostileDUneInvitationEstEchappe() throws Exception {
         poster("/espace/membres/inviter", "x@exemple.test", "<script>alert(1)</script>", "COLLABORATEUR", null);
+        // Le nom saisi est ecarte a l'enregistrement ; une ligne deja stockee avec un nom hostile reste echappee a l'affichage.
+        InvitationSociete i = uneInvitation();
+        assertThat(i.getNom()).isNull();
+        i.setNom("<script>alert(1)</script>");
+        invitations.saveAndFlush(i);
 
         String html = page(null);
 
