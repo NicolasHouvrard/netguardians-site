@@ -124,7 +124,7 @@ class AcceptationInvitationAnonymeTest {
     }
 
     @Test
-    void sansJetonCsrfLaPrepartionEstRefusee() throws Exception {
+    void sansJetonCsrfLaPreparationEstRefusee() throws Exception {
         String jeton = invitation(adresse(), Instant.now().plus(Duration.ofDays(7)));
 
         mockMvc.perform(post("/compte/invitation/" + jeton + "/continuer")).andExpect(status().isForbidden());

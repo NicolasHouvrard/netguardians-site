@@ -87,7 +87,8 @@ public class AcceptationInvitationController {
         entetes(response);
         Optional<String> adresse = adresse(auth);
         if (adresse.isEmpty()) {
-            // Sans session : le lien est memorise pour y revenir apres la connexion (compte deja existant), puis mini-ecran
+            // Sans session : le lien est memorise ; apres connexion, un compte sans droit y revient (ComptesSansDroitFiltre), un compte
+            // qui a deja des droits rouvre le lien (sans effet sinon). Puis mini-ecran
             // sans aucune donnee de l'invitation (la creation de l'identite se fait au POST).
             MEMOIRE.saveRequest(requete, response);
             if (!service.ouvrableSansCompte(jeton)) {

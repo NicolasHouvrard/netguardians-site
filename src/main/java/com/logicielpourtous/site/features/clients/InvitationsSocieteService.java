@@ -226,6 +226,11 @@ public class InvitationsSocieteService {
      *         la creation (aucun renseignement sur l'adresse ni sur l'existence d'un compte)
      */
     public boolean ouvrirSansCompte(String jeton) {
+        return ouvrirSansCompte(jeton, Instant.now());
+    }
+
+    /** Comme {@link #ouvrirSansCompte(String)}, a l'instant donne (fin de fenetre testable). */
+    boolean ouvrirSansCompte(String jeton, Instant maintenant) {
         Optional<InvitationSociete> trouvee;
         try {
             trouvee = transactions.execute(etat -> ouvrable(jeton)
@@ -238,23 +243,27 @@ public class InvitationsSocieteService {
             return false;
         }
         InvitationSociete i = trouvee.get();
-        Instant maintenant = Instant.now();
+        String cle = i.getJetonHash();
         if (ouvertures.size() > OUVERTURES_MAX) {
             ouvertures.values().removeIf(t -> t.plus(FENETRE_OUVERTURE).isBefore(maintenant));
         }
-        Instant precedente = ouvertures.putIfAbsent(i.getJetonHash(), maintenant);
-        if (precedente != null) {
-            if (precedente.plus(FENETRE_OUVERTURE).isAfter(maintenant)) {
-                return true;
-            }
-            ouvertures.put(i.getJetonHash(), maintenant);
+        // Prise atomique de la fenetre : un seul appelant l'obtient, y compris apres la fin d'une fenetre precedente.
+        Instant precedente = ouvertures.putIfAbsent(cle, maintenant);
+        if (precedente != null && (precedente.plus(FENETRE_OUVERTURE).isAfter(maintenant)
+                || !ouvertures.replace(cle, precedente, maintenant))) {
+            return true;
         }
+        boolean cree = false;
         try {
-            // Hors transaction : l'annuaire est appele sans verrou de base.
-            creationIdentite.assurer(i.getEmail(), i.getNom());
+            // Hors transaction : l'annuaire est appele sans verrou de base. Le nom garde le format de personne.
+            cree = creationIdentite.assurer(i.getEmail(), NomPersonne.valide(i.getNom()).orElse(null));
         }
         catch (RuntimeException e) {
             log.warn("Identité d'un invité non créée ({})", e.getClass().getSimpleName());
+        }
+        if (!cree) {
+            // Echec : la fenetre est liberee pour permettre un nouvel essai ; la reponse reste la meme.
+            ouvertures.remove(cle, maintenant);
         }
         return true;
     }

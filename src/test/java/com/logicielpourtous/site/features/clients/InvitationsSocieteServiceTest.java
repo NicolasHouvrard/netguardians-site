@@ -608,6 +608,55 @@ class InvitationsSocieteServiceTest {
         assertThat(service.ouvrirSansCompte(jeton2)).isFalse();
     }
 
+    @Test
+    void lAnnuaireEstRappeleApresLaFinDeLaFenetreMaisPasAvant() {
+        String mail = adresse();
+        service.inviter(mail, "Nadia", RoleInvite.COLLABORATEUR);
+        String jeton = jetonDuCourriel(mail);
+        Instant t0 = Instant.now();
+
+        assertThat(service.ouvrirSansCompte(jeton, t0)).isTrue();
+        assertThat(service.ouvrirSansCompte(jeton, t0.plus(InvitationsSocieteService.FENETRE_OUVERTURE).minusSeconds(5)))
+                .isTrue();
+        verify(creationIdentite, times(1)).assurer(eq(mail), any());
+
+        assertThat(service.ouvrirSansCompte(jeton, t0.plus(InvitationsSocieteService.FENETRE_OUVERTURE).plusSeconds(5)))
+                .isTrue();
+        verify(creationIdentite, times(2)).assurer(eq(mail), any());
+    }
+
+    @Test
+    void uneCreationEnEchecLiberelaFenetreEtPeutEtreReessayee() {
+        String mail = adresse();
+        service.inviter(mail, "Nadia", RoleInvite.COLLABORATEUR);
+        String jeton = jetonDuCourriel(mail);
+        Instant t0 = Instant.now();
+        when(creationIdentite.assurer(anyString(), any())).thenReturn(false);
+        assertThat(service.ouvrirSansCompte(jeton, t0)).isTrue();
+        org.mockito.Mockito.doThrow(new IllegalStateException("panne")).when(creationIdentite).assurer(anyString(), any());
+        assertThat(service.ouvrirSansCompte(jeton, t0.plusSeconds(1))).isTrue();
+        org.mockito.Mockito.doReturn(true).when(creationIdentite).assurer(anyString(), any());
+        assertThat(service.ouvrirSansCompte(jeton, t0.plusSeconds(2))).isTrue();
+        // Succes : la fenetre est posee, plus d'appel.
+        assertThat(service.ouvrirSansCompte(jeton, t0.plusSeconds(3))).isTrue();
+
+        verify(creationIdentite, times(3)).assurer(eq(mail), any());
+    }
+
+    @Test
+    void unAncienNomHorsFormatNEstTransmisNiALAnnuaireNiALaFicheLocale() {
+        String mail = adresse();
+        service.inviter(mail, "Nadia", RoleInvite.COLLABORATEUR);
+        String jeton = jetonDuCourriel(mail);
+        InvitationSociete i = enAttente().get(0);
+        i.setNom("Cliquez http://pirate.example/x");
+        invitations.saveAndFlush(i);
+
+        service.ouvrirSansCompte(jeton);
+
+        verify(creationIdentite).assurer(mail, null);
+    }
+
     private String jetonDuCourriel(String mail) {
         ArgumentCaptor<MailTemplateService.RenderedMail> corps = ArgumentCaptor.forClass(MailTemplateService.RenderedMail.class);
         verify(envoi, org.mockito.Mockito.atLeastOnce()).envoyer(eq(mail), corps.capture());

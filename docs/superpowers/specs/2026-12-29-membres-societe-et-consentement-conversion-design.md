@@ -79,8 +79,9 @@ mot de passe fourni (écarté : mot de passe visible, compte actif sans vérific
 
 - Réponse **toujours neutre** à l'inviteur (« Si l'adresse est valide, une invitation a été envoyée »), que l'adresse ait
   déjà un compte ou non : aucun oracle.
-- Adresse sans compte : création d'une identité sans mot de passe (comme le fait déjà le Maître via lldap/Authelia pour
-  une invitation ; la personne définit son mot de passe puis son premier accès active le compte).
+- Adresse sans compte : aucune identité n'est créée à l'envoi. La personne ouvre le lien sans session (mini-écran « Continuer »,
+  sans donnée de l'invitation) et c'est alors que son identité sans mot de passe est créée (comme le fait déjà le Maître via
+  lldap/Authelia) ; elle définit son mot de passe, se connecte avec la même adresse, rouvre le lien et accepte.
 - Adresse avec compte : la personne **accepte** son rattachement à la société par un lien à usage unique (même schéma que
   `RattachementCompte` : jeton 256 bits, empreinte SHA-256 seule stockée, usage unique, expiration, page 404 neutre,
   session avec la même adresse exigée). L'appartenance n'est créée qu'à l'acceptation.
