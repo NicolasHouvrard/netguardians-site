@@ -3,7 +3,6 @@ package com.logicielpourtous.site.features.espace;
 import com.logicielpourtous.site.features.auth.CustomUserDetails;
 import com.logicielpourtous.site.features.clients.FicheSocieteActive;
 import com.logicielpourtous.site.features.customers.*;
-import com.logicielpourtous.site.features.portal.PortalUserService;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -21,7 +20,6 @@ public class EspaceCompanyController {
     private final CustomerRepository   customerRepository;
     private final ContactRepository    contactRepository;
     private final SiteRepository       siteRepository;
-    private final PortalUserService    portalUserService;
     private final EspaceContextService ctx;
     private final ComptesDesContacts   comptes;
     private final SuppressionsClient   suppressions;
@@ -30,7 +28,6 @@ public class EspaceCompanyController {
     public EspaceCompanyController(CustomerRepository customerRepository,
                                    ContactRepository contactRepository,
                                    SiteRepository siteRepository,
-                                   PortalUserService portalUserService,
                                    EspaceContextService ctx,
                                    ComptesDesContacts comptes,
                                    SuppressionsClient suppressions,
@@ -38,7 +35,6 @@ public class EspaceCompanyController {
         this.customerRepository = customerRepository;
         this.contactRepository  = contactRepository;
         this.siteRepository     = siteRepository;
-        this.portalUserService  = portalUserService;
         this.ctx                = ctx;
         this.comptes            = comptes;
         this.suppressions       = suppressions;
@@ -87,38 +83,6 @@ public class EspaceCompanyController {
     }
 
     // ── Contacts ──────────────────────────────────────────────────────────────
-
-    @PostMapping("/contacts")
-    public String addContact(@AuthenticationPrincipal CustomUserDetails userDetails,
-                             HttpSession session,
-                             @RequestParam String firstName,
-                             @RequestParam String lastName,
-                             @RequestParam(required = false) String email,
-                             @RequestParam(required = false) String phone,
-                             @RequestParam(required = false) String position,
-                             RedirectAttributes ra) {
-        Customer customer = ctx.loadCustomer(userDetails, session);
-        Contact contact = new Contact();
-        contact.setFirstName(firstName);
-        contact.setLastName(lastName);
-        contact.setEmail(email);
-        contact.setPhone(phone);
-        contact.setPosition(position);
-        contact.setCustomer(customer);
-        contactRepository.save(contact);
-
-        portalUserService.createForContact(contact, customer.getId(), "CLIENT").ifPresent(r -> {
-            contact.setUserId(r.user().getId());
-            contactRepository.save(contact);
-            ra.addFlashAttribute("successMessage",
-                    firstName + " " + lastName + " ajouté aux contacts et à l'équipe"
-                    + " — mot de passe temporaire : " + r.tempPassword());
-        });
-        if (ra.getFlashAttributes().isEmpty()) {
-            ra.addFlashAttribute("successMessage", firstName + " " + lastName + " ajouté aux contacts.");
-        }
-        return "redirect:/espace/company";
-    }
 
     @PostMapping("/contacts/{cid}/update")
     public String updateContact(@PathVariable Long cid,

@@ -402,7 +402,7 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
         assertThat(apres.getCustomer().getId()).isEqualTo(societe.getId());
     }
 
-    // ---------- Espace client : equipe du gestionnaire ----------
+    // ---------- Espace client : fiche societe du gestionnaire ----------
 
     @Test
     void un_gestionnaire_ne_modifie_ni_ne_supprime_un_compte_interne_lie_a_un_contact() {
@@ -411,15 +411,9 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
         User autre = compte(societe.getId(), "CLIENT", "ROLE_USER");
         Contact contactAutre = contactLie(autre);
 
-        executer(post("/espace/team/contacts/{cid}/update", contact.getId()).param("firstName", "Autre")
+        executer(post("/espace/company/contacts/{cid}/update", contact.getId()).param("firstName", "Autre")
                 .param("lastName", "Nom").param("email", adresse()).with(user(gestionnaire())).with(csrf()));
-        executer(post("/espace/team/contacts/{cid}/promote", contact.getId())
-                .with(user(gestionnaire())).with(csrf()));
-        executer(post("/espace/team/contacts/{cid}/demote", contact.getId())
-                .with(user(gestionnaire())).with(csrf()));
-        executer(post("/espace/team/contacts/{cid}/revoke-access", contact.getId())
-                .with(user(gestionnaire())).with(csrf()));
-        executer(post("/espace/team/contacts/{cid}/delete", contactAutre.getId())
+        executer(post("/espace/company/contacts/{cid}/delete", contactAutre.getId())
                 .with(user(gestionnaire())).with(csrf()));
 
         User apres = relire(accesEsn.getId());
@@ -451,22 +445,20 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
     }
 
     @Test
-    void un_gestionnaire_gere_les_comptes_de_son_equipe() {
+    void un_gestionnaire_modifie_puis_supprime_un_contact_et_son_compte_depuis_la_fiche_societe() {
         User membre = compte(societe.getId(), "CLIENT");
         Contact contact = contactLie(membre);
         String nouvelle = adresse();
 
-        executer(post("/espace/team/contacts/{cid}/update", contact.getId()).param("firstName", "Paul")
+        executer(post("/espace/company/contacts/{cid}/update", contact.getId()).param("firstName", "Paul")
                 .param("lastName", "Durand").param("email", nouvelle).with(user(gestionnaire())).with(csrf()));
-        executer(post("/espace/team/contacts/{cid}/promote", contact.getId())
-                .with(user(gestionnaire())).with(csrf()));
 
         User apres = relire(membre.getId());
         assertThat(apres.getEmail()).isEqualTo(nouvelle);
         assertThat(apres.getFullName()).isEqualTo("Paul Durand");
-        assertThat(roles(apres)).containsExactly("ROLE_GESTIONNAIRE");
+        assertThat(roles(apres)).containsExactly("CLIENT");
 
-        executer(post("/espace/team/contacts/{cid}/delete", contact.getId())
+        executer(post("/espace/company/contacts/{cid}/delete", contact.getId())
                 .with(user(gestionnaire())).with(csrf()));
 
         assertThat(relire(membre.getId())).isNull();
@@ -487,11 +479,9 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
                 .with(user(personnel())).with(csrf()));
         executer(post("/intra/customers/{id}/contacts/{cid}/promote", id, contact.getId())
                 .with(user(personnel())).with(csrf()));
-        executer(post("/espace/team/contacts/{cid}/update", contact.getId()).param("firstName", "Autre")
+        executer(post("/espace/company/contacts/{cid}/update", contact.getId()).param("firstName", "Autre")
                 .param("lastName", "Nom").param("email", adresse()).with(user(gestionnaire())).with(csrf()));
-        executer(post("/espace/team/contacts/{cid}/promote", contact.getId())
-                .with(user(gestionnaire())).with(csrf()));
-        executer(post("/espace/team/contacts/{cid}/delete", contact.getId())
+        executer(post("/espace/company/contacts/{cid}/delete", contact.getId())
                 .with(user(gestionnaire())).with(csrf()));
         executer(post("/intra/customers/{id}/contacts/{cid}/revoke-access", id, contact.getId())
                 .with(user(personnel())).with(csrf()));
@@ -569,17 +559,15 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
                 .with(user(administrateur())).with(csrf()));
         executer(post("/intra/customers/{id}/contacts/{cid}/reset-password", societe.getId(), c1.getId())
                 .param("password", "mot-de-passe-pose").with(user(administrateur())).with(csrf()));
-        executer(post("/espace/team/contacts/{cid}/update", c2.getId()).param("firstName", "Marc")
+        executer(post("/espace/company/contacts/{cid}/update", c2.getId()).param("firstName", "Marc")
                 .param("lastName", "Grand").param("email", adresse2).with(user(gestionnaire())).with(csrf()));
-        executer(post("/espace/team/contacts/{cid}/promote", c2.getId())
-                .with(user(gestionnaire())).with(csrf()));
 
         User apres1 = relire(parPersonnel.getId());
         assertThat(apres1.getEmail()).isEqualTo(adresse1);
         assertThat(apres1.getPassword()).isNotEqualTo(EMPREINTE);
         User apres2 = relire(parGestionnaire.getId());
         assertThat(apres2.getEmail()).isEqualTo(adresse2);
-        assertThat(roles(apres2)).containsExactly("ROLE_GESTIONNAIRE");
+        assertThat(roles(apres2)).containsExactly("CLIENT");
     }
 
     // ---------- Contacts de la fiche de l'adresse ----------

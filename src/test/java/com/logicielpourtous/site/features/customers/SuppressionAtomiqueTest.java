@@ -188,7 +188,7 @@ class SuppressionAtomiqueTest {
         try {
             Throwable erreur = null;
             try {
-                mockMvc.perform(post("/espace/team/contacts/{cid}/delete", contactId)
+                mockMvc.perform(post("/espace/company/contacts/{cid}/delete", contactId)
                         .with(user(ComptesDeTest.persister(new CustomUserDetails(gestionnaire)))).with(csrf()));
             }
             catch (Exception e) {

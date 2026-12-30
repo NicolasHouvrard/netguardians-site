@@ -10,12 +10,6 @@
             <i class="fas fa-user-circle me-1"></i>Mon profil
         </a>
     </li>
-    <li class="nav-item" sec:authorize="hasRole('CLIENT')">
-        <a class="nav-link" href="/espace/accounts"
-           th:classappend="${currentUri != null and currentUri.startsWith('/espace/accounts') ? ' active' : ''}">
-            <i class="fas fa-key me-1"></i>Mes comptes
-        </a>
-    </li>
     <li class="nav-item" sec:authorize="hasRole('GESTIONNAIRE')">
         <a class="nav-link" href="/espace/company"
            th:classappend="${currentUri != null and currentUri.startsWith('/espace/company') ? ' active' : ''}">

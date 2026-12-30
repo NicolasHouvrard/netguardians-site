@@ -25,8 +25,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.logicielpourtous.site.features.auth.CustomUserDetails;
 import com.logicielpourtous.site.features.commun.TenantRepository;
-import com.logicielpourtous.site.features.customers.Contact;
-import com.logicielpourtous.site.features.customers.ContactRepository;
 import com.logicielpourtous.site.features.customers.Customer;
 import com.logicielpourtous.site.features.customers.CustomerRepository;
 import com.logicielpourtous.site.features.portal.PortalUserService;
@@ -37,7 +35,7 @@ import com.logicielpourtous.site.support.ProprietaireFicheDeTest;
 import com.logicielpourtous.site.support.TenantsDeTest;
 
 /**
- * Comptes de portail : seuls les roles CLIENT et GESTIONNAIRE peuvent leur etre donnes, la gestion de l'equipe et de la
+ * Comptes de portail : seuls les roles CLIENT et GESTIONNAIRE peuvent leur etre donnes, la gestion de la
  * societe est reservee au gestionnaire (et a l'administrateur), et un utilisateur garde la main
  * sur son propre profil. Vraie chaine web, transaction annulee en fin de test.
  */
@@ -52,7 +50,6 @@ class RolesComptesPortailWebTest {
     @Autowired private UserRepository userRepository;
     @Autowired private TenantRepository tenantRepository;
     @Autowired private CustomerRepository customerRepository;
-    @Autowired private ContactRepository contactRepository;
     @Autowired private PortalUserService portalUserService;
     @Autowired private JdbcTemplate jdbc;
 
@@ -101,15 +98,6 @@ class RolesComptesPortailWebTest {
                 role);
     }
 
-    private Contact contactSansCompte() {
-        Contact c = new Contact();
-        c.setFirstName("Jean");
-        c.setLastName("Martin");
-        c.setEmail(adresse());
-        c.setCustomer(societe);
-        return contactRepository.saveAndFlush(c);
-    }
-
     /** Statut HTTP de la reponse, ou -1 si la requete a ete rejetee par une exception. */
     private int executer(RequestBuilder requete) {
         try {
@@ -127,87 +115,6 @@ class RolesComptesPortailWebTest {
                 .orElse(Set.of());
     }
 
-    // ---------- Equipe ----------
-
-    @Test
-    void un_client_ne_voit_pas_la_page_equipe() throws Exception {
-        assertThat(executer(get("/espace/team").with(user(client())))).isEqualTo(REFUSE);
-    }
-
-    @Test
-    void un_client_ne_peut_ni_ajouter_ni_ouvrir_d_acces_dans_l_equipe() {
-        String email = adresse();
-        Contact contact = contactSansCompte();
-
-        int ajout = executer(post("/espace/team/add").param("firstName", "A").param("lastName", "B")
-                .param("email", email).param("role", "CLIENT").with(user(client())).with(csrf()));
-        int acces = executer(post("/espace/team/contacts/{cid}/create-access", contact.getId())
-                .param("role", "CLIENT").with(user(client())).with(csrf()));
-
-        assertThat(ajout).isEqualTo(REFUSE);
-        assertThat(acces).isEqualTo(REFUSE);
-        assertThat(userRepository.findByEmail(email)).isEmpty();
-        assertThat(userRepository.findByEmail(contact.getEmail())).isEmpty();
-    }
-
-    @Test
-    void un_client_ne_peut_ni_modifier_ni_supprimer_ni_changer_le_role_d_un_membre() {
-        Contact contact = contactSansCompte();
-        for (String action : new String[] {"update", "revoke-access", "delete", "promote", "demote"}) {
-            int statut = executer(post("/espace/team/contacts/{cid}/" + action, contact.getId())
-                    .param("firstName", "X").param("lastName", "Y")
-                    .with(user(client())).with(csrf()));
-            assertThat(statut).as(action).isEqualTo(REFUSE);
-        }
-        assertThat(contactRepository.findById(contact.getId())).get()
-                .extracting(Contact::getFirstName).isEqualTo("Jean");
-    }
-
-    @Test
-    void un_gestionnaire_ajoute_un_utilisateur_et_un_gestionnaire() {
-        String utilisateur = adresse();
-        String autreGestionnaire = adresse();
-
-        int a = executer(post("/espace/team/add").param("firstName", "U").param("lastName", "Un")
-                .param("email", utilisateur).param("role", "CLIENT").with(user(gestionnaire())).with(csrf()));
-        int b = executer(post("/espace/team/add").param("firstName", "G").param("lastName", "Deux")
-                .param("email", autreGestionnaire).param("role", "GESTIONNAIRE")
-                .with(user(gestionnaire())).with(csrf()));
-
-        assertThat(a).isEqualTo(302);
-        assertThat(b).isEqualTo(302);
-        assertThat(rolesDe(utilisateur)).containsExactly("ROLE_CLIENT");
-        assertThat(rolesDe(autreGestionnaire)).containsExactly("ROLE_GESTIONNAIRE");
-        assertThat(userRepository.findByEmail(utilisateur)).get()
-                .extracting(User::getCustomerId).isEqualTo(societe.getId());
-    }
-
-    @Test
-    void un_gestionnaire_ouvre_un_acces_utilisateur_a_un_contact() {
-        Contact contact = contactSansCompte();
-
-        int statut = executer(post("/espace/team/contacts/{cid}/create-access", contact.getId())
-                .param("role", "CLIENT").with(user(gestionnaire())).with(csrf()));
-
-        assertThat(statut).isEqualTo(302);
-        assertThat(rolesDe(contact.getEmail())).containsExactly("ROLE_CLIENT");
-    }
-
-    @Test
-    void un_gestionnaire_ne_peut_pas_creer_un_compte_avec_un_role_interne() {
-        for (String role : new String[] {"ROLE_ADMIN", "ADMIN", "ROLE_USER", "USER", "COMMERCIAL"}) {
-            String email = adresse();
-            executer(post("/espace/team/add").param("firstName", "A").param("lastName", "B")
-                    .param("email", email).param("role", role).with(user(gestionnaire())).with(csrf()));
-            assertThat(rolesDe(email)).as(role).isSubsetOf("ROLE_CLIENT", "ROLE_GESTIONNAIRE");
-
-            Contact contact = contactSansCompte();
-            executer(post("/espace/team/contacts/{cid}/create-access", contact.getId())
-                    .param("role", role).with(user(gestionnaire())).with(csrf()));
-            assertThat(rolesDe(contact.getEmail())).as(role).isSubsetOf("ROLE_CLIENT", "ROLE_GESTIONNAIRE");
-        }
-    }
-
     // ---------- Societe ----------
 
     @Test
@@ -217,15 +124,11 @@ class RolesComptesPortailWebTest {
         assertThat(executer(get("/espace/company").with(user(client())))).isEqualTo(REFUSE);
         assertThat(executer(post("/espace/company").param("phone", "0102030405")
                 .with(user(client())).with(csrf()))).isEqualTo(REFUSE);
-        String email = adresse();
-        assertThat(executer(post("/espace/company/contacts").param("firstName", "A").param("lastName", "B")
-                .param("email", email).with(user(client())).with(csrf()))).isEqualTo(REFUSE);
         assertThat(executer(post("/espace/company/sites").param("name", "Annexe")
                 .with(user(client())).with(csrf()))).isEqualTo(REFUSE);
 
         assertThat(customerRepository.findById(societe.getId())).get()
                 .extracting(Customer::getPhone).isEqualTo(avant);
-        assertThat(userRepository.findByEmail(email)).isEmpty();
     }
 
     @Test

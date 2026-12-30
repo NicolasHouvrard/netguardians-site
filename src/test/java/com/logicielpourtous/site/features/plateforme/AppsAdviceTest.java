@@ -189,10 +189,9 @@ class AppsAdviceTest {
 	}
 
 	@Test
-	void un_client_recoit_son_profil_et_ses_comptes() {
+	void un_client_recoit_seulement_son_profil() {
 		connecte("ROLE_CLIENT");
-		assertThat(apps(navigationVide()).tuiles()).extracting(TuileApp::libelle)
-			.containsExactly("Mon profil", "Mes comptes");
+		assertThat(apps(navigationVide()).tuiles()).extracting(TuileApp::libelle).containsExactly("Mon profil");
 	}
 
 	@Test
@@ -210,7 +209,7 @@ class AppsAdviceTest {
 		connecte("ROLE_CLIENT");
 
 		assertThat(new AppsAdvice((NavigationService) null, new MockEnvironment()).apps().tuiles())
-			.extracting(TuileApp::libelle).containsExactly("Mon profil", "Mes comptes");
+			.extracting(TuileApp::libelle).containsExactly("Mon profil");
 	}
 
 	@Test
@@ -276,7 +275,7 @@ class AppsAdviceTest {
 
 		List<TuileApp> tuiles = apps(navigationAvecPlugins()).tuilesClient();
 
-		assertThat(tuiles).extracting(TuileApp::libelle).containsExactly("Mon profil", "Mes comptes", "Mes devis");
+		assertThat(tuiles).extracting(TuileApp::libelle).containsExactly("Mon profil", "Mes devis");
 	}
 
 	@Test
@@ -300,9 +299,8 @@ class AppsAdviceTest {
 		NavigationService enEchec = mock(NavigationService.class);
 		when(enEchec.tuilesAutorisees(null)).thenThrow(new IllegalStateException("boum"));
 
-		assertThat(apps(null).tuilesClient()).extracting(TuileApp::libelle).containsExactly("Mon profil", "Mes comptes");
-		assertThat(apps(enEchec).tuilesClient()).extracting(TuileApp::libelle).containsExactly("Mon profil",
-				"Mes comptes");
+		assertThat(apps(null).tuilesClient()).extracting(TuileApp::libelle).containsExactly("Mon profil");
+		assertThat(apps(enEchec).tuilesClient()).extracting(TuileApp::libelle).containsExactly("Mon profil");
 	}
 
 	@Test
@@ -314,7 +312,6 @@ class AppsAdviceTest {
 		apps.tuilesClient();
 
 		assertThat(apps.tuiles()).isEqualTo(avant);
-		assertThat(avant).extracting(TuileApp::libelle).containsExactly("Mes devis", "Clients", "Mon profil",
-				"Mes comptes");
+		assertThat(avant).extracting(TuileApp::libelle).containsExactly("Mes devis", "Clients", "Mon profil");
 	}
 }

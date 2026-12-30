@@ -187,9 +187,9 @@ class CsrfEcransGestionTest {
                 "/intra/menu", "/intra/images", "/intra/images/picker", "/intra/settings/site", "/admin/settings/roles"}) {
             compterJetons(page, admin);
         }
-        // Fiche societe et equipe de l'espace : gestionnaire du portail.
+        // Fiche societe de l'espace : gestionnaire du portail.
         CustomUserDetails client = portail("GESTIONNAIRE");
-        for (String page : new String[] {"/espace/profile", "/espace/company", "/espace/team", "/mon-compte",
+        for (String page : new String[] {"/espace/profile", "/espace/company", "/mon-compte",
                 "/change-password"}) {
             compterJetons(page, client);
         }

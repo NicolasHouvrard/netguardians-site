@@ -58,14 +58,11 @@ class CsrfCibleCheminsTest {
             "POST /intra/images/upload", "POST /intra/images/delete",
             // SiteSettingsController (IntraCompanyController deja couvert)
             "POST /intra/settings/site", "POST /intra/settings/company",
-            // EspaceController, EspaceCompanyController, EspaceProfileController, EspaceTeamController
+            // EspaceController, EspaceCompanyController, EspaceProfileController, EspaceMembresController
             "POST /espace/switch-client", "POST /espace/exit-client", "POST /espace/company",
-            "POST /espace/company/contacts", "POST /espace/company/contacts/1/update",
+            "POST /espace/company/contacts/1/update",
             "POST /espace/company/contacts/1/delete", "POST /espace/company/sites",
-            "POST /espace/company/sites/1/delete", "POST /espace/profile", "POST /espace/team/add",
-            "POST /espace/team/contacts/1/update", "POST /espace/team/contacts/1/create-access",
-            "POST /espace/team/contacts/1/revoke-access", "POST /espace/team/contacts/1/delete",
-            "POST /espace/team/contacts/1/promote", "POST /espace/team/contacts/1/demote",
+            "POST /espace/company/sites/1/delete", "POST /espace/profile",
             "POST /espace/membres/1/elever", "POST /espace/membres/1/retrograder", "POST /espace/membres/1/retirer",
             // AccountController, PasswordChangeController
             "POST /mon-compte/profile", "POST /mon-compte/password", "POST /change-password",
@@ -82,7 +79,7 @@ class CsrfCibleCheminsTest {
             "GET /intra/users", "GET /intra/customers/1", "GET /espace/profile", "GET /mon-compte",
             "GET /change-password", "GET /intra/mail/oauth/google/callback", "GET /intra/mail/oauth/microsoft/callback",
             "GET /intra/mail/accounts/1/auth/google", "GET /intra/mail/personal/auth/google",
-            "HEAD /intra/pages", "OPTIONS /espace/team",
+            "HEAD /intra/pages", "OPTIONS /espace/profile",
             "POST /admin/users", "POST /admin/menu");
 
     @Test

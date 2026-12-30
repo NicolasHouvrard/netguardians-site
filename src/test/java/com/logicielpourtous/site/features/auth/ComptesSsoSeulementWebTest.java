@@ -141,7 +141,7 @@ class ComptesSsoSeulementWebTest {
     private String modifierParEspace(Contact c, String nouvelleAdresse) throws Exception {
         MockHttpSession session = new MockHttpSession();
         session.setAttribute("portalViewClientId", c.getCustomer().getId());
-        return mockMvc.perform(post("/espace/team/contacts/{ct}/update", c.getId())
+        return mockMvc.perform(post("/espace/company/contacts/{ct}/update", c.getId())
                         .param("firstName", "A").param("lastName", "B").param("email", nouvelleAdresse)
                         .session(session).with(user(adminLocal())).with(csrf()))
                 .andReturn().getResponse().getRedirectedUrl();
