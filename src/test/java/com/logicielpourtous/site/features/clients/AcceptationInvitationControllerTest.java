@@ -239,11 +239,36 @@ class AcceptationInvitationControllerTest {
         assertThat(appartenances.findByUserIdAndSocieteId(invite.getId(), societe)).isEmpty();
         assertThat(etatDe(invite.getEmail())).isEqualTo(InvitationSociete.Etat.EN_ATTENTE);
 
-        // Plus de tenant proprietaire.
+        // Proprietaire NULL (le Maitre) mais inviteur membre d'un AUTRE tenant que celui de l'invitation : refus.
         jdbc.update("UPDATE societes_identites SET proprietaire_tenant_id = NULL WHERE id = ?", societe);
+        jdbc.update("UPDATE appartenances SET tenant_id = ? WHERE user_id = ? AND societe_id = ?", autre.getId(),
+                gestionnaire.getId(), societe);
+        em.clear();
         assertThat(corps(post("/compte/invitation/" + jeton + "/accepter").with(user(session)).with(csrf()), 404))
                 .isEqualTo(reference);
+        assertThat(appartenances.findByUserIdAndSocieteId(invite.getId(), societe)).isEmpty();
         assertThat(etatDe(invite.getEmail())).isEqualTo(InvitationSociete.Etat.EN_ATTENTE);
+    }
+
+    @Test
+    void uneSocieteSansTenantProprietaire_estAccepteeAvecLeTenantDeLInvitation() throws Exception {
+        // Client inscrit seul : proprietaire NULL ; l'invite a une fiche dans un AUTRE tenant.
+        Tenant autre = TenantsDeTest.nouveau(tenants);
+        jdbc.update("UPDATE societes_identites SET proprietaire_tenant_id = NULL WHERE id = ?", societe);
+        User invite = creerUser("i");
+        invite.setTenant(autre);
+        users.saveAndFlush(invite);
+        String jeton = invitation(invite.getEmail(), ManagersService.ROLE_CLIENT, Instant.now().plus(Duration.ofDays(7)));
+
+        mockMvc.perform(post("/compte/invitation/" + jeton + "/accepter").with(user(connecte(invite))).with(csrf()))
+                .andExpect(redirectedUrl("/compte/invitation?resultat=acceptee"));
+
+        List<Appartenance> liste = appartenances.findByUserIdAndSocieteId(invite.getId(), societe);
+        assertThat(liste).hasSize(1);
+        assertThat(liste.get(0).getTenant().getId()).isEqualTo(tenant.getId());
+        CustomUserDetails apres = (CustomUserDetails) connecte(invite);
+        assertThat(apres.getTenant().getId()).isEqualTo(tenant.getId());
+        assertThat(apres.nomsDeRolesNormalises()).containsExactly(ManagersService.ROLE_CLIENT);
     }
 
     @Test

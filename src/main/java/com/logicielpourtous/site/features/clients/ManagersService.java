@@ -79,6 +79,16 @@ public class ManagersService {
      */
     @Transactional
     public Appartenance ajouterUtilisateur(Long userId, Long societeId, Set<String> rolesDemandes) {
+        return ajouterUtilisateur(userId, societeId, rolesDemandes, null);
+    }
+
+    /**
+     * Comme {@link #ajouterUtilisateur(Long, Long, Set)}, avec un tenant impose : quand la societe n'a pas de tenant
+     * proprietaire, l'appartenance prend ce tenant (jamais celui de la fiche de la personne) ; quand elle en a un, le
+     * tenant impose doit etre le sien.
+     */
+    @Transactional
+    public Appartenance ajouterUtilisateur(Long userId, Long societeId, Set<String> rolesDemandes, Long tenantImpose) {
         exiger(userId, "L'utilisateur doit etre renseigne.");
         exiger(societeId, "La societe doit etre renseignee.");
         User user = users.findById(userId)
@@ -97,7 +107,7 @@ public class ManagersService {
             rolesAAttribuer.add(role);
         }
         Long proprietaireTenantId = verrouillerSociete(societeId);
-        Tenant tenant = determinerTenant(user, proprietaireTenantId, societeId);
+        Tenant tenant = determinerTenant(user, proprietaireTenantId, societeId, tenantImpose);
 
         List<Appartenance> membres = appartenances.findBySocieteIdOrderById(societeId);
         exigerAjoutSansEffetSurLePerimetrePartenaire(societeId, proprietaireTenantId, membres);
@@ -660,7 +670,14 @@ public class ManagersService {
         return lignes.get(0);
     }
 
-    private Tenant determinerTenant(User user, Long proprietaireTenantId, Long societeId) {
+    private Tenant determinerTenant(User user, Long proprietaireTenantId, Long societeId, Long tenantImpose) {
+        if (tenantImpose != null && proprietaireTenantId != null && !tenantImpose.equals(proprietaireTenantId)) {
+            throw new IllegalStateException("Le tenant impose n'est pas celui de la societe " + societeId + ".");
+        }
+        if (proprietaireTenantId == null && tenantImpose != null) {
+            return tenants.findById(tenantImpose).orElseThrow(() -> new IllegalStateException(
+                    "Le tenant impose pour la societe " + societeId + " est introuvable."));
+        }
         if (proprietaireTenantId != null) {
             return tenants.findById(proprietaireTenantId).orElseThrow(() -> new IllegalStateException(
                     "Le tenant proprietaire de la societe " + societeId + " est introuvable."));

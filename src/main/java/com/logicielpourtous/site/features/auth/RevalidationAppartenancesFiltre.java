@@ -110,12 +110,29 @@ public class RevalidationAppartenancesFiltre extends OncePerRequestFilter {
      * panne de la base ne ferme pas les sessions qui servent a la diagnostiquer.
      */
     private boolean sessionConforme(CustomUserDetails compte, boolean administrateur) {
+        if (compte.getUserId() == null) {
+            return false;
+        }
+        User fiche;
+        List<Appartenance> base;
         try {
-            if (compte.getUserId() == null) {
-                return false;
+            // Phase de LECTURE seule : l'unique cas ou un administrateur local est tolere en cas d'echec.
+            fiche = users.findById(compte.getUserId()).orElse(null);
+            if (fiche != null) {
+                fiche.getRoles().size();
             }
+            base = appartenances.findAvecRolesParUtilisateur(compte.getUserId());
+        }
+        catch (RuntimeException e) {
+            if (administrateur && !compte.isSsoSeulement()) {
+                log.warn("Lecture impossible : session d'administrateur local conservee", e);
+                return true;
+            }
+            log.warn("Revalidation des appartenances impossible : session fermee", e);
+            return false;
+        }
+        try {
             // Compte supprime ou desactive : la session n'est plus valable.
-            User fiche = users.findById(compte.getUserId()).orElse(null);
             if (fiche == null || !fiche.isActive()) {
                 return false;
             }
@@ -123,28 +140,25 @@ public class RevalidationAppartenancesFiltre extends OncePerRequestFilter {
             if (enSession.isEmpty()) {
                 // Session sans appartenance (principal de connexion unique, compte historique) : si la base en donne
                 // plusieurs, un choix de societe serait requis ; sinon seules les roles de la fiche comptent.
-                if (appartenances.findAvecRolesParUtilisateur(compte.getUserId()).size() > 1) {
+                if (base.size() > 1) {
                     return false;
                 }
             }
-            else if (!appartenancesConformes(compte, enSession)) {
+            else if (!appartenancesConformes(compte, enSession, base)) {
                 return false;
             }
             return ficheConforme(compte, fiche);
         }
         catch (RuntimeException e) {
-            if (administrateur && !compte.isSsoSeulement()) {
-                log.warn("Revalidation impossible : session d'administrateur local conservee", e);
-                return true;
-            }
             log.warn("Revalidation des appartenances impossible : session fermee", e);
             return false;
         }
     }
 
-    private boolean appartenancesConformes(CustomUserDetails compte, List<Appartenance> enSession) {
+    private boolean appartenancesConformes(CustomUserDetails compte, List<Appartenance> enSession,
+            List<Appartenance> lues) {
         Map<Long, Appartenance> base = new HashMap<>();
-        for (Appartenance a : appartenances.findAvecRolesParUtilisateur(compte.getUserId())) {
+        for (Appartenance a : lues) {
             base.put(a.getId(), a);
         }
         if (base.size() != enSession.size()) {

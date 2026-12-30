@@ -40,8 +40,8 @@ import com.logicielpourtous.site.features.user.UserRepository;
  * existant, deja membre, identite refusee, plafond atteint, envoi en echec) : aucun renseignement sur l'adresse.
  * Etapes : (1) sous le verrou de la ligne de la societe, une transaction courte controle, compte les plafonds en base
  * et enregistre l'invitation (seule l'empreinte du jeton est conservee) ; (2) hors verrou, l'identite d'une adresse sans
- * compte est creee ; (3) hors verrou, le courriel part ; un echec passe l'invitation a ANNULEE sans le dire a
- * l'inviteur. L'appartenance n'est creee qu'a l'acceptation.
+ * compte est creee ; (3) hors verrou, le courriel part ; un echec laisse l'invitation EN_ATTENTE (elle expire ou
+ * s'annule a la main) sans le dire a l'inviteur. L'appartenance n'est creee qu'a l'acceptation.
  */
 @Service
 @Conditional(SurMaitre.class)
@@ -256,7 +256,11 @@ public class InvitationsSocieteService {
         List<Long> proprietaires = jdbc.query(
                 "SELECT proprietaire_tenant_id FROM societes_identites WHERE id = ? FOR UPDATE",
                 (rs, n) -> rs.getObject(1, Long.class), i.getSocieteId());
-        if (proprietaires.isEmpty() || proprietaires.get(0) == null || !proprietaires.get(0).equals(i.getTenantId())) {
+        // Proprietaire NULL = societe du Maitre (client inscrit seul) : le tenant de l'invitation est alors celui de la
+        // session de l'inviteur, reverifie par inviteurValide ci-dessous. Un proprietaire renseigne doit etre celui de
+        // l'invitation (une societe d'un autre tenant reste refusee).
+        if (proprietaires.isEmpty()
+                || (proprietaires.get(0) != null && !proprietaires.get(0).equals(i.getTenantId()))) {
             return ResultatAcceptation.INTROUVABLE;
         }
         // L'autorite est celle de la societe, mais l'inviteur doit encore etre gestionnaire actif de celle-ci.
@@ -286,7 +290,7 @@ public class InvitationsSocieteService {
             return ResultatAcceptation.INTROUVABLE;
         }
         Appartenance creee = managers.ajouterUtilisateur(invite.getId(), i.getSocieteId(),
-                Set.of(ManagersService.ROLE_CLIENT));
+                Set.of(ManagersService.ROLE_CLIENT), i.getTenantId());
         if (gestionnaire) {
             managers.nommerManager(invite.getId(), i.getSocieteId(), i.getTenantId());
         }

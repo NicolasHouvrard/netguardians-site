@@ -75,7 +75,7 @@ class InvitationAcceptationTest {
         Long invite = utilisateur("i");
         String email = emailDe(invite);
         String jeton = invitation(email, "ROLE_CLIENT");
-        doThrow(new IllegalStateException("echec simule")).when(managers).ajouterUtilisateur(anyLong(), anyLong(), any());
+        doThrow(new IllegalStateException("echec simule")).when(managers).ajouterUtilisateur(anyLong(), anyLong(), any(), anyLong());
 
         assertThat(service.accepter(jeton, email)).isEqualTo(ResultatAcceptation.INTROUVABLE);
 

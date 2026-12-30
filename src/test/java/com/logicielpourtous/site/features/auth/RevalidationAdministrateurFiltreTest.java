@@ -349,6 +349,25 @@ class RevalidationAdministrateurFiltreTest {
         assertThat(servi(filtre, ouvrir(email), sessionAuthelia())).isFalse();
     }
 
+    @Test
+    void une_erreur_hors_lecture_ne_tolere_pas_l_administrateur_local() throws Exception {
+        // La lecture reussit, mais la comparaison echoue (fiche illisible) : refus ferme, meme pour un compte local.
+        var appartenancesVides = org.mockito.Mockito.mock(AppartenanceRepository.class);
+        var usersMock = org.mockito.Mockito.mock(UserRepository.class);
+        User fiche = org.mockito.Mockito.mock(User.class);
+        org.mockito.Mockito.when(fiche.isActive()).thenReturn(true);
+        @SuppressWarnings("unchecked")
+        java.util.Set<com.logicielpourtous.site.features.role.Role> illisible = org.mockito.Mockito.mock(java.util.Set.class);
+        org.mockito.Mockito.when(illisible.iterator()).thenThrow(new IllegalStateException("fiche illisible"));
+        org.mockito.Mockito.when(fiche.getRoles()).thenReturn(illisible);
+        org.mockito.Mockito.when(usersMock.findById(org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(java.util.Optional.of(fiche));
+        RevalidationAppartenancesFiltre filtre = new RevalidationAppartenancesFiltre(appartenancesVides, usersMock);
+
+        CustomUserDetails local = ouvrir(adminLocal().getEmail());
+        assertThat(servi(filtre, local, new MockHttpSession())).isFalse();
+    }
+
     /** Vrai si la requete passe la chaine ; faux si le filtre ferme la session. */
     private static boolean servi(org.springframework.web.filter.OncePerRequestFilter filtre, CustomUserDetails d, MockHttpSession session)
             throws Exception {

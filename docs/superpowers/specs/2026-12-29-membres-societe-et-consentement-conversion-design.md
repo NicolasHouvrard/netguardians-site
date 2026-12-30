@@ -114,7 +114,7 @@ mot de passe fourni (écarté : mot de passe visible, compte actif sans vérific
 - Dernier gestionnaire : refusé par `ManagersService` (`DernierManagerException`), message clair à l'utilisateur.
 - Aucun mot de passe en clair, nulle part (flash, journal, mail).
 - Adresses : comparaison insensible à la casse (`findAllByEmailIgnoreCase`), jamais en clair dans les journaux ; échec
-  d'envoi d'e-mail : le jeton est retiré et l'inviteur reçoit un message neutre.
+  d'envoi d'e-mail : l'invitation reste en attente (elle expire ou s'annule à la main) et l'inviteur reçoit un message neutre.
 - CSRF sur tous les POST, jeton non stocké en clair, usage unique, expiration, réponse 404 identique pour tout jeton
   invalide.
 - Limites de fréquence (inviteur, société, adresse) ; les compteurs en mémoire par instance ne suffisent pas à eux seuls :
