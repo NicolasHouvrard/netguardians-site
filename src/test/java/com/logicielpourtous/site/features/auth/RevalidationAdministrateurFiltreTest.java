@@ -22,6 +22,8 @@ import com.logicielpourtous.site.config.CompteUniqueLogoutHandler;
 import com.logicielpourtous.site.features.commun.ComptesAdministrateurs;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.role.RoleRepository;
+import com.logicielpourtous.site.features.user.Appartenance;
+import com.logicielpourtous.site.features.user.AppartenanceRepository;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
 import com.logicielpourtous.site.support.TenantsDeTest;
@@ -44,6 +46,7 @@ class RevalidationAdministrateurFiltreTest {
     @Autowired private UserRepository userRepository;
     @Autowired private TenantRepository tenantRepository;
     @Autowired private RoleRepository roleRepository;
+    @Autowired private AppartenanceRepository appartenanceRepository;
     @PersistenceContext private EntityManager entityManager;
 
     /** Le code teste rattache les comptes qu'il cree au tenant du serveur : il en faut un, meme sur une base vide. */
@@ -292,8 +295,62 @@ class RevalidationAdministrateurFiltreTest {
         assertThat(servi(filtre, federe, sessionAuthelia())).isFalse();
     }
 
+    @Test
+    void un_administrateur_retrograde_sur_sa_fiche_est_coupe_meme_si_son_appartenance_garde_le_role() throws Exception {
+        User admin = adminLocal();
+        Appartenance a = new Appartenance();
+        a.setUserId(admin.getId());
+        a.setTenant(admin.getTenant());
+        a.setRoles(new java.util.HashSet<>(admin.getRoles()));
+        appartenanceRepository.saveAndFlush(a);
+        CustomUserDetails d = ouvrir(admin.getEmail());
+        MockHttpSession session = new MockHttpSession();
+        mockMvc.perform(get("/admin/apparence").with(user(d)).session(session)).andExpect(status().isOk());
+
+        // Ecran standard des roles : seule la fiche est modifiee.
+        admin = userRepository.findById(admin.getId()).orElseThrow();
+        admin.getRoles().clear();
+        admin.getRoles().add(roleRepository.findByName("ROLE_USER").orElseThrow());
+        userRepository.saveAndFlush(admin);
+
+        exigerSessionFermee(d, session);
+    }
+
+    @Test
+    void un_role_retire_en_base_alors_que_role_admin_reste_ferme_la_session() throws Exception {
+        User admin = adminLocal();
+        admin.getRoles().add(roleRepository.findByName("ROLE_ADMIN_SERVEUR").orElseThrow());
+        userRepository.saveAndFlush(admin);
+        CustomUserDetails d = ouvrir(admin.getEmail());
+        assertThat(d.getAuthorities()).extracting(Object::toString).contains("ROLE_ADMIN_SERVEUR");
+        MockHttpSession session = new MockHttpSession();
+        mockMvc.perform(get("/admin/apparence").with(user(d)).session(session)).andExpect(status().isOk());
+
+        admin = userRepository.findById(admin.getId()).orElseThrow();
+        admin.getRoles().removeIf(r -> "ROLE_ADMIN_SERVEUR".equals(r.getName()));
+        userRepository.saveAndFlush(admin);
+
+        exigerSessionFermee(d, session);
+    }
+
+    @Test
+    void une_panne_de_lecture_des_appartenances_ne_tolere_que_les_administrateurs_locaux() throws Exception {
+        var appartenancesEnPanne = org.mockito.Mockito.mock(AppartenanceRepository.class);
+        var usersEnPanne = org.mockito.Mockito.mock(UserRepository.class);
+        org.mockito.Mockito.when(usersEnPanne.findById(org.mockito.ArgumentMatchers.anyLong()))
+                .thenThrow(new IllegalStateException("base indisponible"));
+        RevalidationAppartenancesFiltre filtre = new RevalidationAppartenancesFiltre(appartenancesEnPanne, usersEnPanne);
+
+        CustomUserDetails local = ouvrir(adminLocal().getEmail());
+        assertThat(servi(filtre, local, new MockHttpSession())).isTrue();
+
+        String email = adresse();
+        comptes.creerAdministrateurSansMotDePasse(email);
+        assertThat(servi(filtre, ouvrir(email), sessionAuthelia())).isFalse();
+    }
+
     /** Vrai si la requete passe la chaine ; faux si le filtre ferme la session. */
-    private static boolean servi(RevalidationAdministrateurFiltre filtre, CustomUserDetails d, MockHttpSession session)
+    private static boolean servi(org.springframework.web.filter.OncePerRequestFilter filtre, CustomUserDetails d, MockHttpSession session)
             throws Exception {
         var contexte = org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
         contexte.setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(

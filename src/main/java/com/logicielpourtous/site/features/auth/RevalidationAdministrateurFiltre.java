@@ -27,8 +27,9 @@ import jakarta.servlet.http.HttpSession;
  * (marqueur {@link CompteUniqueLogoutHandler#COMPTE_UNIQUE}). Sinon la session est fermee et la personne renvoyee vers
  * {@code /login} (401 avec {@code HX-Redirect} pour une requete HTMX).
  * <p>
- * Seul l'echec de lecture (exception) tolere le compte de secours local, pour qu'une panne de la base ne ferme pas la
- * session qui permet de la diagnostiquer ; un compte de la connexion unique est coupe dans ce cas. Les chemins de
+ * Seul l'echec de lecture (exception) tolere les comptes administrateurs locaux (pas ceux de la connexion unique), pour
+ * qu'une panne de la base ne ferme pas les sessions qui permettent de la diagnostiquer. La comparaison des roles, du
+ * tenant et des appartenances de la session avec la base est faite par {@link RevalidationAppartenancesFiltre}. Les chemins de
  * connexion, d'erreur, les statiques et la supervision ne sont jamais filtres. Pas un composant Spring : il n'est
  * enregistre que dans la chaine web.
  */
@@ -81,7 +82,7 @@ public class RevalidationAdministrateurFiltre extends OncePerRequestFilter {
         try {
             statut = comptes.trouverParId(compte.getUserId());
         } catch (RuntimeException e) {
-            // Echec de lecture : seul le compte de secours local reste servi ; la connexion unique est coupee.
+            // Echec de lecture : seuls les administrateurs locaux restent servis ; la connexion unique est coupee.
             return !compte.isSsoSeulement();
         }
         // Lecture reussie : le compte doit exister, etre actif et rester administrateur, local ou federe.

@@ -29,14 +29,14 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 
 /**
- * Chaine web : une session est figee a la connexion. Pour tout compte authentifie non administrateur, ce filtre relit en
+ * Chaine web : une session est figee a la connexion. Pour tout compte authentifie, ce filtre relit en
  * base, a chaque requete, les appartenances de la personne (et la fiche quand c'est elle qui porte les roles de la
  * session) et les compare a ceux de la session. En cas d'ecart (appartenance retiree ou ajoutee, roles changes, compte
  * desactive ou supprime) ou d'echec de lecture (refus ferme), la session est fermee et la personne renvoyee vers
  * {@code /login} (401 avec {@code HX-Redirect} pour une requete HTMX) ; la reconnexion recharge un etat frais.
  * <p>
- * Les administrateurs (ROLE_ADMIN en session) sont revalides par {@link RevalidationAdministrateurFiltre}, une seule lecture
- * par requete. Tout compte identifie est revalide, y compris sans appartenance en session (connexion unique, comptes historiques) :
+ * Les administrateurs sont revalides aussi (memes comparaisons ; {@link RevalidationAdministrateurFiltre} y ajoute le
+ * controle de la connexion unique). Tout compte identifie est revalide, y compris sans appartenance en session (connexion unique, comptes historiques) :
  * sa fiche doit exister (un compte supprime est coupe), etre active et porter les roles de la session. Un principal qui
  * n'est pas un {@link CustomUserDetails} (utilisateur technique, jeton) n'est jamais concerne. Cout : une lecture de
  * la fiche et une des appartenances (avec leurs roles et tenants, en une requete) par requete. Pas un
@@ -84,8 +84,8 @@ public class RevalidationAppartenancesFiltre extends OncePerRequestFilter {
             throws ServletException, IOException {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && auth.getPrincipal() instanceof CustomUserDetails compte
-                && auth.getAuthorities().stream().noneMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()))
-                && !sessionConforme(compte)) {
+                && !sessionConforme(compte, auth.getAuthorities().stream()
+                        .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority())))) {
             log.info("Session fermee : droits ou appartenances du compte {} modifies depuis la connexion", compte.getUserId());
             HttpSession session = request.getSession(false);
             if (session != null) {
@@ -104,8 +104,12 @@ public class RevalidationAppartenancesFiltre extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
-    /** Vrai si l'etat en base correspond a celui de la session ; faux (refus ferme) au moindre doute ou erreur. */
-    private boolean sessionConforme(CustomUserDetails compte) {
+    /**
+     * Vrai si l'etat en base correspond a celui de la session ; faux (refus ferme) au moindre doute ou erreur. Seule
+     * exception : un echec de LECTURE tolere les administrateurs locaux (pas ceux de la connexion unique), pour qu'une
+     * panne de la base ne ferme pas les sessions qui servent a la diagnostiquer.
+     */
+    private boolean sessionConforme(CustomUserDetails compte, boolean administrateur) {
         try {
             if (compte.getUserId() == null) {
                 return false;
@@ -129,6 +133,10 @@ public class RevalidationAppartenancesFiltre extends OncePerRequestFilter {
             return ficheConforme(compte, fiche);
         }
         catch (RuntimeException e) {
+            if (administrateur && !compte.isSsoSeulement()) {
+                log.warn("Revalidation impossible : session d'administrateur local conservee", e);
+                return true;
+            }
             log.warn("Revalidation des appartenances impossible : session fermee", e);
             return false;
         }

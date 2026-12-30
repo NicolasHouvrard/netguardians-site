@@ -49,6 +49,7 @@ class ApparenceControllerTest {
     @Autowired private TenantRepository tenantRepository;
     @Autowired private UserRepository userRepository;
     @Autowired private ThemeService service;
+    @Autowired private ApparenceController controleur;
     @Autowired private ThemeReglageRepository reglages;
     @Autowired private ThemeJournalRepository journal;
     @Autowired private JdbcTemplate jdbc;
@@ -166,6 +167,19 @@ class ApparenceControllerTest {
         List<Long> ids = jdbc.queryForList("SELECT modifie_par FROM theme_journal WHERE cle = 'arrondi' ORDER BY id", Long.class);
         assertThat(ids).hasSize(2).containsOnly(admin.getUserId());
         assertThat(admin.getUserId()).isNotNull().isNotEqualTo(999L);
+    }
+
+    @Test
+    void garde_du_controleur_sans_identifiant_refuse_en_403_et_n_ecrit_rien() {
+        // Appel direct : la garde du controleur reste couverte, meme si le filtre de revalidation coupe avant elle.
+        CustomUserDetails sansId = compte("ADMIN", false);
+        var reponse = new org.springframework.mock.web.MockHttpServletResponse();
+
+        controleur.toutReinitialiser(sansId, null, reponse);
+
+        assertThat(reponse.getStatus()).isEqualTo(403);
+        assertThat(reglages.count()).isZero();
+        assertThat(lignesJournal()).isZero();
     }
 
     @Test

@@ -127,7 +127,7 @@ public final class ComptesDeTest {
                 a.setUserId(userId);
                 Set<Role> persistes = new HashSet<>();
                 for (Role r : a.getRoles()) {
-                    persistes.add(roles.findByName(r.getName()).orElseGet(() -> creerRole(roles, r)));
+                    persistes.add(roles.findByName(nomEnBase(r.getName())).orElseGet(() -> creerRole(roles, r)));
                 }
                 a.setRoles(persistes);
                 appartenances.saveAndFlush(a);

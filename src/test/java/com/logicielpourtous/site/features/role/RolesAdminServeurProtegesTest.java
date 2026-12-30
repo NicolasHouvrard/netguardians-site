@@ -40,6 +40,7 @@ class RolesAdminServeurProtegesTest {
     @Autowired private RoleRepository roleRepository;
     @Autowired private TenantRepository tenantRepository;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private IntraRoleController roleController;
 
     @Test
     void ecranAdminNeCreePasUnRoleEquivalent() throws Exception {
@@ -94,13 +95,29 @@ class RolesAdminServeurProtegesTest {
     }
 
     @Test
-    void unDetenteurSurLeMaitrePeutLeSupprimerQuandPersonneNeLAPas() throws Exception {
+    void unDetenteurEnregistreNeSupprimePasLeRoleTantQuIlLeDetient() throws Exception {
+        // Le detenteur est vraiment enregistre avec le role : il l'utilise lui-meme, la suppression est refusee.
+        CustomUserDetails detenteur = appelant("ROLE_ADMIN", "ROLE_ADMIN_SERVEUR");
+        Role role = roleRepository.findByName("ROLE_ADMIN_SERVEUR").orElseThrow();
+
+        mockMvc.perform(post("/intra/roles/{id}/delete", role.getId()).with(user(detenteur)).with(csrf()))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("errorMessage"));
+
+        assertThat(roleRepository.findByName("ROLE_ADMIN_SERVEUR")).isPresent();
+    }
+
+    @Test
+    void unDetenteurPeutSupprimerLeRoleQuandPersonneNeLaPlusEnBase() throws Exception {
+        // Appel direct du controleur (aucune session web : un compte sans le role en base serait coupe).
         Role role = roleSansDetenteur();
+        var droits = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("x", null,
+                java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"),
+                        new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN_SERVEUR")));
+        var ra = new org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap();
 
-        mockMvc.perform(post("/intra/roles/{id}/delete", role.getId())
-                .with(user(appelant("ROLE_ADMIN", "ROLE_ADMIN_SERVEUR"))).with(csrf()))
-                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("successMessage"));
+        roleController.delete(role.getId(), droits, ra);
 
+        assertThat(ra.getFlashAttributes()).containsKey("successMessage");
         assertThat(roleRepository.findByName("ROLE_ADMIN_SERVEUR")).isEmpty();
     }
 
@@ -113,6 +130,7 @@ class RolesAdminServeurProtegesTest {
         @Autowired private RoleRepository roleRepository;
         @Autowired private TenantRepository tenantRepository;
         @Autowired private JdbcTemplate jdbc;
+    @Autowired private IntraRoleController roleController;
 
         @Test
         void surUnServeurNonMaitreMemeUnDetenteurNeLeSupprimePas() throws Exception {
@@ -149,26 +167,12 @@ class RolesAdminServeurProtegesTest {
         u.setFullName("Appelant");
         u.setActive(true);
         u.setTenant(tenantRepository.save(t));
-        // Le compte est relu en base a chaque requete : sa fiche porte l'administration, mais jamais ROLE_ADMIN_SERVEUR
-        // (le test controle justement qui le detient) ; la copie de session, elle, porte tous les roles voulus.
-        Set<Role> enBase = new HashSet<>();
+        // Le compte est relu en base a chaque requete : sa fiche porte vraiment les roles de la session.
         Set<Role> ensemble = new HashSet<>();
         for (String r : roles) {
             ensemble.add(new Role(r, r, "ESN"));
-            if (!"ROLE_ADMIN_SERVEUR".equals(r)) {
-                enBase.add(new Role(r, r, "ESN"));
-            }
         }
-        u.setRoles(enBase);
-        ComptesDeTest.persister(new CustomUserDetails(u));
-        User copie = new User();
-        org.springframework.test.util.ReflectionTestUtils.setField(copie, "id", u.getId());
-        copie.setEmail(u.getEmail());
-        copie.setPassword("test");
-        copie.setFullName("Appelant");
-        copie.setActive(true);
-        copie.setTenant(u.getTenant());
-        copie.setRoles(ensemble);
-        return new CustomUserDetails(copie);
+        u.setRoles(ensemble);
+        return ComptesDeTest.persister(new CustomUserDetails(u));
     }
 }
