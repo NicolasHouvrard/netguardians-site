@@ -46,6 +46,7 @@ class MembresSocieteServiceTest {
     @Autowired private RoleRepository roles;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private CustomUserDetailsService detailsService;
+    @Autowired private ManagersService managers;
     @MockitoBean private IdentiteContrat identite;
 
     private Tenant tenant;
@@ -364,15 +365,75 @@ class MembresSocieteServiceTest {
     }
 
     @Test
-    void unCompteDeLaFicheDUneAutreSocieteNEstPasModifiable() {
+    void lesAppartenancesDunCompteDeLaFicheDUneAutreSocieteSontGereesSansToucherLaFiche() {
         Long autreSociete = societe("MS7");
         jdbc.update("UPDATE societes_identites SET fiche_type = 'customers', fiche_id = 777 WHERE id = ?", autreSociete);
         collaborateur.setCustomerId(777L);
         users.saveAndFlush(collaborateur);
-        verifierRefusPartout(aCollaborateur.getId());
+
+        service.elever(aCollaborateur.getId());
+        assertThat(rolesDe(aCollaborateur)).containsExactly(GESTIONNAIRE);
+        service.retrograder(aCollaborateur.getId());
         assertThat(rolesDe(aCollaborateur)).containsExactly(CLIENT);
+        service.retirer(aCollaborateur.getId());
+        appartenances.flush();
+        assertThat(appartenances.findById(aCollaborateur.getId())).isEmpty();
+
         var fiche = users.findById(collaborateur.getId()).orElseThrow();
         assertThat(fiche.getCustomerId()).isEqualTo(777L);
+        assertThat(fiche.getRoles()).extracting(Role::getName).containsExactly(CLIENT);
+    }
+
+    @Test
+    void retirerAvecUneAppartenanceRestanteAlignelaFicheSansFicheClientSurLeTenantRestant() {
+        Tenant autreTenant = tenant();
+        appartenance(collaborateur, autreTenant, societe("MS10"), GESTIONNAIRE);
+        service.retirer(aCollaborateur.getId());
+        var fiche = users.findById(collaborateur.getId()).orElseThrow();
+        assertThat(fiche.getCustomerId()).isNull();
+        assertThat(fiche.getTenant().getId()).isEqualTo(autreTenant.getId());
+        assertThat(fiche.getRoles()).extracting(Role::getName).containsExactly(GESTIONNAIRE);
+    }
+
+    @Test
+    void retraitParLAncienneSignatureLaisseIntacteLaFicheDUneAutreSocieteSansAppartenanceRestante() {
+        Long autreSociete = societe("MS8");
+        jdbc.update("UPDATE societes_identites SET fiche_type = 'customers', fiche_id = 888 WHERE id = ?", autreSociete);
+        collaborateur.setCustomerId(888L);
+        users.saveAndFlush(collaborateur);
+
+        managers.retirerUtilisateur(collaborateur.getId(), societe);
+
+        var fiche = users.findById(collaborateur.getId()).orElseThrow();
+        assertThat(fiche.getCustomerId()).isEqualTo(888L);
+        assertThat(fiche.getRoles()).extracting(Role::getName).containsExactly(CLIENT);
+    }
+
+    @Test
+    void retraitParLAncienneSignatureLaisseIntacteLaFicheDUneAutreSocieteAvecUneAppartenanceRestante() {
+        Long autreSociete = societe("MS9");
+        jdbc.update("UPDATE societes_identites SET fiche_type = 'customers', fiche_id = 888 WHERE id = ?", autreSociete);
+        appartenance(collaborateur, tenant(), autreSociete, GESTIONNAIRE);
+        collaborateur.setCustomerId(888L);
+        users.saveAndFlush(collaborateur);
+
+        managers.retirerUtilisateur(collaborateur.getId(), societe);
+
+        var fiche = users.findById(collaborateur.getId()).orElseThrow();
+        assertThat(fiche.getCustomerId()).isEqualTo(888L);
+        assertThat(fiche.getRoles()).extracting(Role::getName).containsExactly(CLIENT);
+    }
+
+    @Test
+    void unCompteAvecFicheClientQuiNeDesignePasLaSocieteResteRetirableSansToucherLaFiche() {
+        // La societe n'a aucun pont fiche_id : la fiche renseignee n'est ni lue comme la sienne ni ecrite.
+        collaborateur.setCustomerId(999L);
+        users.saveAndFlush(collaborateur);
+        service.retirer(aCollaborateur.getId());
+        appartenances.flush();
+        assertThat(appartenances.findById(aCollaborateur.getId())).isEmpty();
+        var fiche = users.findById(collaborateur.getId()).orElseThrow();
+        assertThat(fiche.getCustomerId()).isEqualTo(999L);
         assertThat(fiche.getRoles()).extracting(Role::getName).containsExactly(CLIENT);
     }
 

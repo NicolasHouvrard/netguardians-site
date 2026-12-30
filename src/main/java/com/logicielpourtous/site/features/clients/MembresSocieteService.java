@@ -157,9 +157,6 @@ public class MembresSocieteService {
             return true;
         }
         List<Appartenance> siennes = appartenances.findByUserIdOrderById(u.getId());
-        if (u.getCustomerId() != null && !ficheDeLaSociete(u.getCustomerId(), s.societeId())) {
-            return true;
-        }
         ServerRole serveur;
         try {
             serveur = ServerRole.valueOf(s.roleServeur());
@@ -173,13 +170,6 @@ public class MembresSocieteService {
             return true;
         }
         return !tousRolesAdmis(u.getRoles()) || siennes.stream().anyMatch(x -> !tousRolesAdmis(x.getRoles()));
-    }
-
-    /** Vrai si la fiche client designe la societe de la session (sinon le compte releve d'un autre espace client). */
-    private boolean ficheDeLaSociete(Long customerId, Long societeId) {
-        Integer n = jdbc.queryForObject("SELECT count(*) FROM societes_identites WHERE id = ? "
-                + "AND fiche_type = 'customers' AND fiche_id = ?", Integer.class, societeId, customerId);
-        return n != null && n > 0;
     }
 
     private static boolean tousRolesAdmis(java.util.Collection<Role> roles) {

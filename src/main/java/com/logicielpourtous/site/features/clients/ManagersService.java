@@ -526,42 +526,37 @@ public class ManagersService {
         });
     }
 
-    /**
-     * Apres le retrait d'un membre : sans aucune appartenance restante, la fiche perd ses roles de societe et, si elle
-     * designait la fiche de cette societe, son {@code customer_id} ; avec une seule restante, la fiche reprend les roles
-     * de societe (et la fiche client) de cette appartenance ; avec plusieurs, elle reste intacte.
-     */
-    private boolean ficheDesigne(Long customerId, Long societeId) {
+    /** Vrai si la fiche client {@code customerId} est celle de la societe du registre {@code societeId}. */
+    boolean ficheDesigne(Long customerId, Long societeId) {
         Integer n = jdbc.queryForObject("SELECT count(*) FROM societes_identites WHERE id = ? "
                 + "AND fiche_type = 'customers' AND fiche_id = ?", Integer.class, societeId, customerId);
         return n != null && n > 0;
     }
 
+    /**
+     * Apres le retrait d'un membre, la fiche n'est ecrite que si elle est sans fiche client ou designe la societe quittee
+     * (sinon c'est celle d'un autre espace client : intacte). Sans appartenance restante, elle perd ses roles de societe
+     * et sa fiche client ; avec une seule restante, roles, fiche client et tenant viennent tous de cette appartenance ;
+     * avec plusieurs, elle reste intacte.
+     */
     private void aligneLaFicheApresRetrait(Long userId, Long societeId) {
         List<Appartenance> restantes = appartenances.findByUserIdOrderById(userId);
         if (restantes.size() > 1) {
             return;
         }
         users.findById(userId).ifPresent(u -> {
-            boolean designe = u.getCustomerId() != null && ficheDesigne(u.getCustomerId(), societeId);
+            if (u.getCustomerId() != null && !ficheDesigne(u.getCustomerId(), societeId)) {
+                return;
+            }
             u.getRoles().removeIf(ManagersService::roleDeSociete);
             if (restantes.isEmpty()) {
-                // Sans appartenance, la fiche ne garde aucun role de societe ; elle n'est detachee que si elle designait
-                // la societe quittee (une fiche d'une autre societe reste celle de cet autre espace).
-                if (designe) {
-                    u.setCustomerId(null);
-                }
+                u.setCustomerId(null);
             }
             else {
                 Appartenance reste = restantes.get(0);
                 reste.getRoles().stream().filter(ManagersService::roleDeSociete).forEach(r -> u.getRoles().add(r));
-                if (reste.getCustomerId() != null) {
-                    u.setCustomerId(reste.getCustomerId());
-                }
-                else if (designe) {
-                    u.setCustomerId(null);
-                }
-                if (designe && reste.getTenant() != null) {
+                u.setCustomerId(reste.getCustomerId());
+                if (reste.getTenant() != null) {
                     u.setTenant(reste.getTenant());
                 }
             }
