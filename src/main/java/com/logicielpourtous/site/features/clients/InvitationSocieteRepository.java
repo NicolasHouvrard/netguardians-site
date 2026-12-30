@@ -42,7 +42,7 @@ public interface InvitationSocieteRepository extends JpaRepository<InvitationSoc
     /** Passe a {@code expire} les invitations {@code attente} dont l'echeance est depassee, jeton retire. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Transactional
-    @Query("update InvitationSociete i set i.etat = :expire, i.jetonHash = null "
+    @Query("update InvitationSociete i set i.etat = :expire, i.decideA = :maintenant, i.jetonHash = null "
             + "where i.etat = :attente and i.expireA < :maintenant")
     int expirerAvant(@Param("attente") InvitationSociete.Etat attente, @Param("expire") InvitationSociete.Etat expire,
                      @Param("maintenant") Instant maintenant);

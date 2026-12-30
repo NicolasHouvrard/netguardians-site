@@ -135,6 +135,32 @@ class NotificationInvitationTest {
     }
 
     @Test
+    void des_accolades_imbriquees_ne_reforment_jamais_un_marqueur() {
+        compteGoogleActif();
+
+        notification.envoyer(invitation, JETON, "{{{acceptUrl}}} {{{{expiresIn}}}}", "{{{acceptUrl}}} {{{{expiresIn}}}}");
+
+        ArgumentCaptor<String> sujet = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
+        verify(google).sendHtmlEmail(any(MailAccount.class), eq(ADRESSE), sujet.capture(), html.capture());
+        assertThat(sujet.getValue()).doesNotContain(JETON).doesNotContain("{{");
+        String lien = "https://maitre.exemple.fr/compte/invitation/" + JETON;
+        assertThat(html.getValue().split(java.util.regex.Pattern.quote(lien), -1)).hasSize(3);
+        assertThat(html.getValue()).doesNotContain("{{");
+    }
+
+    @Test
+    void les_retours_a_la_ligne_ne_passent_pas_dans_le_sujet() {
+        compteGoogleActif();
+
+        notification.envoyer(invitation, JETON, "A\r\nBcc: x@y", "B\nC\rD");
+
+        ArgumentCaptor<String> sujet = ArgumentCaptor.forClass(String.class);
+        verify(google).sendHtmlEmail(any(MailAccount.class), eq(ADRESSE), sujet.capture(), any());
+        assertThat(sujet.getValue()).doesNotContain("\r").doesNotContain("\n").contains("A  Bcc: x@y");
+    }
+
+    @Test
     void un_envoi_qui_echoue_renvoie_false_sans_exception_ni_adresse_dans_les_journaux() {
         compteGoogleActif();
         doThrow(new RuntimeException("echec vers " + ADRESSE + " lien " + JETON)).when(google)

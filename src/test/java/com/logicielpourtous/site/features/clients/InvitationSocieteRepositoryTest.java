@@ -159,6 +159,7 @@ class InvitationSocieteRepositoryTest {
         InvitationSociete p = invitations.findById(perimee.getId()).orElseThrow();
         assertThat(p.getEtat()).isEqualTo(InvitationSociete.Etat.EXPIREE);
         assertThat(p.getJetonHash()).isNull();
+        assertThat(p.getDecideA()).isNotNull();
         assertThat(invitations.findById(valide.getId()).orElseThrow().getEtat())
                 .isEqualTo(InvitationSociete.Etat.EN_ATTENTE);
         assertThat(invitations.expirerAvant(InvitationSociete.Etat.EN_ATTENTE, InvitationSociete.Etat.EXPIREE,

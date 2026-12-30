@@ -67,7 +67,12 @@ public class NotificationInvitation {
     }
 
     private static String neutraliser(String s) {
-        return s.replace("{{", "{ {");
+        String r = s.replace('\r', ' ').replace('\n', ' ');
+        // Boucle : « {{{x}}} » redonnerait « {{x}} » apres un seul passage.
+        while (r.contains("{{")) {
+            r = r.replace("{{", "{ {");
+        }
+        return r;
     }
 
     private static boolean vide(String s) {
