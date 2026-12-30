@@ -13,6 +13,10 @@ public enum MailTemplateType {
     DEMANDE_RATTACHEMENT(
             "Demande de rattachement à une société",
             "{{fullName}}, {{societe}}, {{acceptUrl}}, {{expiresIn}}"
+    ),
+    INVITATION_SOCIETE(
+            "Invitation à rejoindre une société",
+            "{{fullName}}, {{societe}}, {{inviteur}}, {{acceptUrl}}, {{expiresIn}}"
     );
 
     public final String label;
