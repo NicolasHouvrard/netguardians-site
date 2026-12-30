@@ -40,7 +40,8 @@ public class MembresSocieteService {
             boolean moi) {
     }
 
-    private record Session(Long userId, Long societeId, Long tenantId, java.util.Set<String> roles, String roleServeur) {
+    /** Session de gestion : partagee avec les services de la societe (invitations). */
+    record Session(Long userId, Long societeId, Long tenantId, java.util.Set<String> roles, String roleServeur) {
     }
 
     private final IdentiteContrat identite;
@@ -103,7 +104,7 @@ public class MembresSocieteService {
         managers.retirerUtilisateur(cible.getUserId(), s.societeId(), s.tenantId());
     }
 
-    private Session session() {
+    Session session() {
         IdentiteCourante id;
         try {
             id = identite.courante();
@@ -118,7 +119,7 @@ public class MembresSocieteService {
     }
 
     /** Verrou de la societe, pris avant toute lecture : les controles ci-dessous voient l'etat serialise. */
-    private void verrouiller(Session s) {
+    void verrouiller(Session s) {
         List<Long> lignes = jdbc.query("SELECT id FROM societes_identites WHERE id = ? FOR UPDATE",
                 (rs, i) -> rs.getLong(1), s.societeId());
         if (lignes.isEmpty()) {
@@ -126,7 +127,7 @@ public class MembresSocieteService {
         }
     }
 
-    private void exigerGestionnaire(Session s) {
+    void exigerGestionnaire(Session s) {
         boolean gestionnaire = appartenances.findByUserIdAndSocieteId(s.userId(), s.societeId()).stream()
                 .anyMatch(a -> dansLeTenant(a, s.tenantId()) && estGestionnaire(a));
         if (!gestionnaire) {

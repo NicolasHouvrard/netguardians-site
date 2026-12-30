@@ -1,0 +1,485 @@
+package com.logicielpourtous.site.features.clients;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.logicielpourtous.site.features.clients.InvitationsSocieteService.InvitationEnAttente;
+import com.logicielpourtous.site.features.clients.InvitationsSocieteService.ResultatInvitation;
+import com.logicielpourtous.site.features.clients.InvitationsSocieteService.RoleInvite;
+import com.logicielpourtous.site.features.commun.CreationIdentiteInvitee;
+import com.logicielpourtous.site.features.commun.Tenant;
+import com.logicielpourtous.site.features.commun.TenantRepository;
+import com.logicielpourtous.site.features.licence.LicenceCles;
+import com.logicielpourtous.site.features.mail.EnvoiMailSysteme;
+import com.logicielpourtous.site.features.mail.MailTemplateService;
+import com.logicielpourtous.site.features.role.Role;
+import com.logicielpourtous.site.features.role.RoleRepository;
+import com.logicielpourtous.site.features.user.Appartenance;
+import com.logicielpourtous.site.features.user.AppartenanceRepository;
+import com.logicielpourtous.site.features.user.User;
+import com.logicielpourtous.site.features.user.UserRepository;
+import com.logicielpourtous.site.sdk.IdentiteContrat;
+import com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante;
+
+/** Invitation d'un membre : reponse toujours neutre, plafonds en base, aucune ligne utilisateur creee par l'invitation. */
+@SpringBootTest
+@Transactional
+@ExtendWith(OutputCaptureExtension.class)
+class InvitationsSocieteServiceTest {
+
+    private static final String GESTIONNAIRE = ManagersService.ROLE_MANAGER;
+    private static final String CLIENT = ManagersService.ROLE_CLIENT;
+
+    @Autowired private InvitationsSocieteService service;
+    @Autowired private InvitationSocieteRepository invitations;
+    @Autowired private AppartenanceRepository appartenances;
+    @Autowired private TenantRepository tenants;
+    @Autowired private UserRepository users;
+    @Autowired private RoleRepository roles;
+    @Autowired private JdbcTemplate jdbc;
+    @MockitoBean private IdentiteContrat identite;
+    @MockitoBean private EnvoiMailSysteme envoi;
+    @MockitoBean private CreationIdentiteInvitee creationIdentite;
+
+    private Tenant tenant;
+    private Long societe;
+    private User gestionnaire;
+    private User collaborateur;
+
+    @BeforeEach
+    void preparer() {
+        tenant = tenant();
+        societe = societe();
+        gestionnaire = user("g");
+        collaborateur = user("c");
+        appartenance(gestionnaire, tenant, societe, GESTIONNAIRE);
+        appartenance(collaborateur, tenant, societe, CLIENT);
+        session(gestionnaire, tenant, societe);
+        when(envoi.envoyer(anyString(), any(MailTemplateService.RenderedMail.class))).thenReturn(true);
+        when(creationIdentite.assurer(anyString(), any())).thenReturn(true);
+    }
+
+    private String adresse() {
+        return "invite-" + UUID.randomUUID() + "@exemple.test";
+    }
+
+    private List<InvitationSociete> enAttente() {
+        return invitations.findBySocieteIdAndTenantIdAndEtatOrderByCreeADesc(societe, tenant.getId(),
+                InvitationSociete.Etat.EN_ATTENTE);
+    }
+
+    // ---- cas nominal ----
+
+    @Test
+    void unGestionnaireInviteEtLeCourrielPartAvecUnJetonDontSeuleLEmpreinteEstStockee() {
+        String mail = adresse();
+
+        ResultatInvitation r = service.inviter(mail.toUpperCase(), "Alice", RoleInvite.GESTIONNAIRE);
+
+        assertThat(r).isEqualTo(ResultatInvitation.NEUTRE);
+        List<InvitationSociete> liste = enAttente();
+        assertThat(liste).hasSize(1);
+        InvitationSociete i = liste.get(0);
+        assertThat(i.getEmail()).isEqualTo(mail);
+        assertThat(i.getRole()).isEqualTo("ROLE_GESTIONNAIRE");
+        assertThat(i.getTenantId()).isEqualTo(tenant.getId());
+        assertThat(i.getInviteParUserId()).isEqualTo(gestionnaire.getId());
+        assertThat(i.getExpireA()).isBetween(Instant.now().plus(6, ChronoUnit.DAYS), Instant.now().plus(8, ChronoUnit.DAYS));
+        ArgumentCaptor<MailTemplateService.RenderedMail> corps = ArgumentCaptor.forClass(MailTemplateService.RenderedMail.class);
+        verify(envoi).envoyer(eq(mail), corps.capture());
+        String html = corps.getValue().html();
+        String jeton = html.substring(html.indexOf("/compte/invitation/") + "/compte/invitation/".length());
+        jeton = jeton.substring(0, jeton.indexOf('"'));
+        assertThat(LicenceCles.hash(jeton)).isEqualTo(i.getJetonHash());
+        assertThat(i.getJetonHash()).isNotEqualTo(jeton);
+    }
+
+    @Test
+    void lesRolesInvitablesCorrespondentALaListeFermee() {
+        service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR);
+        assertThat(enAttente()).extracting(InvitationSociete::getRole).containsExactly("ROLE_CLIENT");
+        assertThat(RoleInvite.values()).hasSize(2);
+    }
+
+    @Test
+    void inviterNeCreeNiUtilisateurNiAppartenance() {
+        long u = jdbc.queryForObject("SELECT count(*) FROM users", Long.class);
+        long a = jdbc.queryForObject("SELECT count(*) FROM appartenances", Long.class);
+        service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Long.class)).isEqualTo(u);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM appartenances", Long.class)).isEqualTo(a);
+    }
+
+    // ---- reponse identique ----
+
+    @Test
+    void laReponseEstIdentiqueDansTousLesCas() {
+        // adresse inconnue
+        ResultatInvitation inconnue = service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR);
+        // compte existant
+        User existant = user("e");
+        ResultatInvitation compte = service.inviter(existant.getEmail(), "E", RoleInvite.COLLABORATEUR);
+        // deja membre
+        ResultatInvitation membre = service.inviter(collaborateur.getEmail(), "C", RoleInvite.GESTIONNAIRE);
+        // identite refusee (administrateur federe, compte reserve, bloquee, annuaire indisponible)
+        when(creationIdentite.assurer(anyString(), any())).thenReturn(false);
+        ResultatInvitation refusee = service.inviter(adresse(), "R", RoleInvite.COLLABORATEUR);
+        // echec d'envoi
+        when(creationIdentite.assurer(anyString(), any())).thenReturn(true);
+        when(envoi.envoyer(anyString(), any(MailTemplateService.RenderedMail.class))).thenReturn(false);
+        ResultatInvitation echec = service.inviter(adresse(), "F", RoleInvite.COLLABORATEUR);
+        // adresse invalide
+        ResultatInvitation invalide = service.inviter("pas une adresse", "X", RoleInvite.COLLABORATEUR);
+
+        assertThat(List.of(compte, membre, refusee, echec, invalide)).containsOnly(inconnue);
+        assertThat(inconnue).isEqualTo(ResultatInvitation.NEUTRE);
+    }
+
+    @Test
+    void uneAdresseDejaMembreNeCreeAucuneInvitationNiCourriel() {
+        service.inviter(collaborateur.getEmail().toUpperCase(), "C", RoleInvite.GESTIONNAIRE);
+        assertThat(enAttente()).isEmpty();
+        verify(envoi, never()).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
+    }
+
+    @Test
+    void unMembreDunAutreTenantDeLaMemeSocieteEstInvitable() {
+        Tenant autre = tenant();
+        User partenaire = user("p");
+        appartenance(partenaire, autre, societe, GESTIONNAIRE);
+        service.inviter(partenaire.getEmail(), "P", RoleInvite.COLLABORATEUR);
+        assertThat(enAttente()).hasSize(1);
+    }
+
+    @Test
+    void uneAdresseSansCompteEtRefuseeParLIdentiteNeLaisseAucuneInvitationEnAttenteNiCourriel() {
+        when(creationIdentite.assurer(anyString(), any())).thenReturn(false);
+        service.inviter(adresse(), "R", RoleInvite.COLLABORATEUR);
+        assertThat(enAttente()).isEmpty();
+        verify(envoi, never()).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
+        assertThat(invitations.findAll()).allMatch(i -> i.getEtat() == InvitationSociete.Etat.ANNULEE
+                && i.getJetonHash() == null);
+    }
+
+    @Test
+    void uneAdresseAvecCompteNAppellePasLaCreationDIdentite() {
+        User existant = user("e");
+        service.inviter(existant.getEmail(), "E", RoleInvite.COLLABORATEUR);
+        verify(creationIdentite, never()).assurer(anyString(), any());
+        assertThat(enAttente()).hasSize(1);
+    }
+
+    @Test
+    void uneAdresseSansCompteAppelleLaCreationDIdentiteAvantLEnvoi() {
+        String mail = adresse();
+        service.inviter(mail, "Alice", RoleInvite.COLLABORATEUR);
+        var ordre = org.mockito.Mockito.inOrder(creationIdentite, envoi);
+        ordre.verify(creationIdentite).assurer(eq(mail), eq("Alice"));
+        ordre.verify(envoi).envoyer(eq(mail), any(MailTemplateService.RenderedMail.class));
+    }
+
+    @Test
+    void unEchecDEnvoiAnnuleLInvitationEtRetireLeJeton() {
+        when(envoi.envoyer(anyString(), any(MailTemplateService.RenderedMail.class))).thenReturn(false);
+        service.inviter(adresse(), "F", RoleInvite.COLLABORATEUR);
+        assertThat(enAttente()).isEmpty();
+        List<InvitationSociete> toutes = invitations.findAll();
+        assertThat(toutes).hasSize(1);
+        assertThat(toutes.get(0).getEtat()).isEqualTo(InvitationSociete.Etat.ANNULEE);
+        assertThat(toutes.get(0).getJetonHash()).isNull();
+    }
+
+    // ---- droits ----
+
+    @Test
+    void unCollaborateurSimpleEstRefuse() {
+        session(collaborateur, tenant, societe);
+        assertThatThrownBy(() -> service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR))
+                .isInstanceOf(AccesMembresRefuseException.class);
+        assertThatThrownBy(() -> service.enAttente()).isInstanceOf(AccesMembresRefuseException.class);
+        assertThatThrownBy(() -> service.annuler(1L)).isInstanceOf(AccesMembresRefuseException.class);
+        assertThatThrownBy(() -> service.renvoyer(1L)).isInstanceOf(AccesMembresRefuseException.class);
+    }
+
+    @Test
+    void uneSessionSansSocieteActiveEstRefusee() {
+        when(identite.courante()).thenReturn(new IdentiteCourante(gestionnaire.getId(), Set.of(), null, tenant.getId(), "MASTER"));
+        assertThatThrownBy(() -> service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR))
+                .isInstanceOf(AccesMembresRefuseException.class);
+    }
+
+    @Test
+    void unGestionnaireDUneAutreSocieteNePeutPasInviterDansCelleCi() {
+        Long autre = societe();
+        User etranger = user("x");
+        appartenance(etranger, tenant, autre, GESTIONNAIRE);
+        // session pretendant la societe 'societe' : il n'y est pas gestionnaire
+        session(etranger, tenant, societe);
+        assertThatThrownBy(() -> service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR))
+                .isInstanceOf(AccesMembresRefuseException.class);
+        assertThat(enAttente()).isEmpty();
+    }
+
+    // ---- plafonds ----
+
+    @Test
+    void auPlusVingtInvitationsEnAttenteParSociete() {
+        for (int i = 0; i < 20; i++) {
+            InvitationSociete inv = brute(adresse(), null);
+            invitations.saveAndFlush(inv);
+        }
+        service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR);
+        assertThat(enAttente()).hasSize(20);
+        verify(envoi, never()).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
+    }
+
+    @Test
+    void auPlusDixInvitationsParHeureEtParInviteur() {
+        for (int i = 0; i < 12; i++) {
+            assertThat(service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR)).isEqualTo(ResultatInvitation.NEUTRE);
+        }
+        assertThat(enAttente()).hasSize(10);
+        verify(envoi, times(10)).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
+    }
+
+    @Test
+    void lePlafondHoraireNeCompteQueLesInvitationsRecentes() {
+        for (int i = 0; i < 10; i++) {
+            service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR);
+        }
+        jdbc.update("UPDATE invitation_societe SET cree_a = now() - interval '2 hours' WHERE societe_id = ?", societe);
+        service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR);
+        assertThat(enAttente()).hasSize(11);
+    }
+
+    // ---- doublons, renvoi ----
+
+    @Test
+    void uneSecondeInvitationVersLaMemeAdresseNeRenvoieRienAvantLeDelai() {
+        String mail = adresse();
+        service.inviter(mail, "A", RoleInvite.COLLABORATEUR);
+        String hash = enAttente().get(0).getJetonHash();
+
+        service.inviter(mail.toUpperCase(), "A", RoleInvite.COLLABORATEUR);
+
+        assertThat(enAttente()).hasSize(1);
+        assertThat(enAttente().get(0).getJetonHash()).isEqualTo(hash);
+        verify(envoi, times(1)).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
+    }
+
+    @Test
+    void apresLeDelaiUneNouvelleInvitationRenvoieAvecUnNouveauJeton() {
+        String mail = adresse();
+        service.inviter(mail, "A", RoleInvite.COLLABORATEUR);
+        String ancien = enAttente().get(0).getJetonHash();
+        jdbc.update("UPDATE invitation_societe SET dernier_envoi_a = now() - interval '20 minutes' WHERE societe_id = ?",
+                societe);
+
+        service.inviter(mail, "A", RoleInvite.COLLABORATEUR);
+
+        assertThat(enAttente()).hasSize(1);
+        assertThat(enAttente().get(0).getJetonHash()).isNotEqualTo(ancien);
+        verify(envoi, times(2)).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
+    }
+
+    @Test
+    void uneInvitationEnAttenteDepasseeNonBalayeeNeBloquePasUneNouvelle() {
+        String mail = adresse();
+        InvitationSociete vieille = brute(mail, gestionnaire.getId());
+        vieille.setExpireA(Instant.now().minus(1, ChronoUnit.HOURS));
+        invitations.saveAndFlush(vieille);
+
+        service.inviter(mail, "A", RoleInvite.COLLABORATEUR);
+
+        assertThat(invitations.findById(vieille.getId()).orElseThrow().getEtat()).isEqualTo(InvitationSociete.Etat.EXPIREE);
+        assertThat(enAttente()).hasSize(1);
+        verify(envoi, times(1)).envoyer(eq(mail), any(MailTemplateService.RenderedMail.class));
+    }
+
+    @Test
+    void renvoyerRemplaceLeJetonApresLeDelaiEtInvalideLAncien() {
+        String mail = adresse();
+        service.inviter(mail, "A", RoleInvite.COLLABORATEUR);
+        InvitationSociete i = enAttente().get(0);
+        String ancien = i.getJetonHash();
+        jdbc.update("UPDATE invitation_societe SET dernier_envoi_a = now() - interval '16 minutes' WHERE id = ?", i.getId());
+
+        assertThat(service.renvoyer(i.getId())).isEqualTo(ResultatInvitation.NEUTRE);
+
+        InvitationSociete apres = invitations.findById(i.getId()).orElseThrow();
+        assertThat(apres.getJetonHash()).isNotEqualTo(ancien).isNotNull();
+        assertThat(invitations.decider(i.getId(), ancien, InvitationSociete.Etat.EN_ATTENTE,
+                InvitationSociete.Etat.ACCEPTEE, Instant.now())).isZero();
+        verify(envoi, times(2)).envoyer(eq(mail), any(MailTemplateService.RenderedMail.class));
+    }
+
+    @Test
+    void renvoyerAvantLeDelaiNeFaitRien() {
+        service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR);
+        InvitationSociete i = enAttente().get(0);
+        String hash = i.getJetonHash();
+
+        assertThat(service.renvoyer(i.getId())).isEqualTo(ResultatInvitation.NEUTRE);
+
+        assertThat(invitations.findById(i.getId()).orElseThrow().getJetonHash()).isEqualTo(hash);
+        verify(envoi, times(1)).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
+    }
+
+    @Test
+    void renvoyerUneInvitationDUneAutreSocieteEstRefuse() {
+        Long autre = societe();
+        InvitationSociete etrangere = brute(adresse(), null);
+        etrangere.setSocieteId(autre);
+        invitations.saveAndFlush(etrangere);
+        assertThatThrownBy(() -> service.renvoyer(etrangere.getId())).isInstanceOf(AccesMembresRefuseException.class);
+        assertThatThrownBy(() -> service.renvoyer(-5L)).isInstanceOf(AccesMembresRefuseException.class);
+    }
+
+    // ---- annuler, lister ----
+
+    @Test
+    void annulerPasseLInvitationAAnnuleeEtRetireLeJeton() {
+        service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR);
+        InvitationSociete i = enAttente().get(0);
+
+        service.annuler(i.getId());
+
+        InvitationSociete apres = invitations.findById(i.getId()).orElseThrow();
+        assertThat(apres.getEtat()).isEqualTo(InvitationSociete.Etat.ANNULEE);
+        assertThat(apres.getJetonHash()).isNull();
+        service.annuler(i.getId());
+        assertThat(invitations.findById(i.getId()).orElseThrow().getEtat()).isEqualTo(InvitationSociete.Etat.ANNULEE);
+    }
+
+    @Test
+    void annulerUneInvitationDUneAutreSocieteOuTenantEstRefuseSansEffet() {
+        Long autre = societe();
+        InvitationSociete etrangere = brute(adresse(), null);
+        etrangere.setSocieteId(autre);
+        invitations.saveAndFlush(etrangere);
+        InvitationSociete autreTenant = brute(adresse(), null);
+        autreTenant.setTenantId(tenant().getId());
+        invitations.saveAndFlush(autreTenant);
+
+        assertThatThrownBy(() -> service.annuler(etrangere.getId())).isInstanceOf(AccesMembresRefuseException.class);
+        assertThatThrownBy(() -> service.annuler(autreTenant.getId())).isInstanceOf(AccesMembresRefuseException.class);
+        assertThatThrownBy(() -> service.annuler(null)).isInstanceOf(AccesMembresRefuseException.class);
+
+        assertThat(invitations.findById(etrangere.getId()).orElseThrow().getEtat()).isEqualTo(InvitationSociete.Etat.EN_ATTENTE);
+        assertThat(invitations.findById(autreTenant.getId()).orElseThrow().getEtat()).isEqualTo(InvitationSociete.Etat.EN_ATTENTE);
+    }
+
+    @Test
+    void enAttenteListeLesInvitationsDeLaSocieteEtDuTenantSansJeton() {
+        String mail = adresse();
+        service.inviter(mail, "Alice", RoleInvite.GESTIONNAIRE);
+        InvitationSociete etrangere = brute(adresse(), null);
+        etrangere.setSocieteId(societe());
+        invitations.saveAndFlush(etrangere);
+
+        List<InvitationEnAttente> liste = service.enAttente();
+
+        assertThat(liste).hasSize(1);
+        InvitationEnAttente e = liste.get(0);
+        assertThat(e.email()).isEqualTo(mail);
+        assertThat(e.nom()).isEqualTo("Alice");
+        assertThat(e.role()).isEqualTo("GESTIONNAIRE");
+        assertThat(e.etat()).isEqualTo("EN_ATTENTE");
+        assertThat(e.expireA()).isAfter(Instant.now());
+        assertThat(e.id()).isNotNull();
+    }
+
+    // ---- journaux ----
+
+    @Test
+    void ni_jeton_ni_adresse_complete_dans_les_journaux(CapturedOutput sortie) {
+        String mail = adresse();
+        when(envoi.envoyer(anyString(), any(MailTemplateService.RenderedMail.class))).thenReturn(false);
+        when(creationIdentite.assurer(anyString(), any())).thenReturn(false);
+        service.inviter(mail, "Alice", RoleInvite.COLLABORATEUR);
+        service.inviter(adresse(), "Bob", RoleInvite.COLLABORATEUR);
+        assertThat(sortie.getAll()).doesNotContain(mail).doesNotContain("/compte/invitation/");
+    }
+
+    // ---- aides ----
+
+    private InvitationSociete brute(String mail, Long inviteur) {
+        InvitationSociete i = new InvitationSociete();
+        i.setSocieteId(societe);
+        i.setTenantId(tenant.getId());
+        i.setEmail(mail);
+        i.setNom("Brute");
+        i.setRole("ROLE_CLIENT");
+        i.setInviteParUserId(inviteur);
+        i.setJetonHash("h-" + UUID.randomUUID());
+        i.setEtat(InvitationSociete.Etat.EN_ATTENTE);
+        i.setExpireA(Instant.now().plus(7, ChronoUnit.DAYS));
+        return i;
+    }
+
+    private void session(User u, Tenant t, Long societeId) {
+        when(identite.courante()).thenReturn(new IdentiteCourante(u.getId(), Set.of(), societeId, t.getId(), "MASTER"));
+    }
+
+    private Appartenance appartenance(User u, Tenant t, Long societeId, String... noms) {
+        Appartenance a = new Appartenance();
+        a.setUserId(u.getId());
+        a.setTenant(t);
+        a.setSocieteId(societeId);
+        Set<Role> rs = new HashSet<>();
+        for (String n : noms) {
+            rs.add(roles.findByName(n).orElseGet(() -> roles.save(new Role(n, n, "CLIENT"))));
+        }
+        a.setRoles(rs);
+        return appartenances.saveAndFlush(a);
+    }
+
+    private Tenant tenant() {
+        Tenant t = new Tenant();
+        t.setName("Test Tenant");
+        t.setSchemaName("test_tenant_" + UUID.randomUUID());
+        return tenants.save(t);
+    }
+
+    private Long societe() {
+        String tva = "T" + UUID.randomUUID().toString().replace("-", "").substring(0, 15);
+        return jdbc.queryForObject("INSERT INTO societes_identites (tva, type, proprietaire_tenant_id) "
+                + "VALUES (?, 'CLIENT', ?) RETURNING id", Long.class, tva, tenant.getId());
+    }
+
+    private User user(String prefixe) {
+        User u = new User();
+        u.setEmail(prefixe + "-" + UUID.randomUUID() + "@logicielpourtous.com");
+        u.setPassword("test");
+        u.setFullName("Nom " + prefixe);
+        u.setActive(true);
+        u.setTenant(tenant);
+        return users.saveAndFlush(u);
+    }
+}

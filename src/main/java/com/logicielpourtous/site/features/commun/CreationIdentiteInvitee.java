@@ -1,0 +1,18 @@
+package com.logicielpourtous.site.features.commun;
+
+/**
+ * Creation, sur le Maitre, de l'identite d'une personne invitee a rejoindre une societe (module {@code licence}).
+ * Aucun rattachement n'est cree : l'appartenance n'existe qu'a l'acceptation de l'invitation.
+ */
+public interface CreationIdentiteInvitee {
+
+    /**
+     * Assure qu'une identite et un compte local sans droit existent pour cette adresse ; une nouvelle identite recoit
+     * l'invitation de l'annuaire a definir son mot de passe.
+     *
+     * @return {@code true} si l'identite et le compte local existent (desormais ou deja) ; {@code false} sinon, sans
+     *         raison (compte reserve, identite bloquee ou inactive, annuaire indisponible) : l'appelant ne doit rien en
+     *         deduire pour son propre interlocuteur
+     */
+    boolean assurer(String email, String nom);
+}

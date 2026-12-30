@@ -1,0 +1,290 @@
+package com.logicielpourtous.site.features.clients;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Conditional;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionOperations;
+
+import com.logicielpourtous.site.features.clients.MembresSocieteService.Session;
+import com.logicielpourtous.site.features.commun.AdressesEmail;
+import com.logicielpourtous.site.features.commun.CreationIdentiteInvitee;
+import com.logicielpourtous.site.features.commun.SurMaitre;
+import com.logicielpourtous.site.features.licence.LicenceCles;
+import com.logicielpourtous.site.features.user.Appartenance;
+import com.logicielpourtous.site.features.user.AppartenanceRepository;
+import com.logicielpourtous.site.features.user.User;
+import com.logicielpourtous.site.features.user.UserRepository;
+
+/**
+ * Invitation d'un membre dans la societe de la session par son gestionnaire (sur le Maitre seulement). La societe et le
+ * tenant viennent de la session, jamais d'un parametre ; seul un gestionnaire de la societe peut inviter, lister,
+ * annuler ou renvoyer ({@link AccesMembresRefuseException} sinon, y compris pour une invitation d'une autre societe).
+ * <p>
+ * {@link #inviter} repond TOUJOURS {@link ResultatInvitation#NEUTRE}, quelle que soit la suite (adresse inconnue, compte
+ * existant, deja membre, identite refusee, plafond atteint, envoi en echec) : aucun renseignement sur l'adresse.
+ * Etapes : (1) sous le verrou de la ligne de la societe, une transaction courte controle, compte les plafonds en base
+ * et enregistre l'invitation (seule l'empreinte du jeton est conservee) ; (2) hors verrou, l'identite d'une adresse sans
+ * compte est creee ; (3) hors verrou, le courriel part ; un echec passe l'invitation a ANNULEE sans le dire a
+ * l'inviteur. L'appartenance n'est creee qu'a l'acceptation.
+ */
+@Service
+@Conditional(SurMaitre.class)
+public class InvitationsSocieteService {
+
+    /** Roles invitables : liste fermee, jamais d'administration. */
+    public enum RoleInvite {
+        COLLABORATEUR(ManagersService.ROLE_CLIENT),
+        GESTIONNAIRE(ManagersService.ROLE_MANAGER);
+
+        private final String roleBase;
+
+        RoleInvite(String roleBase) {
+            this.roleBase = roleBase;
+        }
+    }
+
+    /** Seul resultat visible de l'inviteur. */
+    public enum ResultatInvitation { NEUTRE }
+
+    /** Une invitation en attente telle qu'affichee a son inviteur (jamais de jeton). */
+    public record InvitationEnAttente(Long id, String nom, String email, String role, Instant expireA, String etat) {
+    }
+
+    static final int PLAFOND_EN_ATTENTE_PAR_SOCIETE = 20;
+    static final int PLAFOND_PAR_HEURE_ET_INVITEUR = 10;
+    static final Duration DELAI_RENVOI = Duration.ofMinutes(15);
+    static final Duration VALIDITE = Duration.ofDays(7);
+    private static final int NOM_MAX = 200;
+    private static final Logger log = LoggerFactory.getLogger(InvitationsSocieteService.class);
+
+    /** Ce qu'il reste a faire hors verrou une fois l'invitation enregistree. */
+    private record Preparation(InvitationSociete invitation, String jetonClair, String nomInviteur) {
+    }
+
+    private final MembresSocieteService membres;
+    private final InvitationSocieteRepository invitations;
+    private final UserRepository users;
+    private final AppartenanceRepository appartenances;
+    private final CreationIdentiteInvitee creationIdentite;
+    private final NotificationInvitation notification;
+    private final TransactionOperations transactions;
+
+    public InvitationsSocieteService(MembresSocieteService membres, InvitationSocieteRepository invitations,
+                                     UserRepository users, AppartenanceRepository appartenances,
+                                     CreationIdentiteInvitee creationIdentite, NotificationInvitation notification,
+                                     TransactionOperations transactions) {
+        this.membres = membres;
+        this.invitations = invitations;
+        this.users = users;
+        this.appartenances = appartenances;
+        this.creationIdentite = creationIdentite;
+        this.notification = notification;
+        this.transactions = transactions;
+    }
+
+    /** Invite une personne dans la societe de la session ; reponse toujours {@link ResultatInvitation#NEUTRE}. */
+    public ResultatInvitation inviter(String email, String nom, RoleInvite role) {
+        Session s = membres.session();
+        Preparation preparation;
+        try {
+            preparation = transactions.execute(etat -> preparerInvitation(s, email, nom, role));
+        }
+        catch (DataIntegrityViolationException e) {
+            // Course perdue sur l'index unique : une invitation existe deja pour cette adresse.
+            preparation = null;
+        }
+        if (preparation != null) {
+            terminer(preparation);
+        }
+        return ResultatInvitation.NEUTRE;
+    }
+
+    /** Annule une invitation en attente de la societe de la session (sans effet si elle est deja decidee). */
+    public void annuler(Long invitationId) {
+        Session s = membres.session();
+        transactions.executeWithoutResult(etat -> {
+            membres.verrouiller(s);
+            membres.exigerGestionnaire(s);
+            InvitationSociete i = invitationDeLaSociete(s, invitationId);
+            if (i.getEtat() == InvitationSociete.Etat.EN_ATTENTE && i.getJetonHash() != null) {
+                invitations.decider(i.getId(), i.getJetonHash(), InvitationSociete.Etat.EN_ATTENTE,
+                        InvitationSociete.Etat.ANNULEE, Instant.now());
+            }
+        });
+    }
+
+    /**
+     * Renvoie une invitation en attente avec un nouveau jeton (l'ancien lien ne vaut plus), au plus une fois par
+     * {@link #DELAI_RENVOI} ; hors delai, rien n'est fait.
+     */
+    public ResultatInvitation renvoyer(Long invitationId) {
+        Session s = membres.session();
+        Preparation preparation = transactions.execute(etat -> {
+            membres.verrouiller(s);
+            membres.exigerGestionnaire(s);
+            InvitationSociete i = invitationDeLaSociete(s, invitationId);
+            Instant maintenant = Instant.now();
+            invitations.expirerAvantPourSociete(s.societeId(), InvitationSociete.Etat.EN_ATTENTE,
+                    InvitationSociete.Etat.EXPIREE, maintenant);
+            return renouveler(i.getId(), s, maintenant);
+        });
+        if (preparation != null) {
+            terminer(preparation);
+        }
+        return ResultatInvitation.NEUTRE;
+    }
+
+    /** Invitations en attente et non expirees de la societe et du tenant de la session. */
+    public List<InvitationEnAttente> enAttente() {
+        Session s = membres.session();
+        return transactions.execute(etat -> {
+            membres.exigerGestionnaire(s);
+            Instant maintenant = Instant.now();
+            return invitations.findBySocieteIdAndTenantIdAndEtatOrderByCreeADesc(s.societeId(), s.tenantId(),
+                            InvitationSociete.Etat.EN_ATTENTE).stream()
+                    .filter(i -> i.getExpireA().isAfter(maintenant))
+                    .map(i -> new InvitationEnAttente(i.getId(), i.getNom(), i.getEmail(), libelle(i.getRole()),
+                            i.getExpireA(), i.getEtat().name()))
+                    .toList();
+        });
+    }
+
+    // ---- etape 1 : sous le verrou de la societe ----
+
+    private Preparation preparerInvitation(Session s, String email, String nom, RoleInvite role) {
+        membres.verrouiller(s);
+        membres.exigerGestionnaire(s);
+        Optional<String> adresse = AdressesEmail.normaliser(email);
+        if (adresse.isEmpty() || role == null) {
+            return null;
+        }
+        String mail = adresse.get();
+        Instant maintenant = Instant.now();
+        // Une invitation depassee mais non balayee occuperait l'index unique des invitations en attente.
+        invitations.expirerAvantPourSociete(s.societeId(), InvitationSociete.Etat.EN_ATTENTE,
+                InvitationSociete.Etat.EXPIREE, maintenant);
+        if (dejaMembre(s, mail)) {
+            return null;
+        }
+        Optional<InvitationSociete> existante = invitations.findBySocieteIdAndEmailAndEtat(s.societeId(), mail,
+                InvitationSociete.Etat.EN_ATTENTE);
+        if (existante.isPresent()) {
+            return renouveler(existante.get().getId(), s, maintenant);
+        }
+        if (invitations.countBySocieteIdAndEtat(s.societeId(), InvitationSociete.Etat.EN_ATTENTE)
+                >= PLAFOND_EN_ATTENTE_PAR_SOCIETE
+                || invitations.countByInviteParUserIdAndCreeAAfter(s.userId(), maintenant.minus(Duration.ofHours(1)))
+                >= PLAFOND_PAR_HEURE_ET_INVITEUR) {
+            return null;
+        }
+        String jeton = LicenceCles.generate();
+        InvitationSociete i = new InvitationSociete();
+        i.setSocieteId(s.societeId());
+        i.setTenantId(s.tenantId());
+        i.setEmail(mail);
+        i.setNom(nomPropre(nom));
+        i.setRole(role.roleBase);
+        i.setInviteParUserId(s.userId());
+        i.setJetonHash(LicenceCles.hash(jeton));
+        i.setEtat(InvitationSociete.Etat.EN_ATTENTE);
+        i.setCreeA(maintenant);
+        i.setDernierEnvoiA(maintenant);
+        i.setExpireA(maintenant.plus(VALIDITE));
+        invitations.saveAndFlush(i);
+        return new Preparation(i, jeton, nomInviteur(s));
+    }
+
+    /** Nouveau jeton pour une invitation en attente, si le delai de renvoi est ecoule ; sinon rien. */
+    private Preparation renouveler(Long id, Session s, Instant maintenant) {
+        InvitationSociete i = invitations.findById(id).orElse(null);
+        if (i == null || i.getEtat() != InvitationSociete.Etat.EN_ATTENTE || i.getJetonHash() == null
+                || !s.societeId().equals(i.getSocieteId()) || !s.tenantId().equals(i.getTenantId())) {
+            return null;
+        }
+        Instant dernier = i.getDernierEnvoiA() != null ? i.getDernierEnvoiA() : i.getCreeA();
+        if (dernier != null && maintenant.isBefore(dernier.plus(DELAI_RENVOI))) {
+            return null;
+        }
+        String jeton = LicenceCles.generate();
+        String hash = LicenceCles.hash(jeton);
+        Instant expireA = maintenant.plus(VALIDITE);
+        if (invitations.renouveler(i.getId(), i.getJetonHash(), hash, InvitationSociete.Etat.EN_ATTENTE, maintenant,
+                expireA) != 1) {
+            return null;
+        }
+        i.setJetonHash(hash);
+        i.setDernierEnvoiA(maintenant);
+        i.setExpireA(expireA);
+        return new Preparation(i, jeton, nomInviteur(s));
+    }
+
+    private InvitationSociete invitationDeLaSociete(Session s, Long invitationId) {
+        if (invitationId == null) {
+            throw new AccesMembresRefuseException();
+        }
+        return invitations.findById(invitationId)
+                .filter(i -> s.societeId().equals(i.getSocieteId()) && s.tenantId().equals(i.getTenantId()))
+                .orElseThrow(AccesMembresRefuseException::new);
+    }
+
+    /** Vrai si une personne portant cette adresse a deja une appartenance dans cette societe ET ce tenant. */
+    private boolean dejaMembre(Session s, String mail) {
+        for (User u : users.findAllByEmailIgnoreCase(mail)) {
+            for (Appartenance a : appartenances.findByUserIdAndSocieteId(u.getId(), s.societeId())) {
+                if (a.getTenant() != null && s.tenantId().equals(a.getTenant().getId())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private String nomInviteur(Session s) {
+        return users.findById(s.userId()).map(User::getFullName).orElse(null);
+    }
+
+    // ---- etapes 2 et 3 : hors verrou ----
+
+    private void terminer(Preparation p) {
+        InvitationSociete i = p.invitation();
+        boolean envoye = false;
+        try {
+            boolean identite = !users.findAllByEmailIgnoreCase(i.getEmail()).isEmpty()
+                    || creationIdentite.assurer(i.getEmail(), i.getNom());
+            envoye = identite && notification.envoyer(i, p.jetonClair(), null, p.nomInviteur());
+        }
+        catch (RuntimeException e) {
+            // Ni adresse ni lien dans le journal : seule la classe de l'erreur.
+            log.warn("Invitation non envoyée ({})", e.getClass().getSimpleName());
+        }
+        if (!envoye) {
+            try {
+                invitations.decider(i.getId(), i.getJetonHash(), InvitationSociete.Etat.EN_ATTENTE,
+                        InvitationSociete.Etat.ANNULEE, Instant.now());
+            }
+            catch (RuntimeException e) {
+                log.warn("Invitation non annulée après un échec d'envoi ({})", e.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private static String nomPropre(String nom) {
+        if (nom == null || nom.isBlank()) {
+            return null;
+        }
+        String n = nom.strip();
+        return n.length() > NOM_MAX ? n.substring(0, NOM_MAX) : n;
+    }
+
+    private static String libelle(String roleBase) {
+        return ManagersService.ROLE_MANAGER.equals(roleBase) ? RoleInvite.GESTIONNAIRE.name()
+                : RoleInvite.COLLABORATEUR.name();
+    }
+}

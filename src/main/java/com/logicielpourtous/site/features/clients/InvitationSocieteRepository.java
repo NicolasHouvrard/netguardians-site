@@ -46,4 +46,26 @@ public interface InvitationSocieteRepository extends JpaRepository<InvitationSoc
             + "where i.etat = :attente and i.expireA < :maintenant")
     int expirerAvant(@Param("attente") InvitationSociete.Etat attente, @Param("expire") InvitationSociete.Etat expire,
                      @Param("maintenant") Instant maintenant);
+
+    /** Comme {@link #expirerAvant}, limite a une societe (appelee sous le verrou de cette societe). */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query("update InvitationSociete i set i.etat = :expire, i.decideA = :maintenant, i.jetonHash = null "
+            + "where i.societeId = :societeId and i.etat = :attente and i.expireA < :maintenant")
+    int expirerAvantPourSociete(@Param("societeId") Long societeId, @Param("attente") InvitationSociete.Etat attente,
+                                @Param("expire") InvitationSociete.Etat expire, @Param("maintenant") Instant maintenant);
+
+    /**
+     * Remplace le jeton d'une invitation encore en attente et valable (ecriture conditionnelle) : l'ancien lien ne vaut
+     * plus.
+     *
+     * @return 1 si le jeton est remplace, 0 sinon
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query("update InvitationSociete i set i.jetonHash = :nouveau, i.dernierEnvoiA = :maintenant, i.expireA = :expireA "
+            + "where i.id = :id and i.jetonHash = :ancien and i.etat = :attendu and i.expireA > :maintenant")
+    int renouveler(@Param("id") Long id, @Param("ancien") String ancien, @Param("nouveau") String nouveau,
+                   @Param("attendu") InvitationSociete.Etat attendu, @Param("maintenant") Instant maintenant,
+                   @Param("expireA") Instant expireA);
 }

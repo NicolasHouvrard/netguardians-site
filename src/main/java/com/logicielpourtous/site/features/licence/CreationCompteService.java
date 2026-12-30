@@ -28,7 +28,6 @@ import com.logicielpourtous.site.features.commun.AnnuaireIdentites;
 import com.logicielpourtous.site.features.commun.AnnuaireIdentites.IdentiteAnnuaire;
 import com.logicielpourtous.site.features.commun.AnnuaireIndisponibleException;
 import com.logicielpourtous.site.features.commun.ComptesAdministrateurs;
-import com.logicielpourtous.site.features.commun.ComptesAdministrateurs.StatutCompte;
 import com.logicielpourtous.site.features.commun.ComptesIdentites;
 import com.logicielpourtous.site.features.commun.DemandeCreation;
 import com.logicielpourtous.site.features.commun.IdentiteDejaDansAnnuaireException;
@@ -108,6 +107,7 @@ public class CreationCompteService {
     private final TransactionOperations transactions;
     private final Clock horloge;
     private final Limites limites;
+    private final IdentitesCreees creations;
 
     private final ReentrantLock[] verrous = new ReentrantLock[NOMBRE_VERROUS];
     /** Dernier envoi d'invitation par rattachement. */
@@ -149,6 +149,7 @@ public class CreationCompteService {
         this.transactions = transactions;
         this.horloge = horloge;
         this.limites = limites;
+        this.creations = new IdentitesCreees(identites, comptesAdministrateurs, horloge, DUREE_CREATION_EN_COURS);
         for (int i = 0; i < NOMBRE_VERROUS; i++) {
             verrous[i] = new ReentrantLock();
         }
@@ -242,7 +243,7 @@ public class CreationCompteService {
             return ResultatCreation.refusee();
         }
         Optional<IdentiteCompte> connue = identites.findByEmail(d.email());
-        if (compteLocalReserve(d.email(), connue.isPresent())) {
+        if (creations.compteLocalReserve(d.email(), connue.isPresent())) {
             return ResultatCreation.refusee();
         }
         if (connue.isPresent() && connue.get().getEtat() == IdentiteCompte.Etat.BLOQUEE) {
@@ -277,9 +278,9 @@ public class CreationCompteService {
                 // Note ecrite avant l'appel : si la reponse de l'annuaire se perd, le nouvel essai du meme demandeur
                 // saura que cette identite vient du Maitre. L'identite n'est enregistree chez le Maitre qu'une fois
                 // creee.
-                reserverCreation(d);
+                creations.reserverCreation(d.email(), d.serveur().getId(), d.societe());
                 try {
-                    dansAnnuaire = creerDansAnnuaire(d, annuaireDisponible);
+                    dansAnnuaire = creations.creerDansAnnuaire(annuaireDisponible, d.email(), d.nom());
                     creee = true;
                 } catch (IdentiteDejaDansAnnuaireException e) {
                     // Creee par un autre que cette tentative : demande d'acceptation.
@@ -323,44 +324,6 @@ public class CreationCompteService {
     }
 
     /**
-     * Pose la note de creation (ecriture atomique) : nouvelle, ou reprise si elle est de ce meme demandeur ou perimee.
-     * Note encore valable d'un autre demandeur : {@link CreationCompteIndisponibleException}, a rejouer.
-     */
-    private void reserverCreation(Demande d) {
-        Instant maintenant = horloge.instant();
-        if (identites.reserverCreation(d.email(), d.serveur().getId(), d.societe(), maintenant) == 1) {
-            return;
-        }
-        if (identites.reprendreCreation(d.email(), d.serveur().getId(), d.societe(), maintenant,
-                maintenant.minus(DUREE_CREATION_EN_COURS)) == 1) {
-            return;
-        }
-        throw new CreationCompteIndisponibleException();
-    }
-
-    /**
-     * Cree l'identite dans l'annuaire. En cas d'echec, la note de creation n'est retiree que si l'annuaire confirme
-     * n'avoir rien cree ; sinon (delai depasse, annuaire muet) elle est gardee pour le nouvel essai.
-     */
-    private IdentiteAnnuaire creerDansAnnuaire(Demande d, AnnuaireIdentites annuaireDisponible)
-            throws AnnuaireIndisponibleException {
-        try {
-            return annuaireDisponible.creer(d.email(), d.nom());
-        } catch (IdentiteDejaDansAnnuaireException e) {
-            throw e;
-        } catch (AnnuaireIndisponibleException e) {
-            try {
-                if (annuaireDisponible.chercher(d.email()).isEmpty()) {
-                    identites.retirerCreationEnCours(d.email());
-                }
-            } catch (AnnuaireIndisponibleException | RuntimeException verification) {
-                log.warn("Création dans l'annuaire non vérifiable ({})", verification.getClass().getSimpleName());
-            }
-            throw e;
-        }
-    }
-
-    /**
      * Envoie la demande d'acceptation. En cas d'echec, le jeton est retire (le lien envoye, s'il est parti, ne vaut
      * rien) pour que la demande suivante renvoie aussitot.
      */
@@ -396,16 +359,8 @@ public class CreationCompteService {
      */
     private Decision enregistrer(Demande d, Optional<IdentiteCompte> connue, IdentiteAnnuaire dansAnnuaire,
                                  boolean creee, Instant maintenant) {
-        IdentiteCompte identite = connue.orElseGet(() -> {
-            IdentiteCompte i = new IdentiteCompte();
-            i.setEmail(d.email());
-            i.setLldapUid(dansAnnuaire.uid());
-            i.setNom(d.nom());
-            IdentiteCompte enregistree = identites.saveAndFlush(i);
-            // Meme transaction : la note de creation disparait avec l'enregistrement de l'identite.
-            identites.retirerCreationEnCours(d.email());
-            return enregistree;
-        });
+        IdentiteCompte identite = connue.orElseGet(
+                () -> creations.enregistrer(d.email(), d.nom(), dansAnnuaire.uid()));
         Optional<RattachementCompte> existant = connue.isEmpty() ? Optional.empty()
                 : rattachements.findByIdentiteIdAndLicenceServeurIdAndSocieteIdServeur(
                         identite.getId(), d.serveur().getId(), d.societe());
@@ -483,24 +438,6 @@ public class CreationCompteService {
         rattachements.saveAndFlush(r);
         return new Decision(new ResultatCreation(Statut.ACCEPTATION_DEMANDEE, r.getId()), Envoi.ACCEPTATION, r,
                 jetonClair);
-    }
-
-    /**
-     * Vrai si un compte local du Maitre porte cette adresse et n'est pas le compte sans droit d'une identite deja
-     * enregistree (compte de secours, compte ordinaire, administrateur) ; vrai aussi si la recherche est ambigue.
-     */
-    private boolean compteLocalReserve(String email, boolean identiteConnue) {
-        Optional<StatutCompte> compte;
-        try {
-            compte = comptesAdministrateurs.trouver(email);
-        } catch (RuntimeException e) {
-            return true;
-        }
-        if (compte.isEmpty()) {
-            return false;
-        }
-        StatutCompte s = compte.get();
-        return !(identiteConnue && s.ssoSeulement() && !s.administrateur());
     }
 
     private boolean refusRecent(Long identiteId, Long serveurId, Instant maintenant) {
