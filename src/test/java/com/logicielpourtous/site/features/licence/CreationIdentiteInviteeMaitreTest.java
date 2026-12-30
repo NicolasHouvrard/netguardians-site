@@ -162,21 +162,4 @@ class CreationIdentiteInviteeMaitreTest {
         identites.saveAndFlush(i);
         assertThat(creation.eligible(mail)).isFalse();
     }
-
-    @Test
-    void relancerRedemandeLInvitationSeulementPourUneIdentiteCreeeParInvitation() throws Exception {
-        String mail = adresse();
-        when(annuaire.chercher(mail)).thenReturn(Optional.empty());
-        when(annuaire.creer(mail, "Alice")).thenReturn(new IdentiteAnnuaire("uid-" + mail, mail, true));
-        when(annuaire.envoyerInvitation(mail)).thenReturn(true);
-        assertThat(creation.assurer(mail, "Alice")).isTrue();
-        org.mockito.Mockito.clearInvocations(annuaire);
-
-        assertThat(creation.relancerInvitationAnnuaire(mail)).isTrue();
-        verify(annuaire).envoyerInvitation(mail);
-
-        String inconnue = adresse();
-        assertThat(creation.relancerInvitationAnnuaire(inconnue)).isFalse();
-        verify(annuaire, never()).envoyerInvitation(inconnue);
-    }
 }

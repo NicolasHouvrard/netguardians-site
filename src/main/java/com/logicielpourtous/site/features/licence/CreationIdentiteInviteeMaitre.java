@@ -83,26 +83,6 @@ public class CreationIdentiteInviteeMaitre implements CreationIdentiteInvitee {
     }
 
     @Override
-    public boolean relancerInvitationAnnuaire(String email) {
-        Optional<String> adresse = AdressesEmail.normaliser(email);
-        AnnuaireIdentites annuaireDisponible = annuaire.getIfAvailable();
-        if (adresse.isEmpty() || annuaireDisponible == null) {
-            return false;
-        }
-        try {
-            String mail = adresse.get();
-            boolean parInvitation = identites.findByEmail(mail).filter(i -> i.getEtat() == IdentiteCompte.Etat.ACTIVE).isPresent()
-                    && comptesAdministrateurs.trouver(mail)
-                            .map(c -> c.actif() && c.ssoSeulement() && !c.administrateur()).orElse(false);
-            return parInvitation && annuaireDisponible.envoyerInvitation(mail);
-        }
-        catch (AnnuaireIndisponibleException | RuntimeException e) {
-            log.warn("Invitation de l'annuaire non renvoyée ({})", e.getClass().getSimpleName());
-            return false;
-        }
-    }
-
-    @Override
     public boolean assurer(String email, String nom) {
         Optional<String> adresse = AdressesEmail.normaliser(email);
         AnnuaireIdentites annuaireDisponible = annuaire.getIfAvailable();

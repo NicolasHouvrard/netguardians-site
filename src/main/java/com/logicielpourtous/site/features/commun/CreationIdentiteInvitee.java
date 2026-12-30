@@ -21,12 +21,4 @@ public interface CreationIdentiteInvitee {
      * compte inactif ou un compte d'administration ; oui pour une adresse sans compte et pour un compte ordinaire.
      */
     boolean eligible(String email);
-
-    /**
-     * Redemande a l'annuaire l'invitation a definir son mot de passe, pour une identite creee par invitation dont le
-     * compte local est ouvert seulement par la connexion unique ; sans effet sinon.
-     *
-     * @return {@code true} si l'annuaire a accepte la demande
-     */
-    boolean relancerInvitationAnnuaire(String email);
 }

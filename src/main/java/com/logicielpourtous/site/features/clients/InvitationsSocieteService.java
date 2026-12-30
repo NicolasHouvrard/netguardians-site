@@ -227,12 +227,13 @@ public class InvitationsSocieteService {
         String hash = LicenceCles.hash(jeton);
         Instant expireA = maintenant.plus(VALIDITE);
         if (invitations.renouveler(i.getId(), i.getJetonHash(), hash, InvitationSociete.Etat.EN_ATTENTE, maintenant,
-                expireA) != 1) {
+                expireA, s.userId()) != 1) {
             return null;
         }
         i.setJetonHash(hash);
         i.setDernierEnvoiA(maintenant);
         i.setExpireA(expireA);
+        i.setInviteParUserId(s.userId());
         return new Preparation(i, jeton, nomInviteur(s), true);
     }
 
@@ -275,25 +276,21 @@ public class InvitationsSocieteService {
      */
     private void terminer(Preparation p) {
         InvitationSociete i = p.invitation();
-        boolean envoye;
+        boolean envoye = false;
         try {
             if (!creationIdentite.eligible(i.getEmail())) {
                 return;
             }
-            if (users.findAllByEmailIgnoreCase(i.getEmail()).isEmpty()) {
-                if (!creationIdentite.assurer(i.getEmail(), i.getNom())) {
-                    return;
-                }
-            }
-            else if (p.renvoi()) {
-                creationIdentite.relancerInvitationAnnuaire(i.getEmail());
+            if (users.findAllByEmailIgnoreCase(i.getEmail()).isEmpty()
+                    && !creationIdentite.assurer(i.getEmail(), i.getNom())) {
+                return;
             }
             envoye = notification.envoyer(i, p.jetonClair(), null, p.nomInviteur());
         }
         catch (RuntimeException e) {
-            // Ni adresse ni lien dans le journal : seule la classe de l'erreur.
+            // Ni adresse ni lien dans le journal : seule la classe de l'erreur. Echec technique : annulee comme un echec d'envoi.
             log.warn("Invitation non envoyée ({})", e.getClass().getSimpleName());
-            return;
+            envoye = false;
         }
         if (!envoye) {
             try {

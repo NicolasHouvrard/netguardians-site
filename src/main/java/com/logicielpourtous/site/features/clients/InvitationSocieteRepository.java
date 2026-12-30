@@ -56,18 +56,19 @@ public interface InvitationSocieteRepository extends JpaRepository<InvitationSoc
                                 @Param("expire") InvitationSociete.Etat expire, @Param("maintenant") Instant maintenant);
 
     /**
-     * Remplace le jeton d'une invitation encore en attente et valable (ecriture conditionnelle) : l'ancien lien ne vaut
+     * Remplace le jeton d'une invitation (le champ inviteur devient le dernier expediteur) encore en attente et valable (ecriture conditionnelle) : l'ancien lien ne vaut
      * plus.
      *
      * @return 1 si le jeton est remplace, 0 sinon
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Transactional
-    @Query("update InvitationSociete i set i.jetonHash = :nouveau, i.dernierEnvoiA = :maintenant, i.expireA = :expireA "
+    @Query("update InvitationSociete i set i.jetonHash = :nouveau, i.dernierEnvoiA = :maintenant, i.expireA = :expireA, "
+            + "i.inviteParUserId = :acteur "
             + "where i.id = :id and i.jetonHash = :ancien and i.etat = :attendu and i.expireA > :maintenant")
     int renouveler(@Param("id") Long id, @Param("ancien") String ancien, @Param("nouveau") String nouveau,
                    @Param("attendu") InvitationSociete.Etat attendu, @Param("maintenant") Instant maintenant,
-                   @Param("expireA") Instant expireA);
+                   @Param("expireA") Instant expireA, @Param("acteur") Long acteur);
 
     /** Invitations d'une personne creees ou (re)envoyees apres {@code limite} (plafond horaire, compte en base). */
     @Query("select count(i) from InvitationSociete i where i.inviteParUserId = :userId "

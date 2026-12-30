@@ -303,19 +303,57 @@ class InvitationsSocieteServiceTest {
         verify(envoi, times(11)).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
     }
 
-    // ---- invitation de l'annuaire au renvoi ----
+    // ---- renvoi et annuaire ----
 
     @Test
-    void unRenvoiVersUnCompteExistantRedemandeLInvitationDeLAnnuaire() {
+    void leRenvoiNAppelleJamaisLAnnuairePourUnCompteExistant() {
         User existant = user("e");
         service.inviter(existant.getEmail(), "E", RoleInvite.COLLABORATEUR);
-        verify(creationIdentite, never()).relancerInvitationAnnuaire(anyString());
         InvitationSociete i = enAttente().get(0);
         jdbc.update("UPDATE invitation_societe SET dernier_envoi_a = now() - interval '20 minutes' WHERE id = ?", i.getId());
+        org.mockito.Mockito.clearInvocations(creationIdentite);
 
         service.renvoyer(i.getId());
 
-        verify(creationIdentite).relancerInvitationAnnuaire(existant.getEmail());
+        verify(envoi, times(2)).envoyer(eq(existant.getEmail()), any(MailTemplateService.RenderedMail.class));
+        verify(creationIdentite).eligible(existant.getEmail());
+        org.mockito.Mockito.verifyNoMoreInteractions(creationIdentite);
+    }
+
+    // ---- renvoi par un autre gestionnaire ----
+
+    @Test
+    void unAutreGestionnaireRenvoieDansSonPropreQuotaSansTouchaLeQuotaDeLInviteur() {
+        User b = user("b");
+        appartenance(b, tenant, societe, GESTIONNAIRE);
+        List<InvitationSociete> deA = new java.util.ArrayList<>();
+        for (int k = 0; k < 12; k++) {
+            InvitationSociete inv = brute(adresse(), gestionnaire.getId());
+            inv.setCreeA(Instant.now().minus(3, ChronoUnit.HOURS));
+            inv.setDernierEnvoiA(Instant.now().minus(3, ChronoUnit.HOURS));
+            deA.add(invitations.saveAndFlush(inv));
+        }
+        session(b, tenant, societe);
+        for (InvitationSociete inv : deA) {
+            service.renvoyer(inv.getId());
+        }
+        verify(envoi, times(10)).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
+        // Le quota de A n'a pas bouge : ses 12 invitations sont anciennes, elles ne comptent plus pour lui.
+        assertThat(invitations.compterEnvoisRecents(gestionnaire.getId(), Instant.now().minus(1, ChronoUnit.HOURS))).isZero();
+        assertThat(invitations.compterEnvoisRecents(b.getId(), Instant.now().minus(1, ChronoUnit.HOURS))).isEqualTo(10);
+    }
+
+    // ---- echec technique ----
+
+    @Test
+    void uneExceptionPendantLEnvoiAnnuleLInvitationCommeUnEchec() {
+        when(creationIdentite.assurer(anyString(), any())).thenThrow(new IllegalStateException("panne"));
+        service.inviter(adresse(), "F", RoleInvite.COLLABORATEUR);
+        assertThat(enAttente()).isEmpty();
+        List<InvitationSociete> toutes = invitations.findAll();
+        assertThat(toutes).hasSize(1);
+        assertThat(toutes.get(0).getEtat()).isEqualTo(InvitationSociete.Etat.ANNULEE);
+        assertThat(toutes.get(0).getJetonHash()).isNull();
     }
 
     @Test
