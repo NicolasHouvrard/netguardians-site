@@ -525,7 +525,7 @@ public class ManagersService {
     private static final Set<String> NOMS_ROLES_DE_SOCIETE = Set.of(ROLE_CLIENT, ROLE_MANAGER);
 
     /** Nom prefixe {@code ROLE_} en majuscules (les anciens comptes portent encore des roles sans prefixe). */
-    private static String nomNormalise(String nom) {
+    static String nomNormalise(String nom) {
         if (nom == null) {
             return "";
         }

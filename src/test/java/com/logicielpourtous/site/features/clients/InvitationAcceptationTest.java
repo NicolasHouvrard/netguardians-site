@@ -150,6 +150,62 @@ class InvitationAcceptationTest {
     }
 
     @Test
+    void deuxAcceptationsSimultaneesVersDeuxSocietesLaissentUneFicheCoherente() throws Exception {
+        jdbc.update("UPDATE societes_identites SET fiche_type = 'customers', fiche_id = 111 WHERE id = ?", societeId);
+        Long societe2 = jdbc.queryForObject("INSERT INTO societes_identites (tva, type, proprietaire_tenant_id, "
+                + "fiche_type, fiche_id) VALUES (?, 'CLIENT', ?, 'customers', 222) RETURNING id", Long.class,
+                "T" + UUID.randomUUID().toString().replace("-", "").substring(0, 15), tenantId);
+        try {
+            Long g2 = utilisateur("g2");
+            Long app = jdbc.queryForObject("INSERT INTO appartenances (user_id, tenant_id, societe_id, cree_a) "
+                    + "VALUES (?, ?, ?, now()) RETURNING id", Long.class, g2, tenantId, societe2);
+            jdbc.update("INSERT INTO appartenances_roles (appartenance_id, role_id) "
+                    + "SELECT ?, id FROM roles WHERE name = 'ROLE_GESTIONNAIRE'", app);
+            Long invite = utilisateur("i");
+            String email = emailDe(invite);
+            String j1 = invitation(email, "ROLE_CLIENT");
+            String j2 = jdbcInvitation(societe2, g2, email);
+            CountDownLatch depart = new CountDownLatch(1);
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            try {
+                Future<ResultatAcceptation> f1 = pool.submit(() -> { depart.await(); return service.accepter(j1, email); });
+                Future<ResultatAcceptation> f2 = pool.submit(() -> { depart.await(); return service.accepter(j2, email); });
+                depart.countDown();
+                assertThat(f1.get()).isEqualTo(ResultatAcceptation.ACCEPTEE);
+                assertThat(f2.get()).isEqualTo(ResultatAcceptation.ACCEPTEE);
+            }
+            finally {
+                pool.shutdownNow();
+            }
+            // La fiche reste celle de la PREMIERE appartenance creee ; chaque appartenance a la fiche de sa societe.
+            Long premiere = jdbc.queryForObject("SELECT customer_id FROM appartenances WHERE user_id = ? ORDER BY id LIMIT 1",
+                    Long.class, invite);
+            assertThat(jdbc.queryForObject("SELECT customer_id FROM users WHERE id = ?", Long.class, invite))
+                    .isEqualTo(premiere);
+            assertThat(jdbc.queryForObject("SELECT customer_id FROM appartenances WHERE user_id = ? AND societe_id = ?",
+                    Long.class, invite, societeId)).isEqualTo(111L);
+            assertThat(jdbc.queryForObject("SELECT customer_id FROM appartenances WHERE user_id = ? AND societe_id = ?",
+                    Long.class, invite, societe2)).isEqualTo(222L);
+        }
+        finally {
+            jdbc.update("DELETE FROM invitation_societe WHERE societe_id = ?", societe2);
+            jdbc.update("DELETE FROM appartenances_roles WHERE appartenance_id IN "
+                    + "(SELECT id FROM appartenances WHERE societe_id = ?)", societe2);
+            jdbc.update("DELETE FROM appartenances WHERE societe_id = ?", societe2);
+            jdbc.update("DELETE FROM societes_identites WHERE id = ?", societe2);
+        }
+    }
+
+    private String jdbcInvitation(Long societe, Long inviteur, String email) {
+        String jeton = LicenceCles.generate();
+        jdbc.update("INSERT INTO invitation_societe (societe_id, tenant_id, email, nom, role, invite_par_user_id, "
+                + "jeton_hash, etat, expire_a, cree_a) VALUES (?, ?, ?, 'Invite', 'ROLE_CLIENT', ?, ?, 'EN_ATTENTE', ?, now())",
+                societe, tenantId, email, inviteur, LicenceCles.hash(jeton),
+                java.sql.Timestamp.from(Instant.now().plus(Duration.ofDays(7))));
+        return jeton;
+    }
+
+    @Test
     void uneErreurTechniqueDonneLeMemeRefusNeutreQuePartout() {
         Long invite = utilisateur("i");
         String email = emailDe(invite);

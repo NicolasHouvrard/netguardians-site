@@ -131,10 +131,9 @@ class AcceptationInvitationControllerTest {
 
         mockMvc.perform(post("/compte/invitation/" + jeton + "/accepter").with(user(session)).with(csrf()))
                 .andExpect(status().is3xxRedirection());
-        // Le second envoi n'aboutit pas (404, ou session perimee renvoyee vers la connexion).
-        mockMvc.perform(post("/compte/invitation/" + jeton + "/accepter").with(user(session)).with(csrf()))
-                .andExpect(result -> assertThat(result.getResponse().getRedirectedUrl())
-                        .isNotEqualTo("/compte/invitation?resultat=acceptee"));
+        // Session rechargee (la fiche a ete alignee) : le second envoi arrive au controleur, qui repond 404.
+        mockMvc.perform(post("/compte/invitation/" + jeton + "/accepter").with(user(connecte(invite))).with(csrf()))
+                .andExpect(status().isNotFound());
 
         assertThat(appartenances.findByUserIdAndSocieteId(invite.getId(), societe)).hasSize(1);
     }
@@ -367,6 +366,44 @@ class AcceptationInvitationControllerTest {
         assertThat(apres.nomsDeRolesNormalises()).contains(ManagersService.ROLE_MANAGER)
                 .doesNotContain(ManagersService.ROLE_CLIENT);
         assertThat(identiteApres(apres).societeId()).isEqualTo(societe);
+    }
+
+    @Test
+    void uneAppartenanceSupplementaireRecoitLaFicheDeLaSocieteSansToucherALaFicheDuCompte() throws Exception {
+        jdbc.update("UPDATE societes_identites SET fiche_type = 'customers', fiche_id = 987654 WHERE id = ?", societe);
+        User invite = creerUser("i");
+        Tenant autre = TenantsDeTest.nouveau(tenants);
+        appartenance(invite, autre, societe(autre), ManagersService.ROLE_CLIENT);
+        invite.setTenant(autre);
+        users.saveAndFlush(invite);
+        Long ficheAvant = invite.getCustomerId();
+        Set<String> rolesAvant = invite.getRoles().stream().map(Role::getName).collect(Collectors.toSet());
+        String jeton = invitation(invite.getEmail(), ManagersService.ROLE_CLIENT, Instant.now().plus(Duration.ofDays(7)));
+
+        mockMvc.perform(post("/compte/invitation/" + jeton + "/accepter").with(user(connecte(invite))).with(csrf()))
+                .andExpect(redirectedUrl("/compte/invitation?resultat=acceptee"));
+
+        Appartenance nouvelle = appartenances.findByUserIdAndSocieteId(invite.getId(), societe).get(0);
+        assertThat(nouvelle.getCustomerId()).isEqualTo(987654L);
+        User fiche = users.findById(invite.getId()).orElseThrow();
+        assertThat(fiche.getCustomerId()).isEqualTo(ficheAvant);
+        assertThat(fiche.getTenant().getId()).isEqualTo(autre.getId());
+        assertThat(fiche.getRoles().stream().map(Role::getName).collect(Collectors.toSet())).isEqualTo(rolesAvant);
+        // Apres choix de la nouvelle societe, l'espace client a sa fiche.
+        CustomUserDetails choisie = ((CustomUserDetails) connecte(invite)).avecAppartenanceActive(nouvelle.getId());
+        assertThat(choisie.getCustomerId()).isEqualTo(987654L);
+    }
+
+    @Test
+    void refuserAppliqueLeMemeFiltreInviteurQueLaConsultation() throws Exception {
+        User inviteur = creerUser("v");
+        appartenance(inviteur, tenant, societe, ManagersService.ROLE_CLIENT);
+        User invite = creerUser("i");
+        String jeton = invitationPar(inviteur, invite.getEmail());
+
+        mockMvc.perform(post("/compte/invitation/" + jeton + "/refuser").with(user(connecte(invite))).with(csrf()))
+                .andExpect(status().isNotFound());
+        assertThat(etatDe(invite.getEmail())).isEqualTo(InvitationSociete.Etat.EN_ATTENTE);
     }
 
     // ---- inviteur, adresse verifiee, administrateur ----
