@@ -66,6 +66,7 @@ class CsrfCibleCheminsTest {
             "POST /espace/team/contacts/1/update", "POST /espace/team/contacts/1/create-access",
             "POST /espace/team/contacts/1/revoke-access", "POST /espace/team/contacts/1/delete",
             "POST /espace/team/contacts/1/promote", "POST /espace/team/contacts/1/demote",
+            "POST /espace/membres/1/elever", "POST /espace/membres/1/retrograder", "POST /espace/membres/1/retirer",
             // AccountController, PasswordChangeController
             "POST /mon-compte/profile", "POST /mon-compte/password", "POST /change-password",
             // Autres verbes modifiants sur les memes prefixes

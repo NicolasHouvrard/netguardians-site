@@ -157,9 +157,9 @@ public class AppsAdvice {
 		 */
 		private static final List<TuileSocle> TUILES_ESPACE = List.of(
 				socle("Mon profil", "bi-person-circle", "/espace/profile", "CLIENT", "GESTIONNAIRE"),
-				socle("Mes comptes", "bi-person-lines-fill", "/espace/accounts", "CLIENT", "GESTIONNAIRE"),
+				socle("Mes comptes", "bi-person-lines-fill", "/espace/accounts", "CLIENT"),
 				socle("Ma société", "bi-building", "/espace/company", "GESTIONNAIRE"),
-				socle("Mes collaborateurs", "bi-people-fill", "/espace/team", "GESTIONNAIRE"));
+				socle("Membres", "bi-people-fill", "/espace/membres", "GESTIONNAIRE"));
 
 		private final NavigationService navigation;
 

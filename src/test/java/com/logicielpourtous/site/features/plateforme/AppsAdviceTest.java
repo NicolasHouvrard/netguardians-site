@@ -177,15 +177,15 @@ class AppsAdviceTest {
 	}
 
 	@Test
-	void un_gestionnaire_recoit_les_quatre_tuiles_de_l_espace_client() {
+	void un_gestionnaire_recoit_les_trois_tuiles_de_l_espace_client() {
 		connecte("ROLE_GESTIONNAIRE");
 		List<TuileApp> tuiles = apps(navigationVide()).tuiles();
-		assertThat(tuiles).extracting(TuileApp::libelle).containsExactly("Mon profil", "Mes comptes", "Ma société",
-				"Mes collaborateurs");
-		assertThat(tuiles).extracting(TuileApp::url).containsExactly("/espace/profile", "/espace/accounts",
-				"/espace/company", "/espace/team");
-		assertThat(tuiles).extracting(TuileApp::icone).containsExactly("bi-person-circle", "bi-person-lines-fill",
-				"bi-building", "bi-people-fill");
+		assertThat(tuiles).extracting(TuileApp::libelle).containsExactly("Mon profil", "Ma société",
+				"Membres");
+		assertThat(tuiles).extracting(TuileApp::url).containsExactly("/espace/profile", "/espace/company",
+				"/espace/membres");
+		assertThat(tuiles).extracting(TuileApp::icone).containsExactly("bi-person-circle", "bi-building",
+				"bi-people-fill");
 	}
 
 	@Test
@@ -280,11 +280,11 @@ class AppsAdviceTest {
 	}
 
 	@Test
-	void tuilesClient_gestionnaireVoitAussiMaSocieteEtMesCollaborateurs() {
+	void tuilesClient_gestionnaireVoitAussiMaSocieteEtMembres() {
 		connecte("ROLE_GESTIONNAIRE");
 
 		assertThat(apps(navigationVide()).tuilesClient()).extracting(TuileApp::libelle).contains("Ma société",
-				"Mes collaborateurs");
+				"Membres").doesNotContain("Mes collaborateurs", "Mes comptes");
 	}
 
 	@Test

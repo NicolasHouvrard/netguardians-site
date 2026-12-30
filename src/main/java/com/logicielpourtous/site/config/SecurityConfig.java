@@ -432,6 +432,8 @@ public class SecurityConfig {
                     .hasAnyRole("ADMIN", "GESTIONNAIRE_PRINCIPAL")
                 // Tout autre ecran de l'intranet : administrateurs seulement.
                 .requestMatchers("/intra/**").hasRole("ADMIN")
+                // Membres de la societe : gestionnaires ; les droits reels sont relus en base par le service a chaque requete.
+                .requestMatchers("/espace/membres", "/espace/membres/**").hasAnyRole("ADMIN", "GESTIONNAIRE")
                 .requestMatchers("/espace", "/espace/**").hasAnyRole("ADMIN", "CLIENT", "GESTIONNAIRE")
                 .anyRequest().authenticated()
             )
