@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.licence;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -381,6 +382,6 @@ class FederationAdminControllerTest {
         }
         user.setRoles(ensemble);
 
-        return new CustomUserDetails(user);
+        return ComptesDeTest.persister(new CustomUserDetails(user));
     }
 }

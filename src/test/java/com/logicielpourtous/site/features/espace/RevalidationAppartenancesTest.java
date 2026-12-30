@@ -157,6 +157,60 @@ class RevalidationAppartenancesTest {
         assertThat(r.getHeader("HX-Redirect")).endsWith("/login");
     }
 
+    // ---- sessions de connexion unique (principal sans appartenance en session) ----
+
+    /** Principal OIDC charge comme apres une connexion unique : la fiche seule, sans liste d'appartenances. */
+    private com.logicielpourtous.site.features.auth.CustomOidcUser sso(User u) {
+        User fiche = users.findById(u.getId()).orElseThrow();
+        var principal = new com.logicielpourtous.site.features.auth.CustomOidcUser(
+                org.mockito.Mockito.mock(org.springframework.security.oauth2.core.oidc.user.OidcUser.class), fiche,
+                fiche.getEmail());
+        entityManager.flush();
+        entityManager.clear();
+        return principal;
+    }
+
+    @Test
+    void uneSessionSsoInchangeeNEstPasGeneeMaisRetrograderLaCoupe() throws Exception {
+        var principal = sso(membre);
+        assertThat(renvoieVersLaConnexion(requete("/espace/company", principal))).isFalse();
+
+        managers.retrograderManager(membre.getId(), societe, tenant.getId());
+
+        assertThat(renvoieVersLaConnexion(requete("/espace/company", principal))).isTrue();
+        assertThat(renvoieVersLaConnexion(requete("/intra/customers", principal))).isTrue();
+    }
+
+    @Test
+    void uneSessionSsoDontLeCompteEstDesactiveEstCoupee() throws Exception {
+        var principal = sso(membre);
+        User fiche = users.findById(membre.getId()).orElseThrow();
+        fiche.setActive(false);
+        users.saveAndFlush(fiche);
+        assertThat(renvoieVersLaConnexion(requete("/espace/company", principal))).isTrue();
+    }
+
+    @Test
+    void uneSessionSsoDeVenueMultiSocietesEstCoupee() throws Exception {
+        var principal = sso(membre);
+        appartenance(membre, tenant(), societe(), CLIENT);
+        assertThat(renvoieVersLaConnexion(requete("/espace/company", principal))).isTrue();
+    }
+
+    @Test
+    void unCompteSupprimeEstRenvoyeVersLaConnexionALaRequeteSuivante() throws Exception {
+        assertThat(renvoieVersLaConnexion(requete("/espace/company", sessionMembre))).isFalse();
+        jdbc.update("DELETE FROM appartenances_roles WHERE appartenance_id IN (SELECT id FROM appartenances WHERE user_id = ?)",
+                membre.getId());
+        jdbc.update("DELETE FROM appartenances WHERE user_id = ?", membre.getId());
+        jdbc.update("DELETE FROM users_roles WHERE user_id = ?", membre.getId());
+        jdbc.update("DELETE FROM users WHERE id = ?", membre.getId());
+        entityManager.clear();
+
+        assertThat(renvoieVersLaConnexion(requete("/espace/company", sessionMembre))).isTrue();
+        assertThat(renvoieVersLaConnexion(requete("/intra/customers", sessionMembre))).isTrue();
+    }
+
     // ---- aides ----
 
     private UserDetails charge(User u) {

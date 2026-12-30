@@ -28,6 +28,7 @@ import com.logicielpourtous.site.features.commun.Tenant;
 import com.logicielpourtous.site.features.commun.TenantRepository;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.role.RoleRepository;
+import com.logicielpourtous.site.features.user.Appartenance;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
 
@@ -59,6 +60,12 @@ class AccueilSansPlateformeTest {
 
 	@Autowired
 	private UserRepository userRepository;
+
+	@Autowired
+	private com.logicielpourtous.site.features.user.AppartenanceRepository appartenanceRepository;
+
+	@Autowired
+	private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
 	@Test
 	void la_plateforme_est_bien_absente() {
@@ -114,11 +121,6 @@ class AccueilSansPlateformeTest {
 			}
 			assertThat(liens).as(compte.getUsername()).hasSizeGreaterThan(2);
 			for (String lien : liens) {
-				if (lien.equals("/espace/membres")) {
-					// Droits relus en base par le service : le compte fabrique ici n'y est pas gestionnaire (voir
-					// EspaceMembresChaineReelleTest pour le parcours reel).
-					continue;
-				}
 				int statut = mvc.perform(get(lien).with(user(compte))).andReturn().getResponse().getStatus();
 				assertThat(statut).as(compte.getAuthorities() + " " + lien).isLessThan(400);
 			}
@@ -139,7 +141,22 @@ class AccueilSansPlateformeTest {
 		u.setTenant(tenant);
 		Role r = roleRepository.findByName(role).orElseGet(() -> roleRepository.save(new Role(role, role, type)));
 		u.setRoles(new HashSet<>(Set.of(r)));
-		return new CustomUserDetails(userRepository.saveAndFlush(u));
+		u = userRepository.saveAndFlush(u);
+		if (!"GESTIONNAIRE".equals(role)) {
+			return new CustomUserDetails(u);
+		}
+		// Un gestionnaire l'est aussi en base (ecran des membres : droits relus a chaque requete).
+		Long societe = jdbc.queryForObject("INSERT INTO societes_identites (tva, type, proprietaire_tenant_id) "
+				+ "VALUES (?, 'CLIENT', ?) RETURNING id", Long.class,
+				"T" + UUID.randomUUID().toString().replace("-", "").substring(0, 15), tenant.getId());
+		Appartenance a = new Appartenance();
+		a.setUserId(u.getId());
+		a.setTenant(tenant);
+		a.setSocieteId(societe);
+		a.setRoles(new HashSet<>(Set.of(roleRepository.findByName("ROLE_GESTIONNAIRE")
+			.orElseGet(() -> roleRepository.save(new Role("ROLE_GESTIONNAIRE", "ROLE_GESTIONNAIRE", "CLIENT"))))));
+		a = appartenanceRepository.saveAndFlush(a);
+		return new CustomUserDetails(u, List.of(a), null);
 	}
 
 	@Test

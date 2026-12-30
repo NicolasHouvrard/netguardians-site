@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.espace;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -80,7 +81,7 @@ class RolesComptesPortailWebTest {
         Set<Role> r = new java.util.HashSet<>();
         for (String nom : roles) r.add(new Role(nom));
         u.setRoles(r);
-        return new CustomUserDetails(u);
+        return ComptesDeTest.persister(new CustomUserDetails(u));
     }
 
     private CustomUserDetails client() { return membre("CLIENT"); }
@@ -246,7 +247,7 @@ class RolesComptesPortailWebTest {
         userRepository.flush();
 
         int statut = executer(post("/espace/profile").param("fullName", "Apres")
-                .with(user(new CustomUserDetails(u))).with(csrf()));
+                .with(user(ComptesDeTest.persister(new CustomUserDetails(u)))).with(csrf()));
 
         assertThat(statut).isEqualTo(302);
         assertThat(userRepository.findByEmail(email)).get().extracting(User::getFullName).isEqualTo("Apres");

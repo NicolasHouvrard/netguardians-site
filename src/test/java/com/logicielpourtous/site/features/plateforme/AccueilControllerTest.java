@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.plateforme;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -247,7 +248,7 @@ class AccueilControllerTest {
 		user.setActive(true);
 		user.setTenant(tenant);
 		user.setRoles(Set.of(new Role(role, role, "ESN")));
-		return new CustomUserDetails(user);
+		return ComptesDeTest.persister(new CustomUserDetails(user));
 	}
 
 }

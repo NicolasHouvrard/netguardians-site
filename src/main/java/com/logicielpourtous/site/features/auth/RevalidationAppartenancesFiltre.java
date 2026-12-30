@@ -34,9 +34,10 @@ import jakarta.servlet.http.HttpSession;
  * desactive ou supprime) ou d'echec de lecture (refus ferme), la session est fermee et la personne renvoyee vers
  * {@code /login} (401 avec {@code HX-Redirect} pour une requete HTMX) ; la reconnexion recharge un etat frais.
  * <p>
- * Les comptes sans appartenance en session (comptes historiques) ne sont pas revalides, ni ceux dont la fiche n'existe
- * pas en base. Un principal qui n'est pas un {@link CustomUserDetails} (utilisateur technique, jeton) n'est jamais concerne. Cout : une lecture des
- * appartenances et une de la fiche par requete (relations chargees d'emblee, pas de requetes en cascade). Pas un
+ * Tout compte identifie est revalide, y compris sans appartenance en session (connexion unique, comptes historiques) :
+ * sa fiche doit exister (un compte supprime est coupe), etre active et porter les roles de la session. Un principal qui
+ * n'est pas un {@link CustomUserDetails} (utilisateur technique, jeton) n'est jamais concerne. Cout : une lecture de
+ * la fiche et une des appartenances (avec leurs roles et tenants, en une requete) par requete. Pas un
  * composant Spring : il n'est enregistre que dans la chaine web.
  */
 public class RevalidationAppartenancesFiltre extends OncePerRequestFilter {
@@ -89,17 +90,26 @@ public class RevalidationAppartenancesFiltre extends OncePerRequestFilter {
     /** Vrai si l'etat en base correspond a celui de la session ; faux (refus ferme) au moindre doute ou erreur. */
     private boolean sessionConforme(CustomUserDetails compte) {
         try {
-            List<Appartenance> enSession = compte.appartenances();
-            if (enSession.isEmpty() || compte.getUserId() == null) {
-                // Compte historique sans appartenance : rien a revalider ici.
-                return true;
+            if (compte.getUserId() == null) {
+                return false;
             }
+            // Compte supprime ou desactive : la session n'est plus valable.
             User fiche = users.findById(compte.getUserId()).orElse(null);
-            if (fiche == null) {
-                // Fiche inconnue de la base (principal fabrique, jamais ouvert par une connexion) : rien a comparer.
-                return true;
+            if (fiche == null || !fiche.isActive()) {
+                return false;
             }
-            return fiche.isActive() && appartenancesConformes(compte, enSession) && ficheConforme(compte, fiche);
+            List<Appartenance> enSession = compte.appartenances();
+            if (enSession.isEmpty()) {
+                // Session sans appartenance (principal de connexion unique, compte historique) : si la base en donne
+                // plusieurs, un choix de societe serait requis ; sinon seules les roles de la fiche comptent.
+                if (appartenances.findAvecRolesParUtilisateur(compte.getUserId()).size() > 1) {
+                    return false;
+                }
+            }
+            else if (!appartenancesConformes(compte, enSession)) {
+                return false;
+            }
+            return ficheConforme(compte, fiche);
         }
         catch (RuntimeException e) {
             log.warn("Revalidation des appartenances impossible : session fermee", e);
@@ -110,7 +120,7 @@ public class RevalidationAppartenancesFiltre extends OncePerRequestFilter {
     private boolean appartenancesConformes(CustomUserDetails compte, List<Appartenance> enSession) {
         Map<Long, Set<String>> base = new HashMap<>();
         Map<Long, Long> tenantsBase = new HashMap<>();
-        for (Appartenance a : appartenances.findByUserIdOrderById(compte.getUserId())) {
+        for (Appartenance a : appartenances.findAvecRolesParUtilisateur(compte.getUserId())) {
             base.put(a.getId(), noms(a.getRoles()));
             tenantsBase.put(a.getId(), a.getTenant() == null ? null : a.getTenant().getId());
         }

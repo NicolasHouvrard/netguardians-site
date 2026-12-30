@@ -48,6 +48,7 @@ class MembresSocieteServiceTest {
     @Autowired private CustomUserDetailsService detailsService;
     @Autowired private ManagersService managers;
     @Autowired private DroitsService droitsService;
+    @Autowired private AutorisationCreationPartenairesService autorisationCreation;
     @MockitoBean private IdentiteContrat identite;
 
     private Tenant tenant;
@@ -188,7 +189,35 @@ class MembresSocieteServiceTest {
     /** La societe devient partenaire dans son tenant proprietaire : capacite + droits accordes au role partenaire. */
     private void rendrePartenaire() {
         jdbc.update("INSERT INTO societe_capacites (societe_id, capacite) VALUES (?, 'PARTENAIRE')", societe);
-        droitsService.ajouterAuPlafondEtAuRole(societe, PARTENAIRE, Set.of(DROIT_PARTENAIRE));
+        droitsService.ajouterAuPlafondEtAuRole(societe, PARTENAIRE,
+                Set.of(DROIT_PARTENAIRE, ActivationRacineService.DROIT_CREER_PARTENAIRES));
+    }
+
+    /** Societe partenaire NATIVE : les droits partenaire sont portes par ROLE_GESTIONNAIRE (pas par le role partenaire). */
+    private void rendrePartenaireNatif() {
+        jdbc.update("INSERT INTO societe_capacites (societe_id, capacite) VALUES (?, 'PARTENAIRE')", societe);
+        droitsService.ajouterAuPlafondEtAuRole(societe, GESTIONNAIRE,
+                Set.of(DROIT_PARTENAIRE, ActivationRacineService.DROIT_CREER_PARTENAIRES));
+    }
+
+    @Test
+    void eleverDansUneSocietePartenaireNativeNePosePasLeRolePartenaireEtLaisseLeDroitDeCreationIntact() {
+        rendrePartenaireNatif();
+        assertThat(autorisationCreation.creationAutorisee(societe)).isTrue();
+
+        service.elever(aCollaborateur.getId());
+
+        assertThat(rolesDe(aCollaborateur)).containsExactly(GESTIONNAIRE);
+        assertThat(autorisationCreation.creationAutorisee(societe)).isTrue();
+        assertThat(droitsService.autorise(collaborateur.getId(), societe, DROIT_PARTENAIRE)).isTrue();
+    }
+
+    @Test
+    void eleverDansUneSocieteConvertieGardeLeDroitDeCreationAutorise() {
+        rendrePartenaire();
+        assertThat(autorisationCreation.creationAutorisee(societe)).isTrue();
+        service.elever(aCollaborateur.getId());
+        assertThat(autorisationCreation.creationAutorisee(societe)).isTrue();
     }
 
     @Test
@@ -231,6 +260,12 @@ class MembresSocieteServiceTest {
         service.retrograder(aCollaborateur.getId());
         assertThat(rolesDe(aCollaborateur)).containsExactly(CLIENT);
         assertThat(rolesDe(ailleurs)).containsExactlyInAnyOrder(CLIENT, PARTENAIRE);
+        // DroitsService.autorise lit les appartenances de TOUS les tenants de la societe : tant que l'appartenance
+        // d'un autre tenant porte le role partenaire, le droit reste accorde par elle (et par elle seule).
+        assertThat(droitsService.autorise(collaborateur.getId(), societe, DROIT_PARTENAIRE)).isTrue();
+        appartenances.delete(ailleurs);
+        appartenances.flush();
+        assertThat(droitsService.autorise(collaborateur.getId(), societe, DROIT_PARTENAIRE)).isFalse();
     }
 
     @Test
@@ -238,7 +273,9 @@ class MembresSocieteServiceTest {
         Tenant autreTenant = tenant();
         Appartenance ailleurs = appartenance(collaborateur, autreTenant, societe, CLIENT);
         service.elever(aCollaborateur.getId());
-        assertThat(rolesDe(aCollaborateur)).containsExactly(GESTIONNAIRE);
+        // Un membre dans un autre tenant est un marqueur de societe convertie : le role partenaire accompagne le role
+        // gestionnaire, mais seulement dans le tenant proprietaire ; l'appartenance d'ailleurs reste intacte.
+        assertThat(rolesDe(aCollaborateur)).containsExactlyInAnyOrder(GESTIONNAIRE, PARTENAIRE);
         assertThat(rolesDe(ailleurs)).containsExactly(CLIENT);
     }
 

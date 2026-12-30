@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.licence;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -105,6 +106,6 @@ class DoublonsSocietesControllerTest {
         user.setActive(true);
         user.setTenant(tenant);
         user.setRoles(Set.of(new Role(role, role, "ESN")));
-        return new CustomUserDetails(user);
+        return ComptesDeTest.persister(new CustomUserDetails(user));
     }
 }

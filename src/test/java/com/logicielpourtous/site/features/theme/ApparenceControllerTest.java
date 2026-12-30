@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.theme;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -550,6 +551,6 @@ class ApparenceControllerTest {
         copie.setActive(true);
         copie.setTenant(tenant);
         copie.setRoles(Set.of(new Role(role, role, "ESN")));
-        return new CustomUserDetails(copie);
+        return ComptesDeTest.persister(new CustomUserDetails(copie));
     }
 }

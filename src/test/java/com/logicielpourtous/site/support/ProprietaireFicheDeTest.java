@@ -59,7 +59,7 @@ public final class ProprietaireFicheDeTest {
         Appartenance a = new Appartenance();
         a.setTenant(tenant);
         a.setSocieteId(partenaireSocieteId);
-        return new CustomUserDetails(p, List.of(a), null);
+        return ComptesDeTest.persister(new CustomUserDetails(p, List.of(a), null));
     }
 
     private static Long societe(JdbcTemplate jdbc, String capacite) {

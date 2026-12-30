@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.customers;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -86,6 +87,9 @@ class SuppressionAtomiqueTest {
         jdbc.execute("DROP TABLE IF EXISTS zz_test_atomicite");
         jdbc.update("DELETE FROM contacts WHERE customer_id = ?", fiche);
         jdbc.update("DELETE FROM users WHERE id = ?", userId);
+        // Comptes de session enregistres par ComptesDeTest.persister (classe sans transaction de test).
+        jdbc.update("DELETE FROM users_roles WHERE user_id IN (SELECT id FROM users WHERE email LIKE 'gest-%@exemple.org')");
+        jdbc.update("DELETE FROM users WHERE email LIKE 'gest-%@exemple.org'");
         jdbc.update("DELETE FROM customers WHERE id = ?", fiche);
     }
 
@@ -184,7 +188,7 @@ class SuppressionAtomiqueTest {
             Throwable erreur = null;
             try {
                 mockMvc.perform(post("/espace/team/contacts/{cid}/delete", contactId)
-                        .with(user(new CustomUserDetails(gestionnaire))).with(csrf()));
+                        .with(user(ComptesDeTest.persister(new CustomUserDetails(gestionnaire)))).with(csrf()));
             }
             catch (Exception e) {
                 erreur = e;

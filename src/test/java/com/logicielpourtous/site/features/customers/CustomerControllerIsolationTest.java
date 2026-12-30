@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.customers;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -700,7 +701,7 @@ class CustomerControllerIsolationTest {
         p.setFullName("Personnel");
         p.setActive(true);
         p.setRoles(Set.of(new Role(role, role, "ESN")));
-        return new CustomUserDetails(p);
+        return ComptesDeTest.persister(new CustomUserDetails(p));
     }
 
     private record Compte(Long contactId, Long userId, String email, String empreinte) {}

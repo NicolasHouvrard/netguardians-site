@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.config;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -170,6 +171,6 @@ class SocleSecuriteWebTest {
         user.setActive(true);
         user.setTenant(tenant);
         user.setRoles(Set.of(new Role(role, role, "ESN")));
-        return new CustomUserDetails(user);
+        return ComptesDeTest.persister(new CustomUserDetails(user));
     }
 }

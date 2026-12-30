@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.auth;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -136,7 +137,7 @@ class InscriptionFormulaireTest {
         u.setTenant(tenant);
         u.setRoles(Set.of(new Role(role, role, "ESN")));
         ReflectionTestUtils.setField(u, "id", -1L); // jamais persiste : evite findById(null) sur l'accueil
-        return new CustomUserDetails(u);
+        return ComptesDeTest.persister(new CustomUserDetails(u));
     }
 
     // ── Formulaire ───────────────────────────────────────────────────────
@@ -347,6 +348,9 @@ class InscriptionFormulaireTest {
             jdbc.update("DELETE FROM societes_identites WHERE tva = ?", tva);
         }
         for (Long id : tenantsCrees) {
+            // Comptes de session enregistres par ComptesDeTest.persister (classe sans transaction de test).
+            jdbc.update("DELETE FROM users_roles WHERE user_id IN (SELECT id FROM users WHERE tenant_id = ?)", id);
+            jdbc.update("DELETE FROM users WHERE tenant_id = ? AND email LIKE 'formulaire-%'", id);
             jdbc.update("DELETE FROM tenants WHERE id = ?", id);
         }
     }

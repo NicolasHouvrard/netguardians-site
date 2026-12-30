@@ -49,4 +49,62 @@ public final class ComptesDeTest {
         a = appartenances.saveAndFlush(a);
         return new CustomUserDetails(u, List.of(a), null);
     }
+
+    /**
+     * Enregistre en base le compte d'un principal fabrique (la revalidation de session relit la fiche en base : un
+     * compte qui n'y est pas, ou aux roles differents, est coupe). Les roles de la fiche deviennent ceux du principal ;
+     * un compte sans identifiant est enregistre (l'identifiant est porte par l'objet partage avec le principal).
+     * A appeler dans la transaction du test, avant la premiere requete.
+     */
+    public static <P extends CustomUserDetails> P persister(P principal) {
+        if (principal.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()))) {
+            // Les administrateurs ne sont pas revalides par le filtre d'appartenances : rien a enregistrer.
+            return principal;
+        }
+        var ctx = ContexteDeTestCourant.contexte();
+        UserRepository users = ctx.getBean(UserRepository.class);
+        RoleRepository roles = ctx.getBean(RoleRepository.class);
+        User fiche = (User) org.springframework.test.util.ReflectionTestUtils.getField(principal, "user");
+        if (fiche.getTenant() == null) {
+            // Un compte sans tenant est invisible des lectures filtrees par tenant : il en faut un.
+            fiche.setTenant(TenantsDeTest.premier(ctx.getBean(com.logicielpourtous.site.features.commun.TenantRepository.class)));
+        }
+        Set<Role> persistes = new HashSet<>();
+        for (Role r : fiche.getRoles()) {
+            persistes.add(roles.findByName(r.getName())
+                    .orElseGet(() -> roles.save(new Role(r.getName(), r.getLabel(), r.getType()))));
+        }
+        if (fiche.getId() != null) {
+            User enBase = users.findById(fiche.getId()).orElse(null);
+            if (enBase != null) {
+                enBase.setRoles(new HashSet<>(persistes));
+                enBase.setActive(fiche.isActive());
+                users.saveAndFlush(enBase);
+                persisterAppartenances(principal, enBase.getId(), roles, ctx.getBean(AppartenanceRepository.class));
+                return principal;
+            }
+            org.springframework.test.util.ReflectionTestUtils.setField(fiche, "id", null);
+        }
+        fiche.setRoles(new HashSet<>(persistes));
+        users.saveAndFlush(fiche);
+        persisterAppartenances(principal, fiche.getId(), roles, ctx.getBean(AppartenanceRepository.class));
+        return principal;
+    }
+
+    /** Les appartenances sans identifiant de la session (fabriquees) sont enregistrees pour la personne. */
+    private static void persisterAppartenances(CustomUserDetails principal, Long userId, RoleRepository roles,
+            AppartenanceRepository appartenances) {
+        for (Appartenance a : principal.appartenances()) {
+            if (a.getId() == null) {
+                a.setUserId(userId);
+                Set<Role> persistes = new HashSet<>();
+                for (Role r : a.getRoles()) {
+                    persistes.add(roles.findByName(r.getName())
+                            .orElseGet(() -> roles.save(new Role(r.getName(), r.getLabel(), r.getType()))));
+                }
+                a.setRoles(persistes);
+                appartenances.saveAndFlush(a);
+            }
+        }
+    }
 }

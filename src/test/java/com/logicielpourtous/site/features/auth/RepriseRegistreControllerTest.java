@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.auth;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.never;
@@ -116,6 +117,6 @@ class RepriseRegistreControllerTest {
         user.setActive(true);
         user.setTenant(tenant);
         user.setRoles(Set.of(new Role(role, role, "ESN")));
-        return new CustomUserDetails(user);
+        return ComptesDeTest.persister(new CustomUserDetails(user));
     }
 }

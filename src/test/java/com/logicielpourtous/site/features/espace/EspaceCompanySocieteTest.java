@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.espace;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -45,6 +46,7 @@ class EspaceCompanySocieteTest {
     @Autowired private CustomerRepository customerRepository;
     @Autowired private SocieteIdentiteRepository registre;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private com.logicielpourtous.site.features.user.AppartenanceRepository appartenances;
 
     private Tenant tenant;
     private String siren;
@@ -67,7 +69,6 @@ class EspaceCompanySocieteTest {
 
     private CustomUserDetails compte(Long customerId, Long societe, String role) {
         User u = new User();
-        ReflectionTestUtils.setField(u, "id", 8_800_777L);
         u.setEmail("co-" + UUID.randomUUID() + "@exemple.org");
         u.setPassword("x");
         u.setFullName("Membre");
@@ -75,14 +76,21 @@ class EspaceCompanySocieteTest {
         u.setCustomerId(customerId);
         u.setTenant(tenant);
         u.setRoles(new java.util.HashSet<>(Set.of(new Role(role))));
+        // Compte et appartenance enregistres : la session est revalidee en base a chaque requete.
+        ComptesDeTest.persister(new CustomUserDetails(u));
         Appartenance a = new Appartenance();
-        ReflectionTestUtils.setField(a, "id", 9_900_001L);
-        a.setUserId(8_800_777L);
+        a.setUserId(u.getId());
         a.setTenant(tenant);
         a.setCustomerId(customerId);
         a.setSocieteId(societe);
-        a.setRoles(new java.util.HashSet<>(Set.of(new Role(role))));
-        return new CustomUserDetails(u, List.of(a), 9_900_001L);
+        a.setRoles(new java.util.HashSet<>(u.getRoles()));
+        if (u.getId() == null) {
+            // Administrateur : non revalide par le filtre, donc pas enregistre (appartenance fabriquee).
+            ReflectionTestUtils.setField(a, "id", 9_900_001L);
+            return new CustomUserDetails(u, List.of(a), 9_900_001L);
+        }
+        a = appartenances.saveAndFlush(a);
+        return new CustomUserDetails(u, List.of(a), a.getId());
     }
 
     @Test

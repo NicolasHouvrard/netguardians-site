@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.intra;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
@@ -64,7 +65,7 @@ class AccueilRedirectionsTest {
 		user.setActive(true);
 		user.setTenant(tenant);
 		user.setRoles(Set.of(new Role(role, role, type)));
-		return new CustomUserDetails(user);
+		return ComptesDeTest.persister(new CustomUserDetails(user));
 	}
 
 }

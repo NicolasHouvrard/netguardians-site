@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.licence;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -65,6 +66,6 @@ class SocieteGlobaleAdminHorsMaitreTest {
         u.setActive(true);
         u.setTenant(tenant);
         u.setRoles(new java.util.HashSet<>(Set.of(new Role("ADMIN_SERVEUR", "ADMIN_SERVEUR", "ESN"))));
-        return new CustomUserDetails(u);
+        return ComptesDeTest.persister(new CustomUserDetails(u));
     }
 }

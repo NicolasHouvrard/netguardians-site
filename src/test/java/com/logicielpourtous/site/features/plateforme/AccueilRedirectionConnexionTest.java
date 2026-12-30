@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.plateforme;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
@@ -93,7 +94,7 @@ class AccueilRedirectionConnexionTest {
 		copie.setPassword("x");
 		copie.setActive(true);
 		copie.setRoles(Set.of(new Role("USER", "USER", "ESN")));
-		return new CustomUserDetails(copie);
+		return ComptesDeTest.persister(new CustomUserDetails(copie));
 	}
 
 	private static Tuile tuile() {

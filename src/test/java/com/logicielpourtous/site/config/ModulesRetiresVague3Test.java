@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.config;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -57,7 +58,7 @@ class ModulesRetiresVague3Test {
         user.setActive(true);
         user.setTenant(tenant);
         user.setRoles(Set.of(new Role("ROLE_" + role, role, "ESN")));
-        return new CustomUserDetails(user);
+        return ComptesDeTest.persister(new CustomUserDetails(user));
     }
 
     @Test

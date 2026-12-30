@@ -42,9 +42,11 @@ class RolesAdminServeurProtegesTest {
 
     @Test
     void ecranAdminNeCreePasUnRoleEquivalent() throws Exception {
+        // Le compte de l'appelant est enregistre (avec ses roles) avant le decompte.
+        CustomUserDetails admin = appelant("ROLE_ADMIN");
         long avant = roleRepository.count();
 
-        mockMvc.perform(post("/admin/settings/roles/add").with(user(appelant("ROLE_ADMIN"))).with(csrf())
+        mockMvc.perform(post("/admin/settings/roles/add").with(user(admin)).with(csrf())
                 .param("roleName", "admin_serveur"))
                 .andExpect(status().isOk());
 

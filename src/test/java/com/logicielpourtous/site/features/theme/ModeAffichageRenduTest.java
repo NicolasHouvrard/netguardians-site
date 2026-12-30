@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.theme;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -124,6 +125,6 @@ class ModeAffichageRenduTest {
         u.setActive(true);
         u.setTenant(tenant);
         u.setRoles(Set.of(new Role("USER", "USER", "ESN")));
-        return new CustomUserDetails(u);
+        return ComptesDeTest.persister(new CustomUserDetails(u));
     }
 }

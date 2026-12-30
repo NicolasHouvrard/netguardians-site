@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.espace;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -341,7 +342,7 @@ class EspaceFichesIsolationTest {
         p.setFullName("Interne");
         p.setActive(true);
         p.setRoles(Set.of(new Role(role, role, "ESN")));
-        return new CustomUserDetails(p);
+        return ComptesDeTest.persister(new CustomUserDetails(p));
     }
 
     private CustomUserDetails gestionnaire(Long ficheId) {
@@ -354,7 +355,7 @@ class EspaceFichesIsolationTest {
         Set<Role> roles = new HashSet<>();
         roles.add(new Role("GESTIONNAIRE"));
         p.setRoles(roles);
-        return new CustomUserDetails(p);
+        return ComptesDeTest.persister(new CustomUserDetails(p));
     }
 
     private record Compte(Long contactId, Long userId) {}

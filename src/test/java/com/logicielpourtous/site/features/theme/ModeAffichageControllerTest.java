@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.theme;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -61,7 +62,7 @@ class ModeAffichageControllerTest {
         copie.setActive(true);
         copie.setTenant(u.getTenant());
         copie.setRoles(Set.of(new Role("USER", "USER", "ESN")));
-        return new CustomUserDetails(copie);
+        return ComptesDeTest.persister(new CustomUserDetails(copie));
     }
 
     private String mode(User u) {

@@ -58,10 +58,13 @@ public class ManagersService {
     private final TenantRepository tenants;
     private final JdbcTemplate jdbc;
     private final PartenaireReferentService referent;
+    private final AutorisationCreationPartenairesService autorisationCreation;
 
     public ManagersService(AppartenanceRepository appartenances, UserRepository users, RoleRepository roles,
-            TenantRepository tenants, JdbcTemplate jdbc, PartenaireReferentService referent) {
+            TenantRepository tenants, JdbcTemplate jdbc, PartenaireReferentService referent,
+            AutorisationCreationPartenairesService autorisationCreation) {
         this.referent = referent;
+        this.autorisationCreation = autorisationCreation;
         this.appartenances = appartenances;
         this.users = users;
         this.roles = roles;
@@ -407,7 +410,10 @@ public class ManagersService {
         }
         Role manager = roleManager();
         // Dans une societe partenaire, le role partenaire porte les droits du manager : il est pose avec le role manager.
-        Role partenaire = proprietaire != null && societePartenaire(societeId)
+        // Seulement si c'est lui qui porte les droits partenaire de la societe (societe convertie ou racine) : jamais
+        // pour une societe partenaire native, dont les droits sont sur ROLE_GESTIONNAIRE.
+        Role partenaire = proprietaire != null
+                && autorisationCreation.roleManager(societeId).filter(ROLE_MANAGER_PARTENAIRE::equals).isPresent()
                 ? roles.findByName(ROLE_MANAGER_PARTENAIRE).orElse(null) : null;
         boolean ajoutePartenaire = false;
         for (Appartenance a : siennes) {
@@ -551,14 +557,6 @@ public class ManagersService {
             }
             users.save(u);
         });
-    }
-
-    /** Vrai si la societe a la capacite PARTENAIRE. */
-    private boolean societePartenaire(Long societeId) {
-        Integer n = jdbc.queryForObject(
-                "SELECT count(*) FROM societe_capacites WHERE societe_id = ? AND capacite = 'PARTENAIRE'", Integer.class,
-                societeId);
-        return n != null && n > 0;
     }
 
     private static Set<Long> fichesDesAppartenances(List<Appartenance> liste) {

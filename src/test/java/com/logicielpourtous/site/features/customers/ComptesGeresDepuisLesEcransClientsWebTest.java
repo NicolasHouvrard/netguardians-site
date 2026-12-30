@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.customers;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -168,7 +169,7 @@ class ComptesGeresDepuisLesEcransClientsWebTest {
         u.setActive(true);
         u.setCustomerId(societe.getId());
         u.setRoles(Set.of(new Role("GESTIONNAIRE")));
-        return new CustomUserDetails(u);
+        return ComptesDeTest.persister(new CustomUserDetails(u));
     }
 
     private void executer(RequestBuilder requete) {

@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.sso;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
@@ -73,6 +74,9 @@ class SsoReglagesControllerTest {
         ((Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME)).detachAppender(journal);
         jdbc.update("DELETE FROM public.reglages_compte_unique WHERE id = 1");
         config.invalider();
+        // Comptes enregistres par ComptesDeTest.persister (classe sans transaction de test).
+        jdbc.update("DELETE FROM users_roles WHERE user_id IN (SELECT id FROM users WHERE tenant_id = ?)", tenant.getId());
+        jdbc.update("DELETE FROM users WHERE tenant_id = ?", tenant.getId());
         tenantRepository.deleteById(tenant.getId());
     }
 
@@ -87,7 +91,7 @@ class SsoReglagesControllerTest {
         u.setRoles("ADMIN".equals(role)
                 ? Set.of(new Role(role, role, "ESN"), new Role("ADMIN_SERVEUR", "ADMIN Serveur", "ESN"))
                 : Set.of(new Role(role, role, "ESN")));
-        return new CustomUserDetails(u);
+        return ComptesDeTest.persister(new CustomUserDetails(u));
     }
 
     private String logs() {

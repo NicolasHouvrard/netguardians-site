@@ -121,7 +121,7 @@ class AutorisationCreationPartenairesService {
 	}
 
 	/** Rôle manager qui porte les droits partenaire de la société, selon les marqueurs durables de V40 ; vide si indécidable. */
-	private Optional<String> roleManager(Long societeId) {
+	Optional<String> roleManager(Long societeId) {
 		if (reglageDeConversion(societeId) || membreAvecRole(societeId)
 				|| membreAutreTenant(societeId)) {
 			return Optional.of(ManagersService.ROLE_MANAGER_PARTENAIRE);

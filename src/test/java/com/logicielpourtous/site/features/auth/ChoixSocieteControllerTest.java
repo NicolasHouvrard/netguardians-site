@@ -1,5 +1,6 @@
 package com.logicielpourtous.site.features.auth;
 
+import com.logicielpourtous.site.support.ComptesDeTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -259,7 +260,7 @@ class ChoixSocieteControllerTest {
 
     @Test
     void unCompteAvecUneSeuleSociete_neVoitJamaisLeSelecteur() throws Exception {
-        CustomUserDetails seul = new CustomUserDetails(personne(alpha, Set.of(new Role("CLIENT", "Client", "CLIENT"))));
+        CustomUserDetails seul = ComptesDeTest.persister(new CustomUserDetails(personne(alpha, Set.of(new Role("CLIENT", "Client", "CLIENT")))));
         int statut = mockMvc.perform(get("/").with(user(seul))).andReturn().getResponse().getStatus();
         assertThat(statut).isEqualTo(200);
         // Ruling : le selecteur lui-meme renvoie a l'accueil, et un choix est refuse.
@@ -276,7 +277,7 @@ class ChoixSocieteControllerTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(avec).contains("href=\"/choisir-societe\"");
 
-        CustomUserDetails seul = new CustomUserDetails(personne(alpha, Set.of(new Role("CLIENT", "Client", "CLIENT"))));
+        CustomUserDetails seul = ComptesDeTest.persister(new CustomUserDetails(personne(alpha, Set.of(new Role("CLIENT", "Client", "CLIENT")))));
         String sans = mockMvc.perform(get("/").with(user(seul)))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(sans).doesNotContain("href=\"/choisir-societe\"");
@@ -339,15 +340,10 @@ class ChoixSocieteControllerTest {
                 .andExpect(status().isFound())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl("/login"))
                 .andReturn();
+        // La revalidation ferme la session perimee avant le controleur : aucune societe n'a ete choisie.
         MockHttpSession session = (MockHttpSession) r.getRequest().getSession(false);
-        if (session != null) {
-            assertThat(session.getAttribute("CURRENT_TENANT_ID")).isNull();
-            Object ctx = session.getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
-            if (ctx != null) {
-                assertThat(((CustomUserDetails) ((SecurityContext) ctx).getAuthentication().getPrincipal())
-                        .selectionRequise()).isTrue();
-            }
-        }
+        assertThat(session == null || session.isInvalid()).isTrue();
+        assertThat(r.getResponse().getHeader("Set-Cookie")).isNull();
     }
 
     @Test

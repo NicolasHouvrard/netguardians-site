@@ -129,6 +129,9 @@ class AdministrateursFederesJetonsTest {
             String jeton = JsonPath.read(r.getResponse().getContentAsString(), "$.token");
             refuse(get("/api/auth/me"), jeton);
             refuse(get("/api/plateforme/sonde"), jeton);
+        } else if (r.getResponse().getStatus() == 302) {
+            // Session perimee (compte promu depuis la connexion) : fermee par la revalidation, renvoi vers la connexion.
+            assertThat(r.getResponse().getRedirectedUrl()).endsWith("/login");
         } else {
             assertThat(r.getResponse().getStatus()).isIn(401, 403);
         }
