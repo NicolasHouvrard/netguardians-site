@@ -65,7 +65,7 @@ public class InvitationsSocieteService {
     private static final Logger log = LoggerFactory.getLogger(InvitationsSocieteService.class);
 
     /** Ce qu'il reste a faire hors verrou une fois l'invitation enregistree. */
-    private record Preparation(InvitationSociete invitation, String jetonClair, String nomInviteur) {
+    private record Preparation(InvitationSociete invitation, String jetonClair, String nomInviteur, boolean renvoi) {
     }
 
     private final MembresSocieteService membres;
@@ -175,14 +175,21 @@ public class InvitationsSocieteService {
         }
         Optional<InvitationSociete> existante = invitations.findBySocieteIdAndEmailAndEtat(s.societeId(), mail,
                 InvitationSociete.Etat.EN_ATTENTE);
-        if (existante.isPresent()) {
+        if (existante.isPresent() && role.roleBase.equals(existante.get().getRole())) {
             return renouveler(existante.get().getId(), s, maintenant);
         }
         if (invitations.countBySocieteIdAndEtat(s.societeId(), InvitationSociete.Etat.EN_ATTENTE)
-                >= PLAFOND_EN_ATTENTE_PAR_SOCIETE
-                || invitations.countByInviteParUserIdAndCreeAAfter(s.userId(), maintenant.minus(Duration.ofHours(1)))
-                >= PLAFOND_PAR_HEURE_ET_INVITEUR) {
+                - (existante.isPresent() ? 1 : 0) >= PLAFOND_EN_ATTENTE_PAR_SOCIETE
+                || quotaHoraireAtteint(s, maintenant)) {
             return null;
+        }
+        if (existante.isPresent()) {
+            // Autre role demande : l'ancien lien est invalide aussitot, une nouvelle invitation le remplace.
+            InvitationSociete ancienne = existante.get();
+            if (invitations.decider(ancienne.getId(), ancienne.getJetonHash(), InvitationSociete.Etat.EN_ATTENTE,
+                    InvitationSociete.Etat.ANNULEE, maintenant) != 1) {
+                return null;
+            }
         }
         String jeton = LicenceCles.generate();
         InvitationSociete i = new InvitationSociete();
@@ -198,7 +205,7 @@ public class InvitationsSocieteService {
         i.setDernierEnvoiA(maintenant);
         i.setExpireA(maintenant.plus(VALIDITE));
         invitations.saveAndFlush(i);
-        return new Preparation(i, jeton, nomInviteur(s));
+        return new Preparation(i, jeton, nomInviteur(s), false);
     }
 
     /** Nouveau jeton pour une invitation en attente, si le delai de renvoi est ecoule ; sinon rien. */
@@ -212,6 +219,10 @@ public class InvitationsSocieteService {
         if (dernier != null && maintenant.isBefore(dernier.plus(DELAI_RENVOI))) {
             return null;
         }
+        // Un renvoi compte dans le plafond horaire de celui qui le fait.
+        if (quotaHoraireAtteint(s, maintenant)) {
+            return null;
+        }
         String jeton = LicenceCles.generate();
         String hash = LicenceCles.hash(jeton);
         Instant expireA = maintenant.plus(VALIDITE);
@@ -222,7 +233,13 @@ public class InvitationsSocieteService {
         i.setJetonHash(hash);
         i.setDernierEnvoiA(maintenant);
         i.setExpireA(expireA);
-        return new Preparation(i, jeton, nomInviteur(s));
+        return new Preparation(i, jeton, nomInviteur(s), true);
+    }
+
+    /** Invitations de l'inviteur creees ou (re)envoyees depuis moins d'une heure : au plus {@value #PLAFOND_PAR_HEURE_ET_INVITEUR}. */
+    private boolean quotaHoraireAtteint(Session s, Instant maintenant) {
+        return invitations.compterEnvoisRecents(s.userId(), maintenant.minus(Duration.ofHours(1)))
+                >= PLAFOND_PAR_HEURE_ET_INVITEUR;
     }
 
     private InvitationSociete invitationDeLaSociete(Session s, Long invitationId) {
@@ -252,17 +269,31 @@ public class InvitationsSocieteService {
 
     // ---- etapes 2 et 3 : hors verrou ----
 
+    /**
+     * Un refus d'eligibilite ou d'identite ne change rien de visible pour l'inviteur : l'invitation reste en attente,
+     * sans courriel (le lien n'a jamais ete communique ; elle expirera). Seul l'echec de l'envoi l'annule.
+     */
     private void terminer(Preparation p) {
         InvitationSociete i = p.invitation();
-        boolean envoye = false;
+        boolean envoye;
         try {
-            boolean identite = !users.findAllByEmailIgnoreCase(i.getEmail()).isEmpty()
-                    || creationIdentite.assurer(i.getEmail(), i.getNom());
-            envoye = identite && notification.envoyer(i, p.jetonClair(), null, p.nomInviteur());
+            if (!creationIdentite.eligible(i.getEmail())) {
+                return;
+            }
+            if (users.findAllByEmailIgnoreCase(i.getEmail()).isEmpty()) {
+                if (!creationIdentite.assurer(i.getEmail(), i.getNom())) {
+                    return;
+                }
+            }
+            else if (p.renvoi()) {
+                creationIdentite.relancerInvitationAnnuaire(i.getEmail());
+            }
+            envoye = notification.envoyer(i, p.jetonClair(), null, p.nomInviteur());
         }
         catch (RuntimeException e) {
             // Ni adresse ni lien dans le journal : seule la classe de l'erreur.
             log.warn("Invitation non envoyée ({})", e.getClass().getSimpleName());
+            return;
         }
         if (!envoye) {
             try {

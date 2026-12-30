@@ -68,4 +68,9 @@ public interface InvitationSocieteRepository extends JpaRepository<InvitationSoc
     int renouveler(@Param("id") Long id, @Param("ancien") String ancien, @Param("nouveau") String nouveau,
                    @Param("attendu") InvitationSociete.Etat attendu, @Param("maintenant") Instant maintenant,
                    @Param("expireA") Instant expireA);
+
+    /** Invitations d'une personne creees ou (re)envoyees apres {@code limite} (plafond horaire, compte en base). */
+    @Query("select count(i) from InvitationSociete i where i.inviteParUserId = :userId "
+            + "and (i.creeA > :limite or i.dernierEnvoiA > :limite)")
+    long compterEnvoisRecents(@Param("userId") Long userId, @Param("limite") Instant limite);
 }

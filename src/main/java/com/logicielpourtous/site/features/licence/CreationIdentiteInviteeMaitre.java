@@ -39,6 +39,7 @@ public class CreationIdentiteInviteeMaitre implements CreationIdentiteInvitee {
 
     private final IdentiteCompteRepository identites;
     private final AdministrateurFedereRepository administrateursFederes;
+    private final ComptesAdministrateurs comptesAdministrateurs;
     private final ComptesIdentites comptesIdentites;
     private final ObjectProvider<AnnuaireIdentites> annuaire;
     private final TransactionOperations transactions;
@@ -52,11 +53,53 @@ public class CreationIdentiteInviteeMaitre implements CreationIdentiteInvitee {
                                          TransactionOperations transactions) {
         this.identites = identites;
         this.administrateursFederes = administrateursFederes;
+        this.comptesAdministrateurs = comptesAdministrateurs;
         this.comptesIdentites = comptesIdentites;
         this.annuaire = annuaire;
         this.transactions = transactions;
         this.creations = new IdentitesCreees(identites, comptesAdministrateurs, horloge,
                 CreationCompteService.DUREE_CREATION_EN_COURS);
+    }
+
+    @Override
+    public boolean eligible(String email) {
+        Optional<String> adresse = AdressesEmail.normaliser(email);
+        if (adresse.isEmpty()) {
+            return false;
+        }
+        try {
+            String mail = adresse.get();
+            if (administrateursFederes.existsByEmailIgnoreCase(mail)) {
+                return false;
+            }
+            if (identites.findByEmail(mail).map(i -> i.getEtat() == IdentiteCompte.Etat.BLOQUEE).orElse(false)) {
+                return false;
+            }
+            return comptesAdministrateurs.trouver(mail).map(c -> c.actif() && !c.administrateur()).orElse(true);
+        }
+        catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean relancerInvitationAnnuaire(String email) {
+        Optional<String> adresse = AdressesEmail.normaliser(email);
+        AnnuaireIdentites annuaireDisponible = annuaire.getIfAvailable();
+        if (adresse.isEmpty() || annuaireDisponible == null) {
+            return false;
+        }
+        try {
+            String mail = adresse.get();
+            boolean parInvitation = identites.findByEmail(mail).filter(i -> i.getEtat() == IdentiteCompte.Etat.ACTIVE).isPresent()
+                    && comptesAdministrateurs.trouver(mail)
+                            .map(c -> c.actif() && c.ssoSeulement() && !c.administrateur()).orElse(false);
+            return parInvitation && annuaireDisponible.envoyerInvitation(mail);
+        }
+        catch (AnnuaireIndisponibleException | RuntimeException e) {
+            log.warn("Invitation de l'annuaire non renvoyée ({})", e.getClass().getSimpleName());
+            return false;
+        }
     }
 
     @Override

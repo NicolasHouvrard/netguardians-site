@@ -83,6 +83,7 @@ class InvitationsSocieteServiceTest {
         session(gestionnaire, tenant, societe);
         when(envoi.envoyer(anyString(), any(MailTemplateService.RenderedMail.class))).thenReturn(true);
         when(creationIdentite.assurer(anyString(), any())).thenReturn(true);
+        when(creationIdentite.eligible(anyString())).thenReturn(true);
     }
 
     private String adresse() {
@@ -178,13 +179,143 @@ class InvitationsSocieteServiceTest {
     }
 
     @Test
-    void uneAdresseSansCompteEtRefuseeParLIdentiteNeLaisseAucuneInvitationEnAttenteNiCourriel() {
+    void uneAdresseRefuseeParLIdentiteResteEnAttenteSansCourrielEtSansChangerLaListe() {
+        String ok = adresse();
+        service.inviter(ok, "Ok", RoleInvite.COLLABORATEUR);
         when(creationIdentite.assurer(anyString(), any())).thenReturn(false);
-        service.inviter(adresse(), "R", RoleInvite.COLLABORATEUR);
-        assertThat(enAttente()).isEmpty();
+        String refusee = adresse();
+        service.inviter(refusee, "Refusee", RoleInvite.COLLABORATEUR);
+
+        assertThat(enAttente()).hasSize(2);
+        assertThat(service.enAttente()).extracting(InvitationEnAttente::etat).containsOnly("EN_ATTENTE");
+        verify(envoi, times(1)).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
+        verify(envoi, never()).envoyer(eq(refusee), any(MailTemplateService.RenderedMail.class));
+    }
+
+    @Test
+    void unAdministrateurInviteCommeGestionnaireNeRecoitAucunCourrielEtLaReponseEstNeutre() {
+        User admin = user("admin");
+        when(creationIdentite.eligible(admin.getEmail())).thenReturn(false);
+
+        ResultatInvitation r = service.inviter(admin.getEmail(), "Admin", RoleInvite.GESTIONNAIRE);
+
+        assertThat(r).isEqualTo(ResultatInvitation.NEUTRE);
         verify(envoi, never()).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
-        assertThat(invitations.findAll()).allMatch(i -> i.getEtat() == InvitationSociete.Etat.ANNULEE
-                && i.getJetonHash() == null);
+        // Meme vue pour l'inviteur qu'une adresse eligible.
+        assertThat(service.enAttente()).extracting(InvitationEnAttente::etat).containsExactly("EN_ATTENTE");
+        service.inviter(adresse(), "Autre", RoleInvite.GESTIONNAIRE);
+        assertThat(service.enAttente()).extracting(InvitationEnAttente::etat).containsOnly("EN_ATTENTE").hasSize(2);
+    }
+
+    @Test
+    void unCompteInactifOuBloqueNeRecoitAucunCourriel() {
+        User inactif = user("inactif");
+        inactif.setActive(false);
+        users.saveAndFlush(inactif);
+        when(creationIdentite.eligible(inactif.getEmail())).thenReturn(false);
+
+        service.inviter(inactif.getEmail(), "I", RoleInvite.COLLABORATEUR);
+
+        verify(envoi, never()).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
+        verify(creationIdentite, never()).assurer(eq(inactif.getEmail()), any());
+    }
+
+    @Test
+    void unCompteOrdinaireExistantRecoitLeCourrielApresControleDEligibilite() {
+        User ordinaire = user("ordinaire");
+        service.inviter(ordinaire.getEmail(), "O", RoleInvite.COLLABORATEUR);
+        verify(creationIdentite).eligible(ordinaire.getEmail());
+        verify(envoi).envoyer(eq(ordinaire.getEmail()), any(MailTemplateService.RenderedMail.class));
+    }
+
+    // ---- reinvitation avec un autre role ----
+
+    @Test
+    void reinviterAvecUnAutreRoleAnnuleLAncienneEtCreeLaNouvelleDansLeDelaiDeRenvoi() {
+        String mail = adresse();
+        service.inviter(mail, "A", RoleInvite.GESTIONNAIRE);
+        InvitationSociete ancienne = enAttente().get(0);
+        String ancienHash = ancienne.getJetonHash();
+
+        service.inviter(mail, "A", RoleInvite.COLLABORATEUR);
+
+        assertThat(invitations.findById(ancienne.getId()).orElseThrow().getEtat()).isEqualTo(InvitationSociete.Etat.ANNULEE);
+        assertThat(invitations.decider(ancienne.getId(), ancienHash, InvitationSociete.Etat.EN_ATTENTE,
+                InvitationSociete.Etat.ACCEPTEE, Instant.now())).isZero();
+        List<InvitationSociete> liste = enAttente();
+        assertThat(liste).hasSize(1);
+        assertThat(liste.get(0).getRole()).isEqualTo("ROLE_CLIENT");
+        verify(envoi, times(2)).envoyer(eq(mail), any(MailTemplateService.RenderedMail.class));
+    }
+
+    @Test
+    void reinviterAvecUnAutreRoleEstComptePourLeQuotaHoraireEtNeChangeRienSiLeQuotaEstAtteint() {
+        String mail = adresse();
+        service.inviter(mail, "A", RoleInvite.GESTIONNAIRE);
+        for (int i = 0; i < 9; i++) {
+            service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR);
+        }
+        // 10 invitations dans l'heure : le quota est atteint.
+        service.inviter(mail, "A", RoleInvite.COLLABORATEUR);
+        assertThat(enAttente()).filteredOn(i -> i.getEmail().equals(mail))
+                .extracting(InvitationSociete::getRole).containsExactly("ROLE_GESTIONNAIRE");
+    }
+
+    @Test
+    void reinviterAvecLeMemeRoleRenouvelleSeulementApresLeDelai() {
+        String mail = adresse();
+        service.inviter(mail, "A", RoleInvite.GESTIONNAIRE);
+        String hash = enAttente().get(0).getJetonHash();
+        service.inviter(mail, "A", RoleInvite.GESTIONNAIRE);
+        assertThat(enAttente().get(0).getJetonHash()).isEqualTo(hash);
+    }
+
+    // ---- renvois dans le quota horaire ----
+
+    @Test
+    void unRenvoiEstRefuseQuandLeQuotaHoraireEstAtteint() {
+        for (int i = 0; i < 10; i++) {
+            service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR);
+        }
+        InvitationSociete i = enAttente().get(0);
+        String hash = i.getJetonHash();
+        jdbc.update("UPDATE invitation_societe SET dernier_envoi_a = now() - interval '20 minutes' WHERE id = ?", i.getId());
+
+        service.renvoyer(i.getId());
+
+        assertThat(invitations.findById(i.getId()).orElseThrow().getJetonHash()).isEqualTo(hash);
+        verify(envoi, times(10)).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
+    }
+
+    @Test
+    void unRenvoiDUneVieilleInvitationCompteDansLeQuota() {
+        for (int k = 0; k < 10; k++) {
+            service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR);
+        }
+        List<InvitationSociete> toutes = enAttente();
+        InvitationSociete vieille = toutes.get(0);
+        jdbc.update("UPDATE invitation_societe SET cree_a = now() - interval '3 hours', "
+                + "dernier_envoi_a = now() - interval '3 hours' WHERE id = ?", vieille.getId());
+        // 9 envois recents : le renvoi est permis puis compte pour le dixieme.
+        service.renvoyer(vieille.getId());
+        verify(envoi, times(11)).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
+        service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR);
+        verify(envoi, times(11)).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
+    }
+
+    // ---- invitation de l'annuaire au renvoi ----
+
+    @Test
+    void unRenvoiVersUnCompteExistantRedemandeLInvitationDeLAnnuaire() {
+        User existant = user("e");
+        service.inviter(existant.getEmail(), "E", RoleInvite.COLLABORATEUR);
+        verify(creationIdentite, never()).relancerInvitationAnnuaire(anyString());
+        InvitationSociete i = enAttente().get(0);
+        jdbc.update("UPDATE invitation_societe SET dernier_envoi_a = now() - interval '20 minutes' WHERE id = ?", i.getId());
+
+        service.renvoyer(i.getId());
+
+        verify(creationIdentite).relancerInvitationAnnuaire(existant.getEmail());
     }
 
     @Test
@@ -273,7 +404,8 @@ class InvitationsSocieteServiceTest {
         for (int i = 0; i < 10; i++) {
             service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR);
         }
-        jdbc.update("UPDATE invitation_societe SET cree_a = now() - interval '2 hours' WHERE societe_id = ?", societe);
+        jdbc.update("UPDATE invitation_societe SET cree_a = now() - interval '2 hours', "
+                + "dernier_envoi_a = now() - interval '2 hours' WHERE societe_id = ?", societe);
         service.inviter(adresse(), "A", RoleInvite.COLLABORATEUR);
         assertThat(enAttente()).hasSize(11);
     }

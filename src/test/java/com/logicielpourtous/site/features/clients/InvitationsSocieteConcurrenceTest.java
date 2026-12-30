@@ -76,6 +76,7 @@ class InvitationsSocieteConcurrenceTest {
                 + "SELECT ?, id FROM roles WHERE name = 'ROLE_GESTIONNAIRE'", app);
         when(identite.courante()).thenReturn(new IdentiteCourante(g, Set.of(), societeId, tenantId, "MASTER"));
         when(creationIdentite.assurer(anyString(), any())).thenReturn(true);
+        when(creationIdentite.eligible(anyString())).thenReturn(true);
         when(envoi.envoyer(anyString(), any(MailTemplateService.RenderedMail.class))).thenReturn(true);
         return g;
     }

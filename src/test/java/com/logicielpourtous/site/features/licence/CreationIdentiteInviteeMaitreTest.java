@@ -20,6 +20,8 @@ import com.logicielpourtous.site.features.commun.AnnuaireIdentites;
 import com.logicielpourtous.site.features.commun.AnnuaireIdentites.IdentiteAnnuaire;
 import com.logicielpourtous.site.features.commun.AnnuaireIndisponibleException;
 import com.logicielpourtous.site.features.commun.CreationIdentiteInvitee;
+import com.logicielpourtous.site.features.role.Role;
+import com.logicielpourtous.site.features.role.RoleRepository;
 import com.logicielpourtous.site.features.user.User;
 import com.logicielpourtous.site.features.user.UserRepository;
 
@@ -33,6 +35,7 @@ class CreationIdentiteInviteeMaitreTest {
     @Autowired private RattachementCompteRepository rattachements;
     @Autowired private UserRepository users;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private RoleRepository roles;
     @MockitoBean private AnnuaireIdentites annuaire;
 
     private String adresse() {
@@ -119,5 +122,61 @@ class CreationIdentiteInviteeMaitreTest {
     @Test
     void uneAdresseInvalideEstRefusee() {
         assertThat(creation.assurer("pas une adresse", "Alice")).isFalse();
+    }
+
+    @Test
+    void eligibleRefuseUnCompteInactifEtUnAdministrateurMaisPasUnCompteOrdinaire() {
+        String ordinaire = adresse();
+        User u = new User();
+        u.setEmail(ordinaire);
+        u.setPassword("x");
+        u.setFullName("Ordinaire");
+        u.setActive(true);
+        users.saveAndFlush(u);
+        assertThat(creation.eligible(ordinaire)).isTrue();
+        assertThat(creation.eligible(adresse())).isTrue();
+
+        u.setActive(false);
+        users.saveAndFlush(u);
+        assertThat(creation.eligible(ordinaire)).isFalse();
+
+        String admin = adresse();
+        User a = new User();
+        a.setEmail(admin);
+        a.setPassword("x");
+        a.setFullName("Admin");
+        a.setActive(true);
+        a.getRoles().add(roles.findByName("ROLE_ADMIN").orElseGet(() -> roles.save(new Role("ROLE_ADMIN"))));
+        users.saveAndFlush(a);
+        assertThat(creation.eligible(admin)).isFalse();
+        assertThat(creation.eligible("pas une adresse")).isFalse();
+    }
+
+    @Test
+    void eligibleRefuseUneIdentiteBloquee() {
+        String mail = adresse();
+        IdentiteCompte i = new IdentiteCompte();
+        i.setEmail(mail);
+        i.setLldapUid("uid-b");
+        i.setEtat(IdentiteCompte.Etat.BLOQUEE);
+        identites.saveAndFlush(i);
+        assertThat(creation.eligible(mail)).isFalse();
+    }
+
+    @Test
+    void relancerRedemandeLInvitationSeulementPourUneIdentiteCreeeParInvitation() throws Exception {
+        String mail = adresse();
+        when(annuaire.chercher(mail)).thenReturn(Optional.empty());
+        when(annuaire.creer(mail, "Alice")).thenReturn(new IdentiteAnnuaire("uid-" + mail, mail, true));
+        when(annuaire.envoyerInvitation(mail)).thenReturn(true);
+        assertThat(creation.assurer(mail, "Alice")).isTrue();
+        org.mockito.Mockito.clearInvocations(annuaire);
+
+        assertThat(creation.relancerInvitationAnnuaire(mail)).isTrue();
+        verify(annuaire).envoyerInvitation(mail);
+
+        String inconnue = adresse();
+        assertThat(creation.relancerInvitationAnnuaire(inconnue)).isFalse();
+        verify(annuaire, never()).envoyerInvitation(inconnue);
     }
 }
