@@ -121,8 +121,11 @@ class AccueilSansPlateformeTest {
 			}
 			assertThat(liens).as(compte.getUsername()).hasSizeGreaterThan(2);
 			for (String lien : liens) {
-				int statut = mvc.perform(get(lien).with(user(compte))).andReturn().getResponse().getStatus();
-				assertThat(statut).as(compte.getAuthorities() + " " + lien).isLessThan(400);
+				MockHttpServletResponse r = mvc.perform(get(lien).with(user(compte))).andReturn().getResponse();
+				assertThat(r.getStatus()).as(compte.getAuthorities() + " " + lien).isLessThan(400);
+				// Une session coupee par la revalidation redirigerait vers la connexion : jamais pour un compte valide.
+				assertThat(r.getRedirectedUrl()).as(compte.getAuthorities() + " " + lien)
+					.satisfiesAnyOf(u -> assertThat(u).isNull(), u -> assertThat(u).doesNotContain("/login"));
 			}
 		}
 	}

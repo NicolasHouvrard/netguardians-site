@@ -72,13 +72,15 @@ public final class ComptesDeTest {
         Set<Role> persistes = new HashSet<>();
         for (Role r : fiche.getRoles()) {
             persistes.add(roles.findByName(r.getName())
-                    .orElseGet(() -> roles.save(new Role(r.getName(), r.getLabel(), r.getType()))));
+                    .orElseGet(() -> creerRole(roles, r)));
         }
         if (fiche.getId() != null) {
             User enBase = users.findById(fiche.getId()).orElse(null);
             if (enBase != null) {
                 enBase.setRoles(new HashSet<>(persistes));
                 enBase.setActive(fiche.isActive());
+                enBase.setCustomerId(fiche.getCustomerId());
+                enBase.setTenant(fiche.getTenant());
                 users.saveAndFlush(enBase);
                 persisterAppartenances(principal, enBase.getId(), roles, ctx.getBean(AppartenanceRepository.class));
                 return principal;
@@ -91,6 +93,27 @@ public final class ComptesDeTest {
         return principal;
     }
 
+    /** Roles crees par {@link #persister} (a supprimer a la fin d'une classe sans transaction de test). */
+    private static final Set<Long> ROLES_CREES = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static Role creerRole(RoleRepository roles, Role modele) {
+        Role cree = roles.save(new Role(modele.getName(), modele.getLabel(), modele.getType()));
+        ROLES_CREES.add(cree.getId());
+        return cree;
+    }
+
+    /**
+     * Supprime les roles crees par {@link #persister} qui ne sont plus utilises : a appeler en fin de test, apres la
+     * suppression des comptes, dans les classes SANS transaction de test (les autres sont annulees avec elle).
+     */
+    public static void nettoyerRolesCrees(org.springframework.jdbc.core.JdbcTemplate jdbc) {
+        for (Long id : ROLES_CREES) {
+            jdbc.update("DELETE FROM roles WHERE id = ? AND NOT EXISTS (SELECT 1 FROM users_roles WHERE role_id = ?) "
+                    + "AND NOT EXISTS (SELECT 1 FROM appartenances_roles WHERE role_id = ?)", id, id, id);
+        }
+        ROLES_CREES.clear();
+    }
+
     /** Les appartenances sans identifiant de la session (fabriquees) sont enregistrees pour la personne. */
     private static void persisterAppartenances(CustomUserDetails principal, Long userId, RoleRepository roles,
             AppartenanceRepository appartenances) {
@@ -99,8 +122,7 @@ public final class ComptesDeTest {
                 a.setUserId(userId);
                 Set<Role> persistes = new HashSet<>();
                 for (Role r : a.getRoles()) {
-                    persistes.add(roles.findByName(r.getName())
-                            .orElseGet(() -> roles.save(new Role(r.getName(), r.getLabel(), r.getType()))));
+                    persistes.add(roles.findByName(r.getName()).orElseGet(() -> creerRole(roles, r)));
                 }
                 a.setRoles(persistes);
                 appartenances.saveAndFlush(a);

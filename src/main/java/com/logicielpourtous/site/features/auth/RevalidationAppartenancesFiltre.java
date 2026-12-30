@@ -4,10 +4,9 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,6 +14,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import com.logicielpourtous.site.features.commun.Tenant;
+import com.logicielpourtous.site.features.portal.PortalUserService;
 import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.user.Appartenance;
 import com.logicielpourtous.site.features.user.AppartenanceRepository;
@@ -118,42 +119,48 @@ public class RevalidationAppartenancesFiltre extends OncePerRequestFilter {
     }
 
     private boolean appartenancesConformes(CustomUserDetails compte, List<Appartenance> enSession) {
-        Map<Long, Set<String>> base = new HashMap<>();
-        Map<Long, Long> tenantsBase = new HashMap<>();
+        Map<Long, Appartenance> base = new HashMap<>();
         for (Appartenance a : appartenances.findAvecRolesParUtilisateur(compte.getUserId())) {
-            base.put(a.getId(), noms(a.getRoles()));
-            tenantsBase.put(a.getId(), a.getTenant() == null ? null : a.getTenant().getId());
+            base.put(a.getId(), a);
         }
         if (base.size() != enSession.size()) {
             return false;
         }
         for (Appartenance a : enSession) {
-            Set<String> roles = base.get(a.getId());
-            if (roles == null || !roles.equals(noms(a.getRoles()))
-                    || !java.util.Objects.equals(tenantsBase.get(a.getId()), a.getTenant() == null ? null : a.getTenant().getId())) {
+            Appartenance b = base.get(a.getId());
+            if (b == null || !noms(b.getRoles()).equals(noms(a.getRoles()))
+                    || !Objects.equals(idTenant(b.getTenant()), idTenant(a.getTenant()))
+                    || !Objects.equals(b.getSocieteId(), a.getSocieteId())
+                    || !Objects.equals(b.getCustomerId(), a.getCustomerId())) {
                 return false;
             }
         }
         return true;
     }
 
-    /** La fiche, quand ses roles sont ceux de la session (une seule societe, pas d'appartenance active), est inchangee. */
+    /**
+     * La fiche, quand elle porte les roles de la session (une seule societe, pas d'appartenance active), doit etre
+     * inchangee : memes roles (normalises des deux cotes), meme tenant, meme fiche client.
+     */
     private boolean ficheConforme(CustomUserDetails compte, User fiche) {
         if (compte.selectionRequise() || (compte.plusieursSocietes() && compte.appartenanceActiveId() != null)) {
             return true;
         }
-        Set<String> session = compte.getAuthorities().stream().map(a -> a.getAuthority().toUpperCase(Locale.ROOT))
-                .filter(a -> !"ROLE_ESN_USER".equals(a)).collect(Collectors.toSet());
-        return session.equals(noms(fiche.getRoles()));
+        return compte.nomsDeRolesNormalises().equals(noms(fiche.getRoles()))
+                && Objects.equals(idTenant(compte.getTenant()), idTenant(fiche.getTenant()))
+                && Objects.equals(compte.getCustomerId(), fiche.getCustomerId());
+    }
+
+    private static Long idTenant(Tenant t) {
+        return t == null ? null : t.getId();
     }
 
     private static Set<String> noms(Set<Role> roles) {
         Set<String> noms = new HashSet<>();
         for (Role r : roles) {
-            String n = r.getName();
+            String n = PortalUserService.nomDeRole(r.getName());
             if (n != null) {
-                String net = n.trim().toUpperCase(Locale.ROOT);
-                noms.add(net.startsWith("ROLE_") ? net : "ROLE_" + net);
+                noms.add(n);
             }
         }
         return noms;

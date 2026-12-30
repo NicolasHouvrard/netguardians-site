@@ -77,6 +77,7 @@ class SsoReglagesControllerTest {
         // Comptes enregistres par ComptesDeTest.persister (classe sans transaction de test).
         jdbc.update("DELETE FROM users_roles WHERE user_id IN (SELECT id FROM users WHERE tenant_id = ?)", tenant.getId());
         jdbc.update("DELETE FROM users WHERE tenant_id = ?", tenant.getId());
+        ComptesDeTest.nettoyerRolesCrees(jdbc);
         tenantRepository.deleteById(tenant.getId());
     }
 

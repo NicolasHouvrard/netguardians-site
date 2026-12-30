@@ -213,6 +213,24 @@ class MembresSocieteServiceTest {
     }
 
     @Test
+    void eleverDansUneSocieteConvertieAvecUnMembreDansUnAutreTenantPoseLeRoleSeulementIci() {
+        rendrePartenaire();
+        Appartenance ailleurs = appartenance(collaborateur, tenant(), societe, CLIENT);
+        service.elever(aCollaborateur.getId());
+        assertThat(rolesDe(aCollaborateur)).containsExactlyInAnyOrder(GESTIONNAIRE, PARTENAIRE);
+        assertThat(rolesDe(ailleurs)).containsExactly(CLIENT);
+    }
+
+    @Test
+    void eleverDansUneSocieteClienteAvecUnMembreAilleursNePosePasLeRolePartenaire() {
+        Appartenance ailleurs = appartenance(user("p"), tenant(), societe, CLIENT);
+        service.elever(aCollaborateur.getId());
+        assertThat(rolesDe(aCollaborateur)).containsExactly(GESTIONNAIRE);
+        assertThat(rolesDe(ailleurs)).containsExactly(CLIENT);
+        assertThat(autorites(collaborateur)).doesNotContain(PARTENAIRE);
+    }
+
+    @Test
     void eleverDansUneSocieteConvertieGardeLeDroitDeCreationAutorise() {
         rendrePartenaire();
         assertThat(autorisationCreation.creationAutorisee(societe)).isTrue();
@@ -273,9 +291,8 @@ class MembresSocieteServiceTest {
         Tenant autreTenant = tenant();
         Appartenance ailleurs = appartenance(collaborateur, autreTenant, societe, CLIENT);
         service.elever(aCollaborateur.getId());
-        // Un membre dans un autre tenant est un marqueur de societe convertie : le role partenaire accompagne le role
-        // gestionnaire, mais seulement dans le tenant proprietaire ; l'appartenance d'ailleurs reste intacte.
-        assertThat(rolesDe(aCollaborateur)).containsExactlyInAnyOrder(GESTIONNAIRE, PARTENAIRE);
+        // Societe simplement cliente (sans capacite partenaire) : jamais de role partenaire, meme avec un membre ailleurs.
+        assertThat(rolesDe(aCollaborateur)).containsExactly(GESTIONNAIRE);
         assertThat(rolesDe(ailleurs)).containsExactly(CLIENT);
     }
 

@@ -410,9 +410,10 @@ public class ManagersService {
         }
         Role manager = roleManager();
         // Dans une societe partenaire, le role partenaire porte les droits du manager : il est pose avec le role manager.
-        // Seulement si c'est lui qui porte les droits partenaire de la societe (societe convertie ou racine) : jamais
-        // pour une societe partenaire native, dont les droits sont sur ROLE_GESTIONNAIRE.
-        Role partenaire = proprietaire != null
+        // Seulement pour une societe partenaire (capacite PARTENAIRE) dont c'est ce role qui porte les droits (societe
+        // convertie ou racine) : jamais pour une societe cliente ni pour une societe partenaire native, dont les droits
+        // sont sur ROLE_GESTIONNAIRE.
+        Role partenaire = proprietaire != null && societePartenaire(societeId)
                 && autorisationCreation.roleManager(societeId).filter(ROLE_MANAGER_PARTENAIRE::equals).isPresent()
                 ? roles.findByName(ROLE_MANAGER_PARTENAIRE).orElse(null) : null;
         boolean ajoutePartenaire = false;
@@ -557,6 +558,14 @@ public class ManagersService {
             }
             users.save(u);
         });
+    }
+
+    /** Vrai si la societe a la capacite PARTENAIRE. */
+    private boolean societePartenaire(Long societeId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT count(*) FROM societe_capacites WHERE societe_id = ? AND capacite = 'PARTENAIRE'", Integer.class,
+                societeId);
+        return n != null && n > 0;
     }
 
     private static Set<Long> fichesDesAppartenances(List<Appartenance> liste) {

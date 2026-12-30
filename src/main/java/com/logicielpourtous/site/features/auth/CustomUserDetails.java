@@ -4,6 +4,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
+import com.logicielpourtous.site.features.role.Role;
 import com.logicielpourtous.site.features.user.Appartenance;
 import com.logicielpourtous.site.features.user.User;
 
@@ -65,6 +66,19 @@ public class CustomUserDetails implements UserDetails, java.io.Serializable {
     private java.util.Set<com.logicielpourtous.site.features.role.Role> rolesEffectifs() {
         Appartenance a = active();
         return a != null ? a.getRoles() : user.getRoles();
+    }
+
+    /**
+     * Noms des roles effectifs de la session, normalises comme partout ailleurs (rognes, majuscules, prefixe
+     * {@code ROLE_}) ; vide pour une personne en attente de choix de societe.
+     */
+    public java.util.Set<String> nomsDeRolesNormalises() {
+        if (selectionRequise()) {
+            return java.util.Set.of();
+        }
+        return rolesEffectifs().stream().map(Role::getName)
+                .map(com.logicielpourtous.site.features.portal.PortalUserService::nomDeRole)
+                .filter(java.util.Objects::nonNull).collect(Collectors.toSet());
     }
 
     /**

@@ -351,6 +351,7 @@ class InscriptionFormulaireTest {
             // Comptes de session enregistres par ComptesDeTest.persister (classe sans transaction de test).
             jdbc.update("DELETE FROM users_roles WHERE user_id IN (SELECT id FROM users WHERE tenant_id = ?)", id);
             jdbc.update("DELETE FROM users WHERE tenant_id = ? AND email LIKE 'formulaire-%'", id);
+            ComptesDeTest.nettoyerRolesCrees(jdbc);
             jdbc.update("DELETE FROM tenants WHERE id = ?", id);
         }
     }

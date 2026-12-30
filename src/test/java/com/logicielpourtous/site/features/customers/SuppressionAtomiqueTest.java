@@ -90,6 +90,7 @@ class SuppressionAtomiqueTest {
         // Comptes de session enregistres par ComptesDeTest.persister (classe sans transaction de test).
         jdbc.update("DELETE FROM users_roles WHERE user_id IN (SELECT id FROM users WHERE email LIKE 'gest-%@exemple.org')");
         jdbc.update("DELETE FROM users WHERE email LIKE 'gest-%@exemple.org'");
+        ComptesDeTest.nettoyerRolesCrees(jdbc);
         jdbc.update("DELETE FROM customers WHERE id = ?", fiche);
     }
 

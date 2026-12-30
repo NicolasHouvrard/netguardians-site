@@ -157,6 +157,58 @@ class RevalidationAppartenancesTest {
         assertThat(r.getHeader("HX-Redirect")).endsWith("/login");
     }
 
+    // ---- rattachement de la fiche et normalisation des roles ----
+
+    @Test
+    void uneFicheRerattacheeAUneAutreFicheClientCoupeLaSession() throws Exception {
+        User fiche = users.findById(membre.getId()).orElseThrow();
+        fiche.setCustomerId(424_242L);
+        users.saveAndFlush(fiche);
+        assertThat(renvoieVersLaConnexion(requete("/espace/company", sessionMembre))).isTrue();
+    }
+
+    @Test
+    void uneFicheDeplaceeVersUnAutreTenantCoupeLaSession() throws Exception {
+        User fiche = users.findById(membre.getId()).orElseThrow();
+        fiche.setTenant(tenant());
+        users.saveAndFlush(fiche);
+        assertThat(renvoieVersLaConnexion(requete("/espace/company", sessionMembre))).isTrue();
+    }
+
+    @Test
+    void uneAppartenanceRerattacheeAUneAutreSocieteCoupeLaSession() throws Exception {
+        jdbc.update("UPDATE appartenances SET societe_id = ? WHERE user_id = ?", societe(), membre.getId());
+        assertThat(renvoieVersLaConnexion(requete("/espace/company", sessionMembre))).isTrue();
+    }
+
+    @Test
+    void uneAppartenanceRerattacheeAUneAutreFicheClientCoupeLaSession() throws Exception {
+        jdbc.update("UPDATE appartenances SET customer_id = 424242 WHERE user_id = ?", membre.getId());
+        assertThat(renvoieVersLaConnexion(requete("/espace/company", sessionMembre))).isTrue();
+    }
+
+    @Test
+    void unRoleAuNomIrregulierNeCoupePasUneSessionInchangee() throws Exception {
+        for (String nom : new String[] {"role_irregulier", "  ROLE_AVEC_ESPACES ", " minuscule "}) {
+            User u = creerUser("i", "Irreguliere", tenant, nom);
+            appartenance(u, tenant, societe, nom);
+            UserDetails session = charge(u);
+            entityManager.flush();
+            entityManager.clear();
+            assertThat(renvoieVersLaConnexion(requete("/espace/company", session))).as(nom).isFalse();
+            assertThat(renvoieVersLaConnexion(requete("/espace/company", session))).as(nom).isFalse();
+        }
+    }
+
+    @Test
+    void unPersonnelInterneAuRoleIrregulierSansAppartenanceNEstPasCoupe() throws Exception {
+        User u = creerUser("p", "Personnel", tenant, " role_Interne ");
+        UserDetails session = charge(u);
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(renvoieVersLaConnexion(requete("/accueil", session))).isFalse();
+    }
+
     // ---- sessions de connexion unique (principal sans appartenance en session) ----
 
     /** Principal OIDC charge comme apres une connexion unique : la fiche seule, sans liste d'appartenances. */
