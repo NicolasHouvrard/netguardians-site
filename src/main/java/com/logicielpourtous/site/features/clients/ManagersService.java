@@ -339,10 +339,19 @@ public class ManagersService {
     /** Retire le statut de manager d'un utilisateur ; refuse s'il laisserait la societe sans manager. */
     @Transactional
     public void retirerRoleManager(Long userId, Long societeId) {
+        retirerRoleManager(userId, societeId, null);
+    }
+
+    /**
+     * Comme {@link #retirerRoleManager(Long, Long)}, limite aux appartenances du tenant donne (tous les tenants si
+     * {@code null}) : les membres comptes, et les appartenances modifiees, sont ceux de ce tenant seulement.
+     */
+    @Transactional
+    public void retirerRoleManager(Long userId, Long societeId, Long tenantId) {
         exiger(userId, "L'utilisateur doit etre renseigne.");
         exiger(societeId, "La societe doit etre renseignee.");
         verrouillerSociete(societeId);
-        List<Appartenance> membres = appartenances.findBySocieteIdOrderById(societeId);
+        List<Appartenance> membres = membresDe(societeId, tenantId);
         List<Appartenance> siennes = membres.stream().filter(a -> userId.equals(a.getUserId())).toList();
         if (siennes.isEmpty()) {
             throw new IllegalArgumentException("L'utilisateur " + userId + " n'appartient pas a la societe " + societeId + ".");
@@ -369,10 +378,16 @@ public class ManagersService {
      */
     @Transactional
     public void nommerManager(Long userId, Long societeId) {
+        nommerManager(userId, societeId, null);
+    }
+
+    /** Comme {@link #nommerManager(Long, Long)}, limite aux appartenances du tenant donne (tous si {@code null}). */
+    @Transactional
+    public void nommerManager(Long userId, Long societeId, Long tenantId) {
         exiger(userId, "L'utilisateur doit etre renseigne.");
         exiger(societeId, "La societe doit etre renseignee.");
         verrouillerSociete(societeId);
-        List<Appartenance> siennes = appartenances.findByUserIdAndSocieteId(userId, societeId);
+        List<Appartenance> siennes = sienneDe(userId, societeId, tenantId);
         if (siennes.isEmpty()) {
             throw new IllegalArgumentException("L'utilisateur " + userId + " n'appartient pas a la societe " + societeId + ".");
         }
@@ -390,10 +405,16 @@ public class ManagersService {
      */
     @Transactional
     public void retrograderManager(Long userId, Long societeId) {
-        retirerRoleManager(userId, societeId);
+        retrograderManager(userId, societeId, null);
+    }
+
+    /** Comme {@link #retrograderManager(Long, Long)}, limite aux appartenances du tenant donne (tous si {@code null}). */
+    @Transactional
+    public void retrograderManager(Long userId, Long societeId, Long tenantId) {
+        retirerRoleManager(userId, societeId, tenantId);
         Role client = roles.findByName(ROLE_CLIENT).orElseThrow(
                 () -> new IllegalStateException("Le role " + ROLE_CLIENT + " n'existe pas : migration V15 non appliquee."));
-        for (Appartenance a : appartenances.findByUserIdAndSocieteId(userId, societeId)) {
+        for (Appartenance a : sienneDe(userId, societeId, tenantId)) {
             a.getRoles().add(client);
             appartenances.save(a);
         }
@@ -402,10 +423,19 @@ public class ManagersService {
     /** Retire un utilisateur de la societe ; refuse si c'est son dernier manager. */
     @Transactional
     public void retirerUtilisateur(Long userId, Long societeId) {
+        retirerUtilisateur(userId, societeId, null);
+    }
+
+    /**
+     * Comme {@link #retirerUtilisateur(Long, Long)}, limite aux appartenances du tenant donne (tous si {@code null}) :
+     * les appartenances de la personne dans un autre tenant ne sont ni comptees ni supprimees.
+     */
+    @Transactional
+    public void retirerUtilisateur(Long userId, Long societeId, Long tenantId) {
         exiger(userId, "L'utilisateur doit etre renseigne.");
         exiger(societeId, "La societe doit etre renseignee.");
         verrouillerSociete(societeId);
-        List<Appartenance> membres = appartenances.findBySocieteIdOrderById(societeId);
+        List<Appartenance> membres = membresDe(societeId, tenantId);
         List<Appartenance> siennes = membres.stream().filter(a -> userId.equals(a.getUserId())).toList();
         if (siennes.isEmpty()) {
             throw new IllegalArgumentException("L'utilisateur " + userId + " n'appartient pas a la societe " + societeId + ".");
@@ -416,6 +446,22 @@ public class ManagersService {
         }
         retirerRoleDedie(userId, siennes);
         appartenances.deleteAll(siennes);
+    }
+
+    private List<Appartenance> membresDe(Long societeId, Long tenantId) {
+        List<Appartenance> membres = appartenances.findBySocieteIdOrderById(societeId);
+        if (tenantId == null) {
+            return membres;
+        }
+        return membres.stream().filter(a -> a.getTenant() != null && tenantId.equals(a.getTenant().getId())).toList();
+    }
+
+    private List<Appartenance> sienneDe(Long userId, Long societeId, Long tenantId) {
+        List<Appartenance> siennes = appartenances.findByUserIdAndSocieteId(userId, societeId);
+        if (tenantId == null) {
+            return siennes;
+        }
+        return siennes.stream().filter(a -> a.getTenant() != null && tenantId.equals(a.getTenant().getId())).toList();
     }
 
     private static void exiger(Object valeur, String message) {

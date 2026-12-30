@@ -1,0 +1,348 @@
+package com.logicielpourtous.site.features.clients;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.when;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.logicielpourtous.site.features.clients.MembresSocieteService.Membre;
+import com.logicielpourtous.site.features.commun.Tenant;
+import com.logicielpourtous.site.features.commun.TenantRepository;
+import com.logicielpourtous.site.features.role.Role;
+import com.logicielpourtous.site.features.role.RoleRepository;
+import com.logicielpourtous.site.features.user.Appartenance;
+import com.logicielpourtous.site.features.user.AppartenanceRepository;
+import com.logicielpourtous.site.features.user.User;
+import com.logicielpourtous.site.features.user.UserRepository;
+import com.logicielpourtous.site.sdk.IdentiteContrat;
+import com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante;
+
+/** Gestion des membres de la societe de la session par son gestionnaire : liste, elevation, retrogradation, retrait. */
+@SpringBootTest
+@Transactional
+class MembresSocieteServiceTest {
+
+    private static final String GESTIONNAIRE = ManagersService.ROLE_MANAGER;
+    private static final String CLIENT = ManagersService.ROLE_CLIENT;
+
+    @Autowired private MembresSocieteService service;
+    @Autowired private AppartenanceRepository appartenances;
+    @Autowired private TenantRepository tenants;
+    @Autowired private UserRepository users;
+    @Autowired private RoleRepository roles;
+    @Autowired private JdbcTemplate jdbc;
+    @MockitoBean private IdentiteContrat identite;
+
+    private Tenant tenant;
+    private Long societe;
+    private User gestionnaire;
+    private User collaborateur;
+    private Appartenance aGestionnaire;
+    private Appartenance aCollaborateur;
+
+    @BeforeEach
+    void preparer() {
+        tenant = tenant();
+        societe = societe("MS1");
+        gestionnaire = user("g");
+        collaborateur = user("c");
+        aGestionnaire = appartenance(gestionnaire, tenant, societe, GESTIONNAIRE);
+        aCollaborateur = appartenance(collaborateur, tenant, societe, CLIENT);
+        session(gestionnaire, tenant, societe);
+    }
+
+    // ---- lister ----
+
+    @Test
+    void listeLesMembresDeLaSocieteEtDuTenantDeLaSession() {
+        // Meme societe, autre tenant : jamais listee. Autre societe, meme tenant : jamais listee.
+        Tenant autreTenant = tenant();
+        User partenaire = user("p");
+        appartenance(partenaire, autreTenant, societe, GESTIONNAIRE);
+        Long autreSociete = societe("MS2");
+        User etranger = user("e");
+        appartenance(etranger, tenant, autreSociete, CLIENT);
+
+        List<Membre> liste = service.lister();
+
+        assertThat(liste).extracting(Membre::appartenanceId)
+                .containsExactly(aGestionnaire.getId(), aCollaborateur.getId());
+        Membre g = liste.get(0);
+        assertThat(g.role()).isEqualTo("GESTIONNAIRE");
+        assertThat(g.moi()).isTrue();
+        assertThat(g.userId()).isEqualTo(gestionnaire.getId());
+        assertThat(g.email()).isEqualTo(gestionnaire.getEmail());
+        assertThat(g.nom()).isEqualTo(gestionnaire.getFullName());
+        assertThat(g.actif()).isTrue();
+        Membre c = liste.get(1);
+        assertThat(c.role()).isEqualTo("COLLABORATEUR");
+        assertThat(c.moi()).isFalse();
+    }
+
+    @Test
+    void listeMarqueUnCompteInactif() {
+        collaborateur.setActive(false);
+        users.saveAndFlush(collaborateur);
+        assertThat(service.lister()).filteredOn(m -> !m.moi()).extracting(Membre::actif).containsExactly(false);
+    }
+
+    @Test
+    void unCollaborateurSimpleNeVoitPasLaListe() {
+        session(collaborateur, tenant, societe);
+        assertThatThrownBy(() -> service.lister()).isInstanceOf(AccesMembresRefuseException.class);
+    }
+
+    @Test
+    void unGestionnaireDunAutreTenantSurLaMemeSocieteNEstPasGestionnaireIci() {
+        Tenant autreTenant = tenant();
+        User partenaire = user("p");
+        appartenance(partenaire, autreTenant, societe, GESTIONNAIRE);
+        session(partenaire, tenant, societe);
+        assertThatThrownBy(() -> service.lister()).isInstanceOf(AccesMembresRefuseException.class);
+    }
+
+    @Test
+    void identiteIllisibleEstRefusee() {
+        when(identite.courante()).thenThrow(new IllegalStateException("pas de session"));
+        assertThatThrownBy(() -> service.lister()).isInstanceOf(AccesMembresRefuseException.class);
+        doReturn(new IdentiteCourante(gestionnaire.getId(), Set.of(), null, tenant.getId(), "MASTER")).when(identite).courante();
+        assertThatThrownBy(() -> service.lister()).isInstanceOf(AccesMembresRefuseException.class);
+        doReturn(new IdentiteCourante(gestionnaire.getId(), Set.of(), societe, null, "MASTER")).when(identite).courante();
+        assertThatThrownBy(() -> service.lister()).isInstanceOf(AccesMembresRefuseException.class);
+    }
+
+    // ---- elever / retrograder ----
+
+    @Test
+    void eleverDonneGestionnaireEtRetireClient() {
+        service.elever(aCollaborateur.getId());
+        assertThat(rolesDe(aCollaborateur)).containsExactly(GESTIONNAIRE);
+    }
+
+    @Test
+    void eleverUnGestionnaireNeChangeRien() {
+        service.elever(aGestionnaire.getId());
+        assertThat(rolesDe(aGestionnaire)).containsExactly(GESTIONNAIRE);
+    }
+
+    @Test
+    void retrograderDonneClientEtRetireGestionnaire() {
+        service.elever(aCollaborateur.getId());
+        service.retrograder(aCollaborateur.getId());
+        assertThat(rolesDe(aCollaborateur)).containsExactly(CLIENT);
+    }
+
+    @Test
+    void retrograderUnCollaborateurNeChangeRien() {
+        service.retrograder(aCollaborateur.getId());
+        assertThat(rolesDe(aCollaborateur)).containsExactly(CLIENT);
+    }
+
+    @Test
+    void retrograderLeDernierGestionnaireEstRefuseEtNEcritRien() {
+        assertThatThrownBy(() -> service.retrograder(aGestionnaire.getId())).isInstanceOf(DernierManagerException.class);
+        assertThat(rolesDe(aGestionnaire)).containsExactly(GESTIONNAIRE);
+        assertThat(rolesDe(aCollaborateur)).containsExactly(CLIENT);
+    }
+
+    @Test
+    void unGestionnaireDuTenantNEstPasProtegeParUnGestionnaireDunAutreTenant() {
+        // Le gestionnaire d'un autre tenant ne compte pas : retrograder le seul gestionnaire d'ici reste refuse.
+        Tenant autreTenant = tenant();
+        appartenance(user("p"), autreTenant, societe, GESTIONNAIRE);
+        assertThatThrownBy(() -> service.retrograder(aGestionnaire.getId())).isInstanceOf(DernierManagerException.class);
+    }
+
+    @Test
+    void retrograderLUnDeDeuxGestionnairesEstPermis() {
+        service.elever(aCollaborateur.getId());
+        service.retrograder(aGestionnaire.getId());
+        assertThat(rolesDe(aGestionnaire)).containsExactly(CLIENT);
+        assertThat(rolesDe(aCollaborateur)).containsExactly(GESTIONNAIRE);
+    }
+
+    @Test
+    void lesRolesDePartenaireSontConservesParEleverEtRetrograder() {
+        Role partenaire = role("ROLE_GESTIONNAIRE_PARTENAIRE");
+        aCollaborateur.getRoles().add(partenaire);
+        appartenances.saveAndFlush(aCollaborateur);
+
+        service.elever(aCollaborateur.getId());
+        assertThat(rolesDe(aCollaborateur)).containsExactlyInAnyOrder(GESTIONNAIRE, "ROLE_GESTIONNAIRE_PARTENAIRE");
+        service.retrograder(aCollaborateur.getId());
+        assertThat(rolesDe(aCollaborateur)).containsExactlyInAnyOrder(CLIENT, "ROLE_GESTIONNAIRE_PARTENAIRE");
+    }
+
+    @Test
+    void eleverNeToucheQueLAppartenanceDuTenantDeLaSession() {
+        Tenant autreTenant = tenant();
+        Appartenance ailleurs = appartenance(collaborateur, autreTenant, societe, CLIENT);
+        service.elever(aCollaborateur.getId());
+        assertThat(rolesDe(aCollaborateur)).containsExactly(GESTIONNAIRE);
+        assertThat(rolesDe(ailleurs)).containsExactly(CLIENT);
+    }
+
+    // ---- retirer ----
+
+    @Test
+    void retirerSupprimeLAppartenanceMaisPasLeCompte() {
+        Long userId = collaborateur.getId();
+        service.retirer(aCollaborateur.getId());
+        appartenances.flush();
+        assertThat(appartenances.findById(aCollaborateur.getId())).isEmpty();
+        assertThat(users.findById(userId)).isPresent();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM users WHERE id = ?", Long.class, userId)).isEqualTo(1);
+    }
+
+    @Test
+    void retirerLeDernierGestionnaireEstRefuseEtNEcritRien() {
+        assertThatThrownBy(() -> service.retirer(aGestionnaire.getId())).isInstanceOf(DernierManagerException.class);
+        assertThat(appartenances.findById(aGestionnaire.getId())).isPresent();
+        assertThat(rolesDe(aGestionnaire)).containsExactly(GESTIONNAIRE);
+    }
+
+    @Test
+    void retirerNeSupprimePasLAppartenanceDunAutreTenant() {
+        Tenant autreTenant = tenant();
+        Appartenance ailleurs = appartenance(collaborateur, autreTenant, societe, CLIENT);
+        service.retirer(aCollaborateur.getId());
+        appartenances.flush();
+        assertThat(appartenances.findById(aCollaborateur.getId())).isEmpty();
+        assertThat(appartenances.findById(ailleurs.getId())).isPresent();
+    }
+
+    @Test
+    void unGestionnairePeutSeRetirerSiUnAutreRestePourLeRelayer() {
+        service.elever(aCollaborateur.getId());
+        service.retirer(aGestionnaire.getId());
+        appartenances.flush();
+        assertThat(appartenances.findById(aGestionnaire.getId())).isEmpty();
+    }
+
+    // ---- isolation et refus uniformes ----
+
+    @Test
+    void uneAppartenanceDuneAutreSocieteDuMemeTenantEstRefuseeSansRienEcrire() {
+        Long autreSociete = societe("MS3");
+        User etranger = user("e");
+        Appartenance a = appartenance(etranger, tenant, autreSociete, CLIENT);
+        verifierRefusPartout(a.getId());
+        assertThat(rolesDe(a)).containsExactly(CLIENT);
+        assertThat(appartenances.findById(a.getId())).isPresent();
+    }
+
+    @Test
+    void uneAppartenanceDuMemeSocieteDunAutreTenantEstRefusee() {
+        Tenant autreTenant = tenant();
+        Appartenance a = appartenance(user("p"), autreTenant, societe, CLIENT);
+        verifierRefusPartout(a.getId());
+        assertThat(rolesDe(a)).containsExactly(CLIENT);
+        assertThat(appartenances.findById(a.getId())).isPresent();
+    }
+
+    @Test
+    void uneAppartenanceInexistanteOuNulleEstRefuseeDeLaMemeFacon() {
+        verifierRefusPartout(999_999_999L);
+        verifierRefusPartout(null);
+    }
+
+    @Test
+    void unCollaborateurSimpleNePeutRienModifier() {
+        session(collaborateur, tenant, societe);
+        verifierRefusPartout(aCollaborateur.getId());
+        assertThat(rolesDe(aCollaborateur)).containsExactly(CLIENT);
+        assertThat(rolesDe(aGestionnaire)).containsExactly(GESTIONNAIRE);
+    }
+
+    @Test
+    void lExceptionDeRefusEstIdentiqueQuelleQueSoitLaCause() {
+        Long autreSociete = societe("MS4");
+        Appartenance autre = appartenance(user("e"), tenant, autreSociete, CLIENT);
+        Throwable inexistante = catchThrowable(() -> service.elever(999_999_999L));
+        Throwable etrangere = catchThrowable(() -> service.elever(autre.getId()));
+        assertThat(inexistante).isInstanceOf(AccesMembresRefuseException.class);
+        assertThat(etrangere).isInstanceOf(AccesMembresRefuseException.class);
+        assertThat(inexistante.getMessage()).isEqualTo(etrangere.getMessage());
+    }
+
+    // ---- aides ----
+
+    private void verifierRefusPartout(Long appartenanceId) {
+        assertThatThrownBy(() -> service.elever(appartenanceId)).isInstanceOf(AccesMembresRefuseException.class);
+        assertThatThrownBy(() -> service.retrograder(appartenanceId)).isInstanceOf(AccesMembresRefuseException.class);
+        assertThatThrownBy(() -> service.retirer(appartenanceId)).isInstanceOf(AccesMembresRefuseException.class);
+    }
+
+    private static Throwable catchThrowable(Runnable r) {
+        try {
+            r.run();
+            return null;
+        }
+        catch (RuntimeException e) {
+            return e;
+        }
+    }
+
+    private void session(User u, Tenant t, Long societeId) {
+        when(identite.courante()).thenReturn(new IdentiteCourante(u.getId(), Set.of(), societeId, t.getId(), "MASTER"));
+    }
+
+    private Set<String> rolesDe(Appartenance a) {
+        appartenances.flush();
+        return appartenances.findById(a.getId()).orElseThrow().getRoles().stream().map(Role::getName)
+                .collect(java.util.stream.Collectors.toSet());
+    }
+
+    private Appartenance appartenance(User u, Tenant t, Long societeId, String... noms) {
+        Appartenance a = new Appartenance();
+        a.setUserId(u.getId());
+        a.setTenant(t);
+        a.setSocieteId(societeId);
+        Set<Role> rs = new HashSet<>();
+        for (String n : noms) {
+            rs.add(role(n));
+        }
+        a.setRoles(rs);
+        return appartenances.saveAndFlush(a);
+    }
+
+    private Role role(String nom) {
+        return roles.findByName(nom).orElseGet(() -> roles.save(new Role(nom, nom, "CLIENT")));
+    }
+
+    private Tenant tenant() {
+        Tenant t = new Tenant();
+        t.setName("Test Tenant");
+        t.setSchemaName("test_tenant_" + UUID.randomUUID());
+        return tenants.save(t);
+    }
+
+    private Long societe(String siren) {
+        String tva = "T" + UUID.randomUUID().toString().replace("-", "").substring(0, 15);
+        return jdbc.queryForObject("INSERT INTO societes_identites (tva, type, proprietaire_tenant_id) "
+                + "VALUES (?, 'CLIENT', ?) RETURNING id", Long.class, tva, tenant.getId());
+    }
+
+    private User user(String prefixe) {
+        User u = new User();
+        u.setEmail(prefixe + "-" + UUID.randomUUID() + "@logicielpourtous.com");
+        u.setPassword("test");
+        u.setFullName("Nom " + prefixe);
+        u.setActive(true);
+        u.setTenant(tenant);
+        return users.saveAndFlush(u);
+    }
+}
