@@ -381,7 +381,9 @@ public class SecurityConfig {
             org.springframework.security.oauth2.client.registration.ClientRegistrationRepository registrations,
             com.logicielpourtous.site.features.commun.ConfigurationCompteUnique compteUnique,
             com.logicielpourtous.site.features.commun.ComptesAdministrateurs comptesAdministrateurs,
-            com.logicielpourtous.site.features.commun.ServerRoleProperties serverRole) throws Exception {
+            com.logicielpourtous.site.features.commun.ServerRoleProperties serverRole,
+            com.logicielpourtous.site.features.user.AppartenanceRepository appartenancesRepo,
+            com.logicielpourtous.site.features.user.UserRepository usersRepo) throws Exception {
         http
             // CSRF CIBLE : exige uniquement sur les ecrans sensibles listes dans csrfCible() ; le reste de
             // l'interface web est inchange pour l'instant (extension par lots, apres audit des formulaires).
@@ -443,6 +445,10 @@ public class SecurityConfig {
             .addFilterBefore(new SelectionSocieteFilter(), AuthorizationFilter.class)
             // Administrateur federe : role et etat actif relus en base a chaque requete (session fermee sinon).
             .addFilterBefore(new com.logicielpourtous.site.features.auth.RevalidationAdministrateurFiltre(comptesAdministrateurs),
+                AuthorizationFilter.class)
+            // Autres comptes : appartenances et roles relus en base a chaque requete (une personne retiree ou
+            // retrogradee perd ses acces a la requete suivante, sans attendre la fin de sa session).
+            .addFilterBefore(new com.logicielpourtous.site.features.auth.RevalidationAppartenancesFiltre(appartenancesRepo, usersRepo),
                 AuthorizationFilter.class);
         // Compte sans droit du Maitre : confine a la page d'acceptation (apres la revalidation, avant l'autorisation).
         confinerComptesSansDroit(http, serverRole);

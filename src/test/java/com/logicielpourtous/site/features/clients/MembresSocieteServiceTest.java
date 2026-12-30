@@ -47,6 +47,7 @@ class MembresSocieteServiceTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private CustomUserDetailsService detailsService;
     @Autowired private ManagersService managers;
+    @Autowired private DroitsService droitsService;
     @MockitoBean private IdentiteContrat identite;
 
     private Tenant tenant;
@@ -181,16 +182,55 @@ class MembresSocieteServiceTest {
         assertThat(rolesDe(aCollaborateur)).containsExactly(GESTIONNAIRE);
     }
 
+    private static final String PARTENAIRE = "ROLE_GESTIONNAIRE_PARTENAIRE";
+    private static final String DROIT_PARTENAIRE = "clients.lire";
+
+    /** La societe devient partenaire dans son tenant proprietaire : capacite + droits accordes au role partenaire. */
+    private void rendrePartenaire() {
+        jdbc.update("INSERT INTO societe_capacites (societe_id, capacite) VALUES (?, 'PARTENAIRE')", societe);
+        droitsService.ajouterAuPlafondEtAuRole(societe, PARTENAIRE, Set.of(DROIT_PARTENAIRE));
+    }
+
     @Test
-    void lesRolesDePartenaireSontConservesParEleverEtRetrograder() {
-        Role partenaire = role("ROLE_GESTIONNAIRE_PARTENAIRE");
-        aCollaborateur.getRoles().add(partenaire);
-        appartenances.saveAndFlush(aCollaborateur);
+    void eleverPoseLeRolePartenaireDansUneSocietePartenaireEtRetrograderLeRetire() {
+        rendrePartenaire();
+        assertThat(droitsService.autorise(collaborateur.getId(), societe, DROIT_PARTENAIRE)).isFalse();
 
         service.elever(aCollaborateur.getId());
-        assertThat(rolesDe(aCollaborateur)).containsExactlyInAnyOrder(GESTIONNAIRE, "ROLE_GESTIONNAIRE_PARTENAIRE");
+        assertThat(rolesDe(aCollaborateur)).containsExactlyInAnyOrder(GESTIONNAIRE, PARTENAIRE);
+        assertThat(droitsService.autorise(collaborateur.getId(), societe, DROIT_PARTENAIRE)).isTrue();
+        assertThat(autorites(collaborateur)).contains(GESTIONNAIRE, PARTENAIRE);
+
         service.retrograder(aCollaborateur.getId());
-        assertThat(rolesDe(aCollaborateur)).containsExactlyInAnyOrder(CLIENT, "ROLE_GESTIONNAIRE_PARTENAIRE");
+        assertThat(rolesDe(aCollaborateur)).containsExactly(CLIENT);
+        assertThat(droitsService.autorise(collaborateur.getId(), societe, DROIT_PARTENAIRE)).isFalse();
+        assertThat(autorites(collaborateur)).contains(CLIENT).doesNotContain(PARTENAIRE, GESTIONNAIRE);
+    }
+
+    @Test
+    void eleverNePosePasLeRolePartenaireDansUneSocieteSimplementCliente() {
+        service.elever(aCollaborateur.getId());
+        assertThat(rolesDe(aCollaborateur)).containsExactly(GESTIONNAIRE);
+        assertThat(autorites(collaborateur)).doesNotContain(PARTENAIRE);
+    }
+
+    @Test
+    void retrograderRetireLeRolePartenaireDeLAppartenanceMemeSansCapacite() {
+        service.elever(aCollaborateur.getId());
+        aCollaborateur.getRoles().add(role(PARTENAIRE));
+        appartenances.saveAndFlush(aCollaborateur);
+        service.retrograder(aCollaborateur.getId());
+        assertThat(rolesDe(aCollaborateur)).containsExactly(CLIENT);
+    }
+
+    @Test
+    void retirerLeRolePartenaireNeToucheQueLeTenantDeLaSession() {
+        rendrePartenaire();
+        service.elever(aCollaborateur.getId());
+        Appartenance ailleurs = appartenance(collaborateur, tenant(), societe, CLIENT, PARTENAIRE);
+        service.retrograder(aCollaborateur.getId());
+        assertThat(rolesDe(aCollaborateur)).containsExactly(CLIENT);
+        assertThat(rolesDe(ailleurs)).containsExactlyInAnyOrder(CLIENT, PARTENAIRE);
     }
 
     @Test
@@ -544,13 +584,13 @@ class MembresSocieteServiceTest {
     }
 
     @Test
-    void laRetrogradationRetireLeRolePrincipalMaisGardeLeRolePartenaire() {
+    void laRetrogradationRetireLesRolesPrincipalEtPartenaire() {
         service.elever(aCollaborateur.getId());
         aGestionnaire.getRoles().add(role("ROLE_GESTIONNAIRE_PRINCIPAL"));
         aGestionnaire.getRoles().add(role("ROLE_GESTIONNAIRE_PARTENAIRE"));
         appartenances.saveAndFlush(aGestionnaire);
         service.retrograder(aGestionnaire.getId());
-        assertThat(rolesDe(aGestionnaire)).containsExactlyInAnyOrder(CLIENT, "ROLE_GESTIONNAIRE_PARTENAIRE");
+        assertThat(rolesDe(aGestionnaire)).containsExactly(CLIENT);
     }
 
     // ---- aides ----

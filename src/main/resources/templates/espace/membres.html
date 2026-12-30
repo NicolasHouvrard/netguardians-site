@@ -5,6 +5,9 @@
 <head><title>Membres</title></head>
 <body>
 <div layout:fragment="content">
+    <!--/* Le lien « Membres » vient des roles de la session : apres une auto-retrogradation il peut rester affiche
+           jusqu'a la requete suivante, qui ferme la session (revalidation des appartenances) ; la page elle-meme
+           echoue toujours ferme (403), les droits etant relus en base a chaque requete. */-->
 
     <div class="d-flex align-items-center justify-content-between mb-4">
         <h4 class="mb-0"><i class="fas fa-users me-2 text-primary"></i>Membres de la société</h4>

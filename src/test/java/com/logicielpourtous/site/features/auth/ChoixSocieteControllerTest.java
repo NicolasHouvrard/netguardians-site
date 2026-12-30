@@ -335,7 +335,9 @@ class ChoixSocieteControllerTest {
 
         MvcResult r = mockMvc.perform(post("/choisir-societe").with(user(charge)).with(csrf())
                         .param("appartenanceId", String.valueOf(idBeta)))
-                .andExpect(status().isForbidden())
+                // Session perimee : la revalidation des appartenances la ferme et renvoie vers la connexion.
+                .andExpect(status().isFound())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl("/login"))
                 .andReturn();
         MockHttpSession session = (MockHttpSession) r.getRequest().getSession(false);
         if (session != null) {
@@ -356,7 +358,9 @@ class ChoixSocieteControllerTest {
 
         mockMvc.perform(post("/choisir-societe").with(user(charge)).with(csrf())
                         .param("appartenanceId", String.valueOf(idAlpha)))
-                .andExpect(status().isForbidden());
+                // Compte desactive : session fermee par la revalidation, renvoi vers la connexion.
+                .andExpect(status().isFound())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl("/login"));
     }
 
     // ── Task 4 : meme suite que la connexion ──────────────────────────────────

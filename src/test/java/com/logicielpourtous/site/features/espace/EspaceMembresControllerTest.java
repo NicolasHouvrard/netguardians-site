@@ -247,9 +247,11 @@ class EspaceMembresControllerTest {
         session(collaborateur, societe);
         assertThat(mockMvc.perform(get("/espace/membres").with(user("x").roles("GESTIONNAIRE")))
                 .andReturn().getResponse().getStatus()).isEqualTo(403);
-        assertThat(mockMvc.perform(post("/espace/membres/{id}/elever", aGestionnaire.getId())
-                .with(user("x").roles("GESTIONNAIRE")).with(csrf())).andReturn().getResponse().getStatus())
-                .isNotEqualTo(200);
+        MockHttpServletResponse ecriture = mockMvc.perform(post("/espace/membres/{id}/elever", aGestionnaire.getId())
+                .with(user("x").roles("GESTIONNAIRE")).with(csrf())).andReturn().getResponse();
+        // Refus neutre du service (PRG) : jamais un succes, et la page elle-meme reste fermee (403 ci-dessus).
+        assertThat(ecriture.getStatus()).isEqualTo(302);
+        assertThat(ecriture.getRedirectedUrl()).isEqualTo("/espace/membres");
         assertThat(rolesDe(aGestionnaire)).containsExactly(GESTIONNAIRE);
     }
 

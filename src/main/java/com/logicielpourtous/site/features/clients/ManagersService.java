@@ -266,14 +266,28 @@ public class ManagersService {
     /** Retire le role dedie des appartenances donnees ; de la fiche si la personne n'a que cette appartenance. */
     private void retirerRoleDedie(Long userId, List<Appartenance> siennes) {
         boolean seuleAppartenance = appartenances.findByUserIdOrderById(userId).size() == 1;
-        // Perte implicite (retrait du statut de manager ou de la personne) : aucune marque de revocation.
-        siennes.forEach(a -> a.getRoles().removeIf(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName())));
+        // Perte implicite (retrait du statut de manager ou de la personne) : aucune marque de revocation. Le role
+        // partenaire porte des droits : il part avec le statut de manager (appartenances ; fiche si seule appartenance).
+        siennes.forEach(a -> a.getRoles().removeIf(ManagersService::roleDedie));
         if (seuleAppartenance) {
+            Long societeId = siennes.isEmpty() ? null : siennes.get(0).getSocieteId();
             users.findById(userId).ifPresent(u -> {
                 u.getRoles().removeIf(r -> ROLE_MANAGER_PRINCIPAL.equals(r.getName()));
+                if (societeId != null && ficheDeLaSociete(u, societeId, siennes)) {
+                    u.getRoles().removeIf(r -> ROLE_MANAGER_PARTENAIRE.equals(r.getName()));
+                }
                 users.save(u);
             });
         }
+    }
+
+    private static boolean roleDedie(Role r) {
+        return ROLE_MANAGER_PRINCIPAL.equals(r.getName()) || ROLE_MANAGER_PARTENAIRE.equals(r.getName());
+    }
+
+    /** Vrai si la fiche du compte est sans fiche client ou designe la societe (sinon c'est celle d'un autre espace). */
+    private boolean ficheDeLaSociete(User u, Long societeId, List<Appartenance> siennes) {
+        return u.getCustomerId() == null || designeLaSociete(u.getCustomerId(), societeId, fichesDesAppartenances(siennes));
     }
 
     /**
@@ -386,18 +400,26 @@ public class ManagersService {
     public void nommerManager(Long userId, Long societeId, Long tenantId) {
         exiger(userId, "L'utilisateur doit etre renseigne.");
         exiger(societeId, "La societe doit etre renseignee.");
-        verrouillerSociete(societeId);
+        Long proprietaire = verrouillerSociete(societeId);
         List<Appartenance> siennes = sienneDe(userId, societeId, tenantId);
         if (siennes.isEmpty()) {
             throw new IllegalArgumentException("L'utilisateur " + userId + " n'appartient pas a la societe " + societeId + ".");
         }
         Role manager = roleManager();
+        // Dans une societe partenaire, le role partenaire porte les droits du manager : il est pose avec le role manager.
+        Role partenaire = proprietaire != null && societePartenaire(societeId)
+                ? roles.findByName(ROLE_MANAGER_PARTENAIRE).orElse(null) : null;
+        boolean ajoutePartenaire = false;
         for (Appartenance a : siennes) {
             a.getRoles().removeIf(r -> ROLE_CLIENT.equals(r.getName()));
             a.getRoles().add(manager);
+            if (partenaire != null && a.getTenant() != null && proprietaire.equals(a.getTenant().getId())) {
+                a.getRoles().add(partenaire);
+                ajoutePartenaire = true;
+            }
             appartenances.save(a);
         }
-        aligneLaFicheSiSeuleAppartenance(userId, societeId, manager);
+        aligneLaFicheSiSeuleAppartenance(userId, societeId, manager, ajoutePartenaire ? partenaire : null);
     }
 
     /**
@@ -419,7 +441,7 @@ public class ManagersService {
             a.getRoles().add(client);
             appartenances.save(a);
         }
-        aligneLaFicheSiSeuleAppartenance(userId, societeId, client);
+        aligneLaFicheSiSeuleAppartenance(userId, societeId, client, null);
     }
 
     /** Retire un utilisateur de la societe ; refuse si c'est son dernier manager. */
@@ -512,7 +534,7 @@ public class ManagersService {
      * Avec une seule appartenance, les autorites de la session viennent de la fiche : son role de societe (client ou
      * manager, prefixe ou non) est remplace par {@code nouveau}. Avec plusieurs, la fiche reste intacte.
      */
-    private void aligneLaFicheSiSeuleAppartenance(Long userId, Long societeId, Role nouveau) {
+    private void aligneLaFicheSiSeuleAppartenance(Long userId, Long societeId, Role nouveau, Role partenaireAPoser) {
         if (appartenances.findByUserIdOrderById(userId).size() != 1) {
             return;
         }
@@ -524,8 +546,19 @@ public class ManagersService {
             }
             u.getRoles().removeIf(ManagersService::roleDeSociete);
             u.getRoles().add(nouveau);
+            if (partenaireAPoser != null) {
+                u.getRoles().add(partenaireAPoser);
+            }
             users.save(u);
         });
+    }
+
+    /** Vrai si la societe a la capacite PARTENAIRE. */
+    private boolean societePartenaire(Long societeId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT count(*) FROM societe_capacites WHERE societe_id = ? AND capacite = 'PARTENAIRE'", Integer.class,
+                societeId);
+        return n != null && n > 0;
     }
 
     private static Set<Long> fichesDesAppartenances(List<Appartenance> liste) {
