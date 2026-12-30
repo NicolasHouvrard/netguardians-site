@@ -62,7 +62,7 @@ public class EspaceInvitationsController {
     public String annuler(@PathVariable Long id, RedirectAttributes ra) {
         try {
             invitations.annuler(id);
-            ra.addFlashAttribute("successMessage", "L'invitation a été annulée.");
+            ra.addFlashAttribute("successMessage", "Si l'invitation était en attente, elle a été annulée.");
         }
         catch (AccesMembresRefuseException e) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);
@@ -74,7 +74,7 @@ public class EspaceInvitationsController {
     public String renvoyer(@PathVariable Long id, RedirectAttributes ra) {
         try {
             invitations.renvoyer(id);
-            ra.addFlashAttribute("successMessage", MESSAGE_NEUTRE);
+            ra.addFlashAttribute("successMessage", "Si l'invitation peut être renvoyée, elle l'a été.");
         }
         catch (AccesMembresRefuseException e) {
             ra.addFlashAttribute("errorMessage", ACTION_IMPOSSIBLE);

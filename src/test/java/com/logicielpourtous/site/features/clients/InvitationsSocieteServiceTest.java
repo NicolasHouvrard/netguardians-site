@@ -348,14 +348,40 @@ class InvitationsSocieteServiceTest {
     // ---- echec technique ----
 
     @Test
-    void uneExceptionPendantLEnvoiAnnuleLInvitationCommeUnEchec() {
+    void uneExceptionPendantLEnvoiLaisseLInvitationEnAttenteSansCourriel() {
         when(creationIdentite.assurer(anyString(), any())).thenThrow(new IllegalStateException("panne"));
         service.inviter(adresse(), "F", RoleInvite.COLLABORATEUR);
+        assertThat(enAttente()).hasSize(1);
+        assertThat(invitations.findAll()).hasSize(1);
+        verify(envoi, never()).envoyer(anyString(), any(MailTemplateService.RenderedMail.class));
+    }
+
+    @Test
+    void laCarteEstIdentiquePourUneAdresseAvecOuSansCompteQuandLAnnuaireEstEnPanne() {
+        when(creationIdentite.assurer(anyString(), any())).thenThrow(new IllegalStateException("panne"));
+        User existant = user("e");
+        String sansCompte = adresse();
+
+        service.inviter(existant.getEmail(), "Avec", RoleInvite.COLLABORATEUR);
+        service.inviter(sansCompte, "Sans", RoleInvite.COLLABORATEUR);
+
+        assertThat(service.enAttente()).extracting(InvitationsSocieteService.InvitationEnAttente::email)
+                .containsExactlyInAnyOrder(existant.getEmail(), sansCompte);
+        assertThat(service.enAttente()).extracting(InvitationsSocieteService.InvitationEnAttente::etat)
+                .containsOnly("EN_ATTENTE");
+    }
+
+    @Test
+    void uneInvitationLaisseeEnAttenteParUnEchecSeLiberePuisSeRenouvelle() {
+        when(envoi.envoyer(anyString(), any(MailTemplateService.RenderedMail.class))).thenReturn(false);
+        String mail = adresse();
+        service.inviter(mail, "F", RoleInvite.COLLABORATEUR);
+        InvitationSociete i = enAttente().get(0);
+        // Annulation manuelle : libere la place (plafond, index unique) ; une nouvelle invitation est alors possible.
+        service.annuler(i.getId());
         assertThat(enAttente()).isEmpty();
-        List<InvitationSociete> toutes = invitations.findAll();
-        assertThat(toutes).hasSize(1);
-        assertThat(toutes.get(0).getEtat()).isEqualTo(InvitationSociete.Etat.ANNULEE);
-        assertThat(toutes.get(0).getJetonHash()).isNull();
+        service.inviter(mail, "F", RoleInvite.COLLABORATEUR);
+        assertThat(enAttente()).hasSize(1);
     }
 
     @Test
@@ -376,14 +402,13 @@ class InvitationsSocieteServiceTest {
     }
 
     @Test
-    void unEchecDEnvoiAnnuleLInvitationEtRetireLeJeton() {
+    void unEchecDEnvoiLaisseLInvitationEnAttente() {
         when(envoi.envoyer(anyString(), any(MailTemplateService.RenderedMail.class))).thenReturn(false);
         service.inviter(adresse(), "F", RoleInvite.COLLABORATEUR);
-        assertThat(enAttente()).isEmpty();
         List<InvitationSociete> toutes = invitations.findAll();
         assertThat(toutes).hasSize(1);
-        assertThat(toutes.get(0).getEtat()).isEqualTo(InvitationSociete.Etat.ANNULEE);
-        assertThat(toutes.get(0).getJetonHash()).isNull();
+        assertThat(toutes.get(0).getEtat()).isEqualTo(InvitationSociete.Etat.EN_ATTENTE);
+        assertThat(enAttente()).hasSize(1);
     }
 
     // ---- droits ----

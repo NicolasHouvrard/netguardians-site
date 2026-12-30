@@ -1,8 +1,6 @@
 package com.logicielpourtous.site.features.espace;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -17,6 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -25,10 +24,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-import com.logicielpourtous.site.features.clients.ManagersService;
 import com.logicielpourtous.site.sdk.IdentiteContrat;
 import com.logicielpourtous.site.sdk.IdentiteContrat.IdentiteCourante;
 
@@ -43,7 +40,6 @@ class EspaceMembresConcurrenceTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
     @MockitoBean private IdentiteContrat identite;
-    @MockitoSpyBean private ManagersService managers;
 
     private Long tenantId;
     private Long societeId;
@@ -74,14 +70,18 @@ class EspaceMembresConcurrenceTest {
         Long b = utilisateur("b");
         Long appA = appartenance(a);
         Long appB = appartenance(b);
-        when(identite.courante()).thenReturn(new IdentiteCourante(a, Set.of(), societeId, tenantId, "MASTER"));
-
+        IdentiteCourante moi = new IdentiteCourante(a, Set.of(), societeId, tenantId, "MASTER");
+        // Rendez-vous des deux requetes a la lecture de l'identite, donc AVANT le verrou de la societe : elles se
+        // chevauchent reellement, et le verrou serialise ensuite les ecritures.
         CountDownLatch rencontre = new CountDownLatch(2);
-        doAnswer(inv -> {
-            rencontre.countDown();
-            rencontre.await(2, TimeUnit.SECONDS);
-            return inv.callRealMethod();
-        }).when(managers).retrograderManager(anyLong(), anyLong(), anyLong());
+        AtomicInteger arrivees = new AtomicInteger();
+        when(identite.courante()).thenAnswer(inv -> {
+            if (arrivees.incrementAndGet() <= 2) {
+                rencontre.countDown();
+                rencontre.await(5, TimeUnit.SECONDS);
+            }
+            return moi;
+        });
         CountDownLatch depart = new CountDownLatch(1);
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
@@ -107,6 +107,7 @@ class EspaceMembresConcurrenceTest {
                     + "WHERE appartenance_id = ? AND role_id = (SELECT id FROM roles WHERE name = 'ROLE_GESTIONNAIRE')",
                     Long.class, appA) == 1;
             // L'auto-retrogradation n'envoie hors de l'ecran que si elle a abouti.
+            assertThat(rencontre.getCount()).as("les deux requetes se sont chevauchees").isZero();
             assertThat(versSoi).isEqualTo(aEstEncoreGestionnaire ? "/espace/membres" : "/espace");
         }
         finally {

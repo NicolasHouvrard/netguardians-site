@@ -180,8 +180,12 @@ class EspaceMembresInvitationsTest {
                     .with(user("x").roles("CLIENT")).with(csrf())).andReturn().getResponse().getStatus())
                     .as(chemin).isEqualTo(403);
             // Role web trop large : les droits relus en base refusent, sans ecriture.
-            mockMvc.perform(post(chemin).param("email", "z@exemple.test").param("nom", "Z")
-                    .with(user("x").roles("GESTIONNAIRE")).with(csrf()));
+            MockHttpSession s = new MockHttpSession();
+            MockHttpServletResponse r = mockMvc.perform(post(chemin).param("email", "z@exemple.test").param("nom", "Z")
+                    .session(s).with(user("x").roles("GESTIONNAIRE")).with(csrf())).andReturn().getResponse();
+            assertThat(r.getStatus()).as(chemin).isEqualTo(302);
+            assertThat(r.getRedirectedUrl()).as(chemin).isEqualTo("/espace/membres");
+            assertThat(flash(s)).as(chemin).isEqualTo("Action impossible.");
         }
         assertThat(invitationsDeLaSociete()).hasSize(1);
         assertThat(uneInvitation().getEtat()).isEqualTo(InvitationSociete.Etat.EN_ATTENTE);
@@ -213,11 +217,13 @@ class EspaceMembresInvitationsTest {
         MockHttpServletResponse renvoi = poster("/espace/membres/invitations/" + i.getId() + "/renvoyer", null, null,
                 null, s);
         assertThat(renvoi.getRedirectedUrl()).isEqualTo("/espace/membres");
-        assertThat(page(s)).contains(NEUTRE_HTML);
+        assertThat(page(s)).contains("Si l&#39;invitation peut être renvoyée, elle l&#39;a été.");
 
+        MockHttpSession s2 = new MockHttpSession();
         MockHttpServletResponse annulation = poster("/espace/membres/invitations/" + i.getId() + "/annuler", null,
-                null, null, null);
+                null, null, s2);
         assertThat(annulation.getRedirectedUrl()).isEqualTo("/espace/membres");
+        assertThat(page(s2)).contains("Si l&#39;invitation était en attente, elle a été annulée.");
         assertThat(invitations.findById(i.getId()).orElseThrow().getEtat()).isEqualTo(InvitationSociete.Etat.ANNULEE);
         assertThat(page(null)).doesNotContain("a@exemple.test");
     }
@@ -291,6 +297,12 @@ class EspaceMembresInvitationsTest {
     }
 
     // ---- aides ----
+
+    private Object flash(MockHttpSession s) {
+        Object f = s.getAttribute("org.springframework.web.servlet.support.SessionFlashMapManager.FLASH_MAPS");
+        return ((java.util.List<?>) f).stream().map(m -> ((java.util.Map<?, ?>) m).get("errorMessage")).findFirst()
+                .orElse(null);
+    }
 
     private String page(MockHttpSession s) throws Exception {
         var req = get("/espace/membres").with(user("x").roles("GESTIONNAIRE"));

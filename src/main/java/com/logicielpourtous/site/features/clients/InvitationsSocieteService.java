@@ -549,12 +549,12 @@ public class InvitationsSocieteService {
     // ---- etapes 2 et 3 : hors verrou ----
 
     /**
-     * Un refus d'eligibilite ou d'identite ne change rien de visible pour l'inviteur : l'invitation reste en attente,
-     * sans courriel (le lien n'a jamais ete communique ; elle expirera). Seul l'echec de l'envoi l'annule.
+     * Refus d'eligibilite ou d'identite, echec d'envoi ou erreur technique : dans tous les cas l'invitation reste en
+     * attente (la liste de l'inviteur est identique), sans autre effet ; le lien n'a pas ete communique et elle expirera,
+     * ou sera renouvelee par un renvoi.
      */
     private void terminer(Preparation p) {
         InvitationSociete i = p.invitation();
-        boolean envoye = false;
         try {
             if (!creationIdentite.eligible(i.getEmail())) {
                 return;
@@ -563,21 +563,11 @@ public class InvitationsSocieteService {
                     && !creationIdentite.assurer(i.getEmail(), i.getNom())) {
                 return;
             }
-            envoye = notification.envoyer(i, p.jetonClair(), null, p.nomInviteur());
+            notification.envoyer(i, p.jetonClair(), null, p.nomInviteur());
         }
         catch (RuntimeException e) {
-            // Ni adresse ni lien dans le journal : seule la classe de l'erreur. Echec technique : annulee comme un echec d'envoi.
+            // Ni adresse ni lien dans le journal : seule la classe de l'erreur.
             log.warn("Invitation non envoyée ({})", e.getClass().getSimpleName());
-            envoye = false;
-        }
-        if (!envoye) {
-            try {
-                invitations.decider(i.getId(), i.getJetonHash(), InvitationSociete.Etat.EN_ATTENTE,
-                        InvitationSociete.Etat.ANNULEE, Instant.now());
-            }
-            catch (RuntimeException e) {
-                log.warn("Invitation non annulée après un échec d'envoi ({})", e.getClass().getSimpleName());
-            }
         }
     }
 
