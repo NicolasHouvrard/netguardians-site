@@ -413,7 +413,7 @@ class MembresSocieteServiceTest {
     void retraitParLAncienneSignatureLaisseIntacteLaFicheDUneAutreSocieteAvecUneAppartenanceRestante() {
         Long autreSociete = societe("MS9");
         jdbc.update("UPDATE societes_identites SET fiche_type = 'customers', fiche_id = 888 WHERE id = ?", autreSociete);
-        appartenance(collaborateur, tenant(), autreSociete, GESTIONNAIRE);
+        appartenance(collaborateur, tenant(), societe("MS15"), GESTIONNAIRE); // restante : ni S ni la societe de la fiche
         collaborateur.setCustomerId(888L);
         users.saveAndFlush(collaborateur);
 
@@ -435,6 +435,79 @@ class MembresSocieteServiceTest {
         var fiche = users.findById(collaborateur.getId()).orElseThrow();
         assertThat(fiche.getCustomerId()).isEqualTo(999L);
         assertThat(fiche.getRoles()).extracting(Role::getName).containsExactly(CLIENT);
+    }
+
+    // ---- societe sans pont fiche_id : la fiche designee par l'appartenance de la societe est la sienne ----
+
+    private User gestionnaireSansPont(Long ficheClient) {
+        User g2 = user("g2");
+        g2.getRoles().add(role(GESTIONNAIRE));
+        g2.setCustomerId(ficheClient);
+        users.saveAndFlush(g2);
+        Appartenance a = appartenance(g2, tenant, societe, GESTIONNAIRE);
+        a.setCustomerId(ficheClient);
+        appartenances.saveAndFlush(a);
+        return g2;
+    }
+
+    @Test
+    void retirerUnGestionnaireDUneSocieteSansPontLuiRetireLesRolesDeLaFiche() {
+        User g2 = gestionnaireSansPont(321L);
+        Long appartenanceId = appartenances.findByUserIdAndSocieteId(g2.getId(), societe).get(0).getId();
+        service.retirer(appartenanceId);
+        var fiche = users.findById(g2.getId()).orElseThrow();
+        assertThat(fiche.getRoles()).extracting(Role::getName).doesNotContain(GESTIONNAIRE, CLIENT);
+        assertThat(fiche.getCustomerId()).isNull();
+    }
+
+    @Test
+    void retrograderUnGestionnaireDUneSocieteSansPontLuiRetireLeRoleGestionnaireDeLaFiche() {
+        User g2 = gestionnaireSansPont(322L);
+        Long appartenanceId = appartenances.findByUserIdAndSocieteId(g2.getId(), societe).get(0).getId();
+        service.retrograder(appartenanceId);
+        assertThat(autorites(g2)).contains(CLIENT).doesNotContain(GESTIONNAIRE);
+    }
+
+    @Test
+    void laFicheDUneVraieAutreSocieteResteIntacteMemeSiLaSocieteGereeEstSansPont() {
+        Long autreSociete = societe("MS11");
+        jdbc.update("UPDATE societes_identites SET fiche_type = 'customers', fiche_id = 323 WHERE id = ?", autreSociete);
+        User g2 = user("g3");
+        g2.getRoles().add(role(GESTIONNAIRE));
+        g2.setCustomerId(323L);
+        users.saveAndFlush(g2);
+        Appartenance a = appartenance(g2, tenant, societe, GESTIONNAIRE); // sans customer_id
+        service.retirer(a.getId());
+        var fiche = users.findById(g2.getId()).orElseThrow();
+        assertThat(fiche.getCustomerId()).isEqualTo(323L);
+        assertThat(fiche.getRoles()).extracting(Role::getName).containsExactly(GESTIONNAIRE);
+    }
+
+    @Test
+    void retirerAvecPlusieursAppartenancesRestantesEfface_laReferenceDeLaSocieteQuittee() {
+        jdbc.update("UPDATE societes_identites SET fiche_type = 'customers', fiche_id = 444 WHERE id = ?", societe);
+        collaborateur.setCustomerId(444L);
+        users.saveAndFlush(collaborateur);
+        appartenance(collaborateur, tenant(), societe("MS12"), CLIENT);
+        appartenance(collaborateur, tenant(), societe("MS13"), CLIENT);
+        service.retirer(aCollaborateur.getId());
+        assertThat(users.findById(collaborateur.getId()).orElseThrow().getCustomerId()).isNull();
+    }
+
+    @Test
+    void retirerDeLaSocieteGereeAligneLesAutoritesSurLaSocieteRestanteDontLaFicheEstCelle() {
+        Long societeA = societe("MS14");
+        jdbc.update("UPDATE societes_identites SET fiche_type = 'customers', fiche_id = 555 WHERE id = ?", societeA);
+        collaborateur.getRoles().clear();
+        collaborateur.getRoles().add(role(GESTIONNAIRE)); // role herite, perime
+        collaborateur.setCustomerId(555L);
+        users.saveAndFlush(collaborateur);
+        appartenance(collaborateur, tenant, societeA, CLIENT); // retrograde dans A
+
+        service.retirer(aCollaborateur.getId());
+
+        assertThat(autorites(collaborateur)).contains(CLIENT).doesNotContain(GESTIONNAIRE);
+        assertThat(users.findById(collaborateur.getId()).orElseThrow().getCustomerId()).isEqualTo(555L);
     }
 
     // ---- comptes reserves ----

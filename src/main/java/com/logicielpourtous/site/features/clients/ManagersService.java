@@ -446,9 +446,10 @@ public class ManagersService {
             throw new DernierManagerException("Impossible de retirer le dernier manager de la societe : "
                     + "nommez d'abord un autre manager.");
         }
+        Set<Long> fichesDeLaSociete = fichesDesAppartenances(siennes);
         retirerRoleDedie(userId, siennes);
         appartenances.deleteAll(siennes);
-        aligneLaFicheApresRetrait(userId, societeId);
+        aligneLaFicheApresRetrait(userId, societeId, fichesDeLaSociete);
     }
 
     private List<Appartenance> membresDe(Long societeId, Long tenantId) {
@@ -517,7 +518,8 @@ public class ManagersService {
         }
         users.findById(userId).ifPresent(u -> {
             // Une fiche qui designe la fiche client d'une AUTRE societe n'est pas ecrite pour le compte de celle-ci.
-            if (u.getCustomerId() != null && !ficheDesigne(u.getCustomerId(), societeId)) {
+            if (u.getCustomerId() != null && !designeLaSociete(u.getCustomerId(), societeId,
+                    fichesDesAppartenances(appartenances.findByUserIdAndSocieteId(userId, societeId)))) {
                 return;
             }
             u.getRoles().removeIf(ManagersService::roleDeSociete);
@@ -526,36 +528,62 @@ public class ManagersService {
         });
     }
 
+    private static Set<Long> fichesDesAppartenances(List<Appartenance> liste) {
+        return liste.stream().map(Appartenance::getCustomerId).filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet());
+    }
+
     /** Vrai si la fiche client {@code customerId} est celle de la societe du registre {@code societeId}. */
-    boolean ficheDesigne(Long customerId, Long societeId) {
+    private boolean ficheDesigne(Long customerId, Long societeId) {
         Integer n = jdbc.queryForObject("SELECT count(*) FROM societes_identites WHERE id = ? "
                 + "AND fiche_type = 'customers' AND fiche_id = ?", Integer.class, societeId, customerId);
         return n != null && n > 0;
     }
 
     /**
-     * Apres le retrait d'un membre, la fiche n'est ecrite que si elle est sans fiche client ou designe la societe quittee
-     * (sinon c'est celle d'un autre espace client : intacte). Sans appartenance restante, elle perd ses roles de societe
-     * et sa fiche client ; avec une seule restante, roles, fiche client et tenant viennent tous de cette appartenance ;
-     * avec plusieurs, elle reste intacte.
+     * La fiche client designe la societe si elle est celle du registre ou celle que porte l'appartenance du compte dans
+     * cette societe ({@code fichesDeLaSociete}, relevee avant toute suppression) : une societe sans pont reste ainsi
+     * revocable. Une fiche qui ne designe ni l'un ni l'autre est celle d'un autre espace client.
      */
-    private void aligneLaFicheApresRetrait(Long userId, Long societeId) {
+    private boolean designeLaSociete(Long customerId, Long societeId, Set<Long> fichesDeLaSociete) {
+        return fichesDeLaSociete.contains(customerId) || ficheDesigne(customerId, societeId);
+    }
+
+    /**
+     * Apres le retrait d'un membre, la fiche n'est ecrite que si elle est sans fiche client ou designe la societe quittee
+     * ou l'unique societe restante (sinon c'est celle d'un autre espace client : intacte). Sans appartenance restante,
+     * elle perd ses roles de societe et sa fiche client ; avec une seule restante, roles et tenant viennent de cette
+     * appartenance (et la fiche client aussi si elle designait la societe quittee) ; avec plusieurs restantes, la fiche
+     * garde ses roles mais perd une reference a la societe quittee.
+     */
+    private void aligneLaFicheApresRetrait(Long userId, Long societeId, Set<Long> fichesDeLaSociete) {
         List<Appartenance> restantes = appartenances.findByUserIdOrderById(userId);
-        if (restantes.size() > 1) {
-            return;
-        }
         users.findById(userId).ifPresent(u -> {
-            if (u.getCustomerId() != null && !ficheDesigne(u.getCustomerId(), societeId)) {
+            Long cid = u.getCustomerId();
+            boolean designeQuittee = cid != null && designeLaSociete(cid, societeId, fichesDeLaSociete);
+            if (restantes.size() > 1) {
+                if (designeQuittee) {
+                    u.setCustomerId(null);
+                    users.save(u);
+                }
+                return;
+            }
+            Appartenance reste = restantes.isEmpty() ? null : restantes.get(0);
+            boolean designeRestante = cid != null && reste != null && !designeQuittee
+                    && (cid.equals(reste.getCustomerId())
+                            || (reste.getSocieteId() != null && ficheDesigne(cid, reste.getSocieteId())));
+            if (cid != null && !designeQuittee && !designeRestante) {
                 return;
             }
             u.getRoles().removeIf(ManagersService::roleDeSociete);
-            if (restantes.isEmpty()) {
+            if (reste == null) {
                 u.setCustomerId(null);
             }
             else {
-                Appartenance reste = restantes.get(0);
                 reste.getRoles().stream().filter(ManagersService::roleDeSociete).forEach(r -> u.getRoles().add(r));
-                u.setCustomerId(reste.getCustomerId());
+                if (!designeRestante) {
+                    u.setCustomerId(reste.getCustomerId());
+                }
                 if (reste.getTenant() != null) {
                     u.setTenant(reste.getTenant());
                 }
