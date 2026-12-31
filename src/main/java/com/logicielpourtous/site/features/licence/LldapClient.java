@@ -55,7 +55,7 @@ class LldapClient implements AnnuaireIdentites {
     }
 
     /** Adresse absolue http(s) avec hote, sinon echec au demarrage (message sans la valeur : elle peut porter des identifiants). */
-    private static String validerUrl(String brute) {
+    static String validerUrl(String brute) {
         String message = "app.lldap.url doit etre une adresse absolue http ou https avec un hote (adresse interne du serveur lldap)";
         String url = brute == null ? "" : brute.trim();
         try {
