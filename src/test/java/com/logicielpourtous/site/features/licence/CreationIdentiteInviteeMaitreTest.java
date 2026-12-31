@@ -17,7 +17,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.logicielpourtous.site.features.commun.AnnuaireIdentites;
 import com.logicielpourtous.site.features.commun.AnnuaireIdentites.IdentiteAnnuaire;
 import com.logicielpourtous.site.features.commun.AnnuaireIndisponibleException;
 import com.logicielpourtous.site.features.commun.CreationIdentiteInvitee;
@@ -37,7 +36,7 @@ class CreationIdentiteInviteeMaitreTest {
     @Autowired private UserRepository users;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private RoleRepository roles;
-    @MockitoBean private AnnuaireIdentites annuaire;
+    @MockitoBean private AnnuaireLldap annuaire;
 
     @BeforeEach
     void annuaireDisponible() {

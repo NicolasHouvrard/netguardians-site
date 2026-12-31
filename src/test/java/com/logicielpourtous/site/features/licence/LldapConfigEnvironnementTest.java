@@ -72,4 +72,16 @@ class LldapConfigEnvironnementTest {
         // L'adresse d'environnement n'est jamais copiee dans le champ (un enregistrement la figerait en base).
         assertThat(corps).doesNotContain("value=\"https://env.example.org");
     }
+
+    @Test
+    void effacer_le_mot_de_passe_en_base_dit_que_l_environnement_reprend() throws Exception {
+        config.enregistrer(new ConfigurationLldap.ReglagesModifies("https://env.example.org:17170/x", "svc",
+                "mdp-en-base-non-reel-1"), "test");
+        var res = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/admin/lldap-config/effacer-mot-de-passe").with(user(adminServeur()))
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(status().is3xxRedirection()).andReturn();
+        assertThat(res.getFlashMap().get("message").toString()).contains("environnement")
+                .doesNotContain("mdp-environnement-non-reel-4242");
+    }
 }

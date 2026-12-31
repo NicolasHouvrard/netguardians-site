@@ -290,6 +290,28 @@ class LldapConfigControllerTest {
         assertThat(messages).hasSize(ResultatTest.values().length);
     }
 
+    @Test
+    void mot_de_passe_en_base_illisible_est_signale_sans_valeur() throws Exception {
+        preparerReglages();
+        em.flush();
+        jdbc.update("UPDATE public.reglages_lldap SET service_password = 'texte-altere-illisible' WHERE id = 1");
+        em.clear();
+        config.invalider();
+        String corps = mockMvc.perform(get(PAGE).with(user(adminServeur()))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(corps).contains("data-mot-de-passe=\"illisible\"").contains("à ressaisir")
+                .doesNotContain("texte-altere-illisible").doesNotContain(MDP);
+    }
+
+    @Test
+    void le_message_d_effacement_dit_que_l_annuaire_n_est_plus_configure_sans_environnement() throws Exception {
+        preparerReglages();
+        MvcResult res = mockMvc.perform(post(PAGE + "/effacer-mot-de-passe").with(user(adminServeur())).with(csrf()))
+                .andExpect(status().is3xxRedirection()).andReturn();
+        assertThat(res.getFlashMap().get("message").toString()).contains("n'est plus configuré")
+                .doesNotContain("environnement");
+    }
+
     // --- Journal ---
 
     @Test

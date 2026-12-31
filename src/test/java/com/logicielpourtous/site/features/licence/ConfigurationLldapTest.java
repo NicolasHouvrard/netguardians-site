@@ -350,6 +350,58 @@ class ConfigurationLldapTest {
     }
 
     @Test
+    void premiereEcriture_creeLaLigneAvantDeLaVerrouiller() {
+        ReglagesLldapRepository depot = org.mockito.Mockito.mock(ReglagesLldapRepository.class);
+        org.mockito.Mockito.when(depot.verrouiller()).thenReturn(java.util.Optional.of(new ReglagesLldap()));
+        ConfigurationLldap c = new ConfigurationLldap(depot, env, chiffreur);
+        c.enregistrer(new ReglagesModifies(URL, UTILISATEUR, MOT_DE_PASSE), "admin");
+        org.mockito.InOrder ordre = org.mockito.Mockito.inOrder(depot);
+        ordre.verify(depot).creerSiAbsente();
+        ordre.verify(depot).verrouiller();
+    }
+
+    @Test
+    void etatEffectif_adresseDEnvironnementAvecIdentifiants_n_est_jamais_exposee() {
+        env.setProperty(ConfigurationLldap.P_URL, "http://utilisateur:secret-url@env.exemple.test:17170");
+        env.setProperty(ConfigurationLldap.P_UTILISATEUR, "utilisateur-env");
+        env.setProperty(ConfigurationLldap.P_MOT_DE_PASSE, "mdp-env-factice");
+        config.invalider();
+        ConfigurationLldap.EtatEffectif e = config.etatEffectif();
+        assertThat(e.urlDeEnvironnement()).isTrue();
+        assertThat(e.url()).isEmpty();
+        assertThat(e.toString()).doesNotContain("secret-url");
+        env.setProperty(ConfigurationLldap.P_URL, "http://env.exemple.test:17170/p?jeton=abc#f");
+        config.invalider();
+        assertThat(config.etatEffectif().url()).isEmpty();
+        env.setProperty(ConfigurationLldap.P_URL, "http://env.exemple.test:17170");
+        config.invalider();
+        assertThat(config.etatEffectif().url()).isEqualTo("http://env.exemple.test:17170");
+    }
+
+    @Test
+    void etatEffectif_motDePasseEnBaseIllisible_estSignale() {
+        ecrire(new ReglagesModifies(URL, UTILISATEUR, MOT_DE_PASSE), "admin");
+        jdbc.update("UPDATE public.reglages_lldap SET service_password = 'texte-altere-illisible' WHERE id = 1");
+        config.invalider();
+        ConfigurationLldap.EtatEffectif e = config.etatEffectif();
+        assertThat(e.motDePasseIllisible()).isTrue();
+        assertThat(e.motDePasseDefini()).isFalse();
+        assertThat(e.configure()).isFalse();
+    }
+
+    @Test
+    void effacerMotDePasse_indiqueSiLEnvironnementReprend() {
+        ecrire(new ReglagesModifies("http://env.exemple.test:17170/x", UTILISATEUR, MOT_DE_PASSE), "admin");
+        environnement();
+        config.invalider();
+        boolean reprend = Boolean.TRUE.equals(new TransactionTemplate(tm).execute(s -> config.effacerMotDePasse("admin")));
+        assertThat(reprend).isTrue();
+        ecrire(new ReglagesModifies("http://autre.exemple.test:17170", UTILISATEUR, "nouveau-mdp-factice"), "admin");
+        boolean reprend2 = Boolean.TRUE.equals(new TransactionTemplate(tm).execute(s -> config.effacerMotDePasse("admin")));
+        assertThat(reprend2).isFalse();
+    }
+
+    @Test
     void toStringsNeFuitentPas() {
         String urlSaisie = "http://identifiant:mdp-tres-secret@hote-saisi.exemple.test";
         ReglagesModifies m = new ReglagesModifies(urlSaisie, UTILISATEUR, MOT_DE_PASSE);

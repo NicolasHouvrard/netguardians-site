@@ -179,16 +179,28 @@ class ConfigurationLldap {
      * simple booleen. L'adresse et l'identifiant ne sont pas des secrets.
      */
     record EtatEffectif(boolean configure, String url, boolean urlDeEnvironnement, String utilisateur,
-            boolean utilisateurDeEnvironnement, boolean motDePasseDefini, boolean motDePasseDeEnvironnement) {
+            boolean utilisateurDeEnvironnement, boolean motDePasseDefini, boolean motDePasseDeEnvironnement, boolean motDePasseIllisible) {
     }
 
     EtatEffectif etatEffectif() {
         Instantane i = instantane();
         ReglagesEnBase b = lireReglagesEnBase();
         boolean motDePasse = !i.motDePasse().isEmpty();
-        return new EtatEffectif(effectif().isPresent(), i.url(), b.url().isBlank() && !i.url().isEmpty(),
+        boolean urlDeEnvironnement = b.url().isBlank() && !i.url().isEmpty();
+        // Une adresse d'environnement portant identifiants, fragment ou requete n'est jamais affichee.
+        String url = urlDeEnvironnement && !affichable(i.url()) ? "" : i.url();
+        return new EtatEffectif(effectif().isPresent(), url, urlDeEnvironnement,
                 i.utilisateur(), b.utilisateur().isBlank() && !i.utilisateur().isEmpty(), motDePasse,
-                motDePasse && !b.motDePasseDefini());
+                motDePasse && !b.motDePasseDefini(), b.motDePasseDefini() && !motDePasse);
+    }
+
+    private static boolean affichable(String adresse) {
+        try {
+            URI u = new URI(adresse);
+            return u.getRawUserInfo() == null && u.getRawFragment() == null && u.getRawQuery() == null;
+        } catch (URISyntaxException e) {
+            return false;
+        }
     }
 
     private static String nn(String v) {
@@ -206,6 +218,8 @@ class ConfigurationLldap {
         if (m == null) {
             throw new IllegalArgumentException("Reglages absents.");
         }
+        // La ligne unique doit exister AVANT le verrou : sinon deux premieres ecritures simultanees ne se serialisent pas.
+        repository.creerSiAbsente();
         ReglagesLldap existante = repository.verrouiller().orElse(null);
         String url = fusion(m.url(), existante == null ? null : existante.getUrl());
         String utilisateur = fusion(m.utilisateur(), existante == null ? null : existante.getServiceUser());
@@ -255,8 +269,13 @@ class ConfigurationLldap {
 
     /** Efface SEULEMENT le mot de passe enregistre. */
     @Transactional
-    void effacerMotDePasse(String auteur) {
+    boolean effacerMotDePasse(String auteur) {
         modifier(r -> r.setServicePassword(null), auteur);
+        String urlEnBase = repository.verrouiller().map(ReglagesLldap::getUrl).orElse(null);
+        // Le mot de passe de l'environnement reprend-il la main ? Seulement avec une adresse de meme origine.
+        String env = propriete(P_URL);
+        return !propriete(P_MOT_DE_PASSE).isEmpty()
+                && (!notBlank(urlEnBase) || memeOrigine(origine(urlEnBase), origine(env)));
     }
 
     private void modifier(Consumer<ReglagesLldap> changement, String auteur) {

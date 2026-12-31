@@ -61,7 +61,10 @@
                 <span th:if="${etat.motDePasseDeEnvironnement}" data-origine-mot-de-passe="environnement">oui, valeur de l'environnement utilisée</span>
                 <span th:unless="${etat.motDePasseDeEnvironnement}" data-origine-mot-de-passe="base">oui, enregistré en base</span>
               </span>
-              <span th:unless="${etat.motDePasseDefini}" data-mot-de-passe="non-defini"><i class="fas fa-circle-xmark text-muted me-1"></i>Mot de passe défini : non</span>
+              <span th:if="${etat.motDePasseIllisible}" data-mot-de-passe="illisible">
+                <i class="fas fa-triangle-exclamation text-warning me-1"></i>Mot de passe enregistré mais illisible : à ressaisir.
+              </span>
+              <span th:if="${!etat.motDePasseDefini and !etat.motDePasseIllisible}" data-mot-de-passe="non-defini"><i class="fas fa-circle-xmark text-muted me-1"></i>Mot de passe défini : non</span>
               (jamais affiché)
             </div>
           </div>
@@ -80,7 +83,7 @@
           <button type="submit" class="btn btn-outline-secondary"><i class="fas fa-plug me-1"></i>Tester la connexion</button>
         </form>
         <form method="post" th:action="@{/admin/lldap-config/effacer-mot-de-passe}"
-              onsubmit="return confirm('Effacer le mot de passe coupe la liaison avec l annuaire. Continuer ?');">
+              onsubmit="return confirm('Effacer le mot de passe enregistré peut couper la liaison avec l\'annuaire. Continuer ?');">
           <button type="submit" class="btn btn-outline-danger"><i class="fas fa-eraser me-1"></i>Effacer le mot de passe</button>
         </form>
       </div>

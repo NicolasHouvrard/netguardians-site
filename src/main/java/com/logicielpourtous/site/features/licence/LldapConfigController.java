@@ -97,9 +97,11 @@ class LldapConfigController {
     @PostMapping("/effacer-mot-de-passe")
     public String effacerMotDePasse(Authentication auth, RedirectAttributes flash) {
         exigerDroitEcriture(auth);
-        configuration.effacerMotDePasse(auteur(auth));
+        boolean environnementReprend = configuration.effacerMotDePasse(auteur(auth));
         LOG.info("lldap : mot de passe de service efface par {}", auteur(auth));
-        flash.addFlashAttribute("message", "Mot de passe de service effacé.");
+        flash.addFlashAttribute("message", environnementReprend
+                ? "Mot de passe de service effacé de la base : celui de l'environnement est de nouveau utilisé."
+                : "Mot de passe de service effacé : l'annuaire n'est plus configuré.");
         return PAGE;
     }
 
