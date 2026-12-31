@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -37,6 +38,12 @@ class CreationIdentiteInviteeMaitreTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private RoleRepository roles;
     @MockitoBean private AnnuaireIdentites annuaire;
+
+    @BeforeEach
+    void annuaireDisponible() {
+        // Un mock renvoie faux pour la methode par defaut disponible() : on simule un annuaire configure.
+        when(annuaire.disponible()).thenReturn(true);
+    }
 
     private String adresse() {
         return "invite-" + UUID.randomUUID() + "@exemple.test";
@@ -117,6 +124,26 @@ class CreationIdentiteInviteeMaitreTest {
         when(annuaire.chercher(mail)).thenThrow(new AnnuaireIndisponibleException("hors service"));
         assertThat(creation.assurer(mail, "Alice")).isFalse();
         assertThat(identites.findByEmail(mail)).isEmpty();
+    }
+
+    @Test
+    void unAnnuaireNonConfigureDonneFalseSansAucuneEcritureNiAppel() throws Exception {
+        when(annuaire.disponible()).thenReturn(false);
+        String mail = adresse();
+        long identitesAvant = identites.count();
+        long usersAvant = users.count();
+        long rattachementsAvant = rattachements.count();
+        long enCoursAvant = jdbc.queryForObject("SELECT count(*) FROM identite_creation_en_cours", Long.class);
+
+        assertThat(creation.assurer(mail, "Alice")).isFalse();
+
+        assertThat(identites.count()).isEqualTo(identitesAvant);
+        assertThat(users.count()).isEqualTo(usersAvant);
+        assertThat(rattachements.count()).isEqualTo(rattachementsAvant);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM identite_creation_en_cours", Long.class))
+                .isEqualTo(enCoursAvant);
+        verify(annuaire, never()).chercher(anyString());
+        verify(annuaire, never()).creer(anyString(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test

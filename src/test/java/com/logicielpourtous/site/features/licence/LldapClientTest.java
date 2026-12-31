@@ -21,7 +21,6 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 class LldapClientTest {
 
@@ -158,7 +157,18 @@ class LldapClientTest {
     void une_url_mal_formee_ou_au_schema_non_supporte_echoue_au_demarrage_sans_secret() {
         for (String url : new String[] { "pas une url", "ftp://h:21", "file:///etc/x", "http://", "/relatif", "" }) {
             assertThatThrownBy(() -> clientSur(url)).isInstanceOf(IllegalArgumentException.class)
-                    .hasMessageContaining("L'adresse de l'annuaire").hasMessageNotContaining("app.lldap").hasMessageNotContaining(MDP);
+                    .hasMessageStartingWith("app.lldap.url : ").hasMessageContaining("L'adresse de l'annuaire")
+                    .hasMessageNotContaining(MDP);
+        }
+    }
+
+    @Test
+    void le_constructeur_direct_garde_un_message_neutre_sans_nom_de_propriete() {
+        for (String url : new String[] { "pas une url", "ftp://h:21", "http://", "" }) {
+            assertThatThrownBy(() -> new LldapClient(url, "svc", MDP, 1000, 1000))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageStartingWith("L'adresse de l'annuaire").hasMessageNotContaining("app.lldap")
+                    .hasMessageNotContaining(MDP);
         }
     }
 
@@ -232,44 +242,5 @@ class LldapClientTest {
         } finally {
             racine.detachAppender(appender);
         }
-    }
-
-    private final ApplicationContextRunner contexte = new ApplicationContextRunner().withUserConfiguration(LldapClient.class);
-
-    @Test
-    void le_bean_n_existe_que_sur_le_maitre_avec_url_et_identifiants_de_service() {
-        String[] complet = { "app.lldap.url=http://127.0.0.1:1", "app.lldap.service-user=svc", "app.lldap.service-password=pw" };
-        contexte.withPropertyValues(complet).run(c -> assertThat(c).hasSingleBean(LldapClient.class));
-        contexte.withPropertyValues(complet).withPropertyValues("app.role=master")
-                .run(c -> assertThat(c).hasSingleBean(LldapClient.class));
-        contexte.withPropertyValues(complet).withPropertyValues("app.role=PARTNER")
-                .run(c -> assertThat(c).doesNotHaveBean(LldapClient.class));
-        contexte.withPropertyValues("app.lldap.url=", "app.lldap.service-user=svc", "app.lldap.service-password=pw")
-                .run(c -> assertThat(c).doesNotHaveBean(LldapClient.class));
-        contexte.withPropertyValues("app.lldap.url=http://127.0.0.1:1", "app.lldap.service-user= ", "app.lldap.service-password=pw")
-                .run(c -> assertThat(c).doesNotHaveBean(LldapClient.class));
-        contexte.withPropertyValues("app.lldap.url=http://127.0.0.1:1", "app.lldap.service-user=svc")
-                .run(c -> assertThat(c).doesNotHaveBean(LldapClient.class));
-        contexte.withPropertyValues("app.lldap.url=http://127.0.0.1:1", "app.lldap.service-user=svc", "app.lldap.service-password=")
-                .run(c -> assertThat(c).doesNotHaveBean(LldapClient.class));
-        contexte.withPropertyValues("app.lldap.url=http://127.0.0.1:1", "app.lldap.service-user=svc", "app.lldap.service-password=   ")
-                .run(c -> assertThat(c).doesNotHaveBean(LldapClient.class));
-    }
-
-    @Test
-    void un_mot_de_passe_de_service_avec_apostrophe_guillemets_et_accolades_active_le_client_sans_fuite() {
-        String mdp = "ab'cd\"ef}gh#{1+1}ij";
-        contexte.withPropertyValues("app.lldap.url=http://127.0.0.1:1", "app.lldap.service-user=s'v\"c",
-                "app.lldap.service-password=" + mdp)
-                .run(c -> {
-                    assertThat(c).hasNotFailed();
-                    assertThat(c).hasSingleBean(LldapClient.class);
-                });
-        contexte.withPropertyValues("app.lldap.url=http://127.0.0.1:1", "app.lldap.service-user=svc",
-                "app.lldap.service-password=" + mdp, "app.role=PARTNER")
-                .run(c -> {
-                    assertThat(c).hasNotFailed();
-                    assertThat(c).doesNotHaveBean(LldapClient.class);
-                });
     }
 }

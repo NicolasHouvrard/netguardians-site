@@ -415,6 +415,32 @@ class CreationCompteServiceTest {
     }
 
     @Test
+    void un_annuaire_non_configure_donne_le_meme_echec_que_l_annuaire_absent_sans_aucune_ecriture() {
+        String email = adresse();
+        String[] tables = { "identite_compte", "users", "identite_creation_en_cours", "rattachement_compte" };
+        long[] avant = new long[tables.length];
+        for (int i = 0; i < tables.length; i++) {
+            avant[i] = jdbc.queryForObject("SELECT count(*) FROM " + tables[i], Long.class);
+        }
+
+        annuaire.nonConfigure = true;
+        assertThatThrownBy(() -> service.demanderCreation(serveur, demande(email, 7L, "ROLE_USER")))
+                .isInstanceOf(CreationCompteIndisponibleException.class);
+
+        for (int i = 0; i < tables.length; i++) {
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM " + tables[i], Long.class))
+                    .as(tables[i]).isEqualTo(avant[i]);
+        }
+        assertRienCree(email);
+        assertThat(annuaire.creations.get()).isZero();
+
+        // Rejouable des que l'annuaire est configure.
+        annuaire.nonConfigure = false;
+        assertThat(service.demanderCreation(serveur, demande(email, 7L, "ROLE_USER")).statut())
+                .isEqualTo(Statut.INVITATION_ENVOYEE);
+    }
+
+    @Test
     void une_invitation_en_echec_est_renvoyee_a_la_demande_suivante() {
         String email = adresse();
         annuaire.panneInvitation = true;
@@ -907,6 +933,13 @@ class CreationCompteServiceTest {
         volatile boolean panneRecherche;
         volatile boolean panneCreation;
         volatile boolean panneInvitation;
+        /** Annuaire present mais non configure ({@link #disponible()} faux) : equivalent d'un annuaire absent. */
+        volatile boolean nonConfigure;
+
+        @Override
+        public boolean disponible() {
+            return !nonConfigure;
+        }
         /** L'utilisateur est cree dans l'annuaire, mais la reponse ne parvient pas au Maitre. */
         volatile boolean perteReponseCreation;
         /** Un autre acteur cree l'utilisateur juste avant : createUser repond « existe deja ». */

@@ -174,7 +174,7 @@ public class CreationCompteService {
         }
         AnnuaireIdentites annuaireDisponible = annuaire.get();
         NotificationsCreation notificationsDisponibles = notifications.get();
-        if (annuaireDisponible == null || notificationsDisponibles == null) {
+        if (annuaireDisponible == null || !annuaireDisponible.disponible() || notificationsDisponibles == null) {
             log.warn("Création de compte impossible : annuaire ou envoi non configuré");
             throw new CreationCompteIndisponibleException();
         }

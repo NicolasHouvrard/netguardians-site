@@ -86,7 +86,7 @@ public class CreationIdentiteInviteeMaitre implements CreationIdentiteInvitee {
     public boolean assurer(String email, String nom) {
         Optional<String> adresse = AdressesEmail.normaliser(email);
         AnnuaireIdentites annuaireDisponible = annuaire.getIfAvailable();
-        if (adresse.isEmpty() || annuaireDisponible == null) {
+        if (adresse.isEmpty() || annuaireDisponible == null || !annuaireDisponible.disponible()) {
             return false;
         }
         String mail = adresse.get();

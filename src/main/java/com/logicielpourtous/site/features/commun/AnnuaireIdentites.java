@@ -9,6 +9,14 @@ import java.util.Optional;
  */
 public interface AnnuaireIdentites {
 
+    /**
+     * L'annuaire est-il utilisable (configure) ? Faux : l'appelant le traite comme un annuaire absent, avant tout
+     * travail. Vrai par defaut.
+     */
+    default boolean disponible() {
+        return true;
+    }
+
     /** Identite portant cet e-mail (casse indifferente), vide si inconnue. */
     Optional<IdentiteAnnuaire> chercher(String email) throws AnnuaireIndisponibleException;
 

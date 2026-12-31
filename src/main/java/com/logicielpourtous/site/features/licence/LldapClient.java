@@ -17,25 +17,16 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.context.annotation.Conditional;
-import org.springframework.stereotype.Component;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.logicielpourtous.site.features.commun.AnnuaireIdentites;
 import com.logicielpourtous.site.features.commun.AnnuaireIndisponibleException;
 import com.logicielpourtous.site.features.commun.IdentiteDejaDansAnnuaireException;
-import com.logicielpourtous.site.features.commun.SurMaitre;
 
 /**
- * Client GraphQL de lldap, present sur le Maitre seulement et si l'adresse et les identifiants de service sont
- * renseignes ({@link LldapConfigure}). Un jeton est obtenu a chaque operation avec les identifiants de service
+ * Client GraphQL de lldap pour une configuration donnee (instancie et remplace a chaud par {@link AnnuaireLldap}). Un jeton est obtenu a chaque operation avec les identifiants de service
  * ({@code POST /auth/simple/login}), une seule tentative, delais bornes. Les identifiants ne sont jamais journalises ni inclus dans un message d'erreur.
  */
-@Component
-@Conditional({ SurMaitre.class, LldapConfigure.class })
-@EnableConfigurationProperties(LldapProperties.class)
 class LldapClient implements AnnuaireIdentites {
 
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -46,12 +37,28 @@ class LldapClient implements AnnuaireIdentites {
     private final Duration delaiLecture;
     private final HttpClient http;
 
+    /** Depuis les proprietes {@code app.lldap.*} : un echec d'adresse nomme la propriete fautive. */
     LldapClient(LldapProperties p) {
-        this.base = validerUrl(p.getUrl());
-        this.utilisateur = p.getServiceUser();
-        this.motDePasse = p.getServicePassword();
-        this.delaiLecture = Duration.ofMillis(p.getDelaiLectureMs());
-        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(p.getDelaiConnexionMs())).build();
+        this(adresseDePropriete(p.getUrl()), p.getServiceUser(), p.getServicePassword(), p.getDelaiConnexionMs(),
+                p.getDelaiLectureMs());
+    }
+
+    /** Depuis des valeurs explicites ; adresse invalide : {@link IllegalArgumentException} au message neutre. */
+    LldapClient(String url, String utilisateur, String motDePasse, int delaiConnexionMs, int delaiLectureMs) {
+        this.base = validerUrl(url);
+        this.utilisateur = utilisateur;
+        this.motDePasse = motDePasse;
+        this.delaiLecture = Duration.ofMillis(delaiLectureMs);
+        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(delaiConnexionMs)).build();
+    }
+
+    private static String adresseDePropriete(String url) {
+        try {
+            validerUrl(url);
+            return url;
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("app.lldap.url : " + e.getMessage());
+        }
     }
 
     /** Adresse absolue http(s) avec hote, sinon echec au demarrage (message sans la valeur : elle peut porter des identifiants). */
