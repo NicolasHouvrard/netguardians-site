@@ -13,6 +13,9 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -30,6 +33,7 @@ import com.logicielpourtous.site.features.licence.ConfigurationLldap.ReglagesMod
  * unique est videe avant et apres chaque test.
  */
 @SpringBootTest
+@ExtendWith(OutputCaptureExtension.class)
 class ConfigurationLldapTest {
 
     private static final String URL = "http://lldap.exemple.test:17170";
@@ -125,11 +129,13 @@ class ConfigurationLldapTest {
     }
 
     @Test
-    void motDePasseIllisible_estTraiteCommeAbsent() {
+    void motDePasseIllisible_estTraiteCommeAbsent_journalSansValeur(CapturedOutput sortie) {
         ecrire(new ReglagesModifies(URL, UTILISATEUR, MOT_DE_PASSE), "admin");
         jdbc.update("UPDATE public.reglages_lldap SET service_password = 'texte-altere-illisible' WHERE id = 1");
         config.invalider();
         assertThat(config.effectif()).isEmpty();
+        assertThat(sortie.getOut() + sortie.getErr()).contains("illisible").doesNotContain(MOT_DE_PASSE)
+                .doesNotContain("texte-altere-illisible");
     }
 
     @Test
@@ -185,24 +191,138 @@ class ConfigurationLldapTest {
                 "http://lldap.exemple.test/?a=b", "http://lldap.exemple.test/" + "x".repeat(300));
         for (String u : invalides) {
             assertThatThrownBy(() -> ecrire(new ReglagesModifies(u, UTILISATEUR, MOT_DE_PASSE), "admin"))
+                    .as("refus de %s", u.length() > 40 ? u.substring(0, 40) : u)
                     .isInstanceOf(IllegalArgumentException.class)
                     .satisfies(e -> {
-                        assertThat(e.getMessage()).doesNotContain("secret").doesNotContain("fragment-")
-                                .doesNotContain("pas-une-url").doesNotContain("identifiant:");
+                        assertThat(e.getMessage()).isNotBlank().doesNotContain(u).doesNotContain(MOT_DE_PASSE)
+                                .doesNotContain("secret").doesNotContain("exemple.test");
                     });
         }
         assertThat(jdbc.queryForObject("SELECT count(*) FROM public.reglages_lldap", Long.class)).isZero();
     }
 
+    private static String urlDeLongueur(int n) {
+        String debut = "http://lldap.exemple.test:17170/";
+        return debut + "a".repeat(n - debut.length());
+    }
+
     @Test
-    void identifiantEtMotDePasseTropLongs_sontRefuses() {
-        assertThatThrownBy(() -> ecrire(new ReglagesModifies(URL, "u".repeat(201), null), "admin"))
+    void limitesExactes_300_200_500_ecrites_reellement() {
+        ecrire(new ReglagesModifies(urlDeLongueur(300), "u".repeat(200), "m".repeat(500)), "a".repeat(200));
+        Effectif e = config.effectif().orElseThrow();
+        assertThat(e.url()).hasSize(300);
+        assertThat(e.utilisateur()).hasSize(200);
+        assertThat(e.motDePasse()).hasSize(500);
+    }
+
+    @Test
+    void limitesPlusUn_301_201_501_sontRefusees() {
+        assertThatThrownBy(() -> ecrire(new ReglagesModifies(urlDeLongueur(301), UTILISATEUR, MOT_DE_PASSE), "admin"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ecrire(new ReglagesModifies(URL, "u".repeat(201), MOT_DE_PASSE), "admin"))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ecrire(new ReglagesModifies(URL, UTILISATEUR, "m".repeat(501)), "admin"))
                 .isInstanceOf(IllegalArgumentException.class);
-        // Limite exacte de l'identifiant acceptee (le mot de passe de 500 caracteres n'est pas ecrit ici : la base
-        // d'essai locale peut avoir ete creee par Hibernate en varchar(255), voir rapport).
-        ecrire(new ReglagesModifies(URL, "u".repeat(200), "m".repeat(50)), "admin");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM public.reglages_lldap", Long.class)).isZero();
+    }
+
+    @Test
+    void colonnesAuxTypesDeLaMigration() {
+        assertThat(longueurColonne("url")).isEqualTo(300);
+        assertThat(longueurColonne("service_user")).isEqualTo(200);
+        assertThat(longueurColonne("modifie_par")).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT data_type FROM information_schema.columns "
+                + "WHERE table_schema = 'public' AND table_name = 'reglages_lldap' AND column_name = 'service_password'",
+                String.class)).isEqualTo("text");
+    }
+
+    private Integer longueurColonne(String colonne) {
+        return jdbc.queryForObject("SELECT character_maximum_length FROM information_schema.columns "
+                + "WHERE table_schema = 'public' AND table_name = 'reglages_lldap' AND column_name = ?",
+                Integer.class, colonne);
+    }
+
+    // --- Mot de passe lie a l'origine de l'adresse ---
+
+    @Test
+    void changementDOrigineSansMotDePasse_estRefuse_sansRienEcrire() {
+        ecrire(new ReglagesModifies(URL, UTILISATEUR, MOT_DE_PASSE), "admin");
+        String autre = "http://hote-autre.exemple.test:17170";
+        assertThatThrownBy(() -> ecrire(new ReglagesModifies(autre, null, null), "admin"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .satisfies(ex -> assertThat(ex.getMessage()).doesNotContain("hote-autre").doesNotContain(MOT_DE_PASSE));
+        assertThat(config.version()).isEqualTo(1);
+        assertThat(config.effectif().orElseThrow().url()).isEqualTo(URL);
+        // Schema ou port differents : autre origine aussi.
+        assertThatThrownBy(() -> ecrire(new ReglagesModifies("https://lldap.exemple.test:17170", null, null), "admin"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ecrire(new ReglagesModifies("http://lldap.exemple.test:17171", null, null), "admin"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void changementDOrigineAvecNouveauMotDePasse_estAccepte() {
+        ecrire(new ReglagesModifies(URL, UTILISATEUR, MOT_DE_PASSE), "admin");
+        ecrire(new ReglagesModifies("http://hote-autre.exemple.test:17170", null, "nouveau-mdp-factice"), "admin");
+        Effectif e = config.effectif().orElseThrow();
+        assertThat(e.url()).isEqualTo("http://hote-autre.exemple.test:17170");
+        assertThat(e.motDePasse()).isEqualTo("nouveau-mdp-factice");
+    }
+
+    @Test
+    void memeOrigineAvecCheminDifferent_estAccepte() {
+        ecrire(new ReglagesModifies(URL, UTILISATEUR, MOT_DE_PASSE), "admin");
+        ecrire(new ReglagesModifies("http://LLDAP.exemple.test:17170/chemin", null, null), "admin");
+        assertThat(config.effectif().orElseThrow().motDePasse()).isEqualTo(MOT_DE_PASSE);
+    }
+
+    @Test
+    void portParDefautCompteCommeLOrigine() {
+        ecrire(new ReglagesModifies("http://lldap.exemple.test", UTILISATEUR, MOT_DE_PASSE), "admin");
+        ecrire(new ReglagesModifies("http://lldap.exemple.test:80/x", null, null), "admin");
+        assertThat(config.version()).isEqualTo(2);
+    }
+
+    @Test
+    void urlEffacee_retourAEnvironnement_sansMotDePasse_estPermis() {
+        environnement();
+        ecrire(new ReglagesModifies(URL, UTILISATEUR, MOT_DE_PASSE), "admin");
+        ecrire(new ReglagesModifies("", null, null), "admin");
+        assertThat(config.effectif().orElseThrow().url()).isEqualTo("http://env.exemple.test:17170");
+    }
+
+    @Test
+    void motDePasseDeLEnvironnement_nEstJamaisEnvoyeAUneAutreOrigine_aLEcriture() {
+        environnement();
+        assertThatThrownBy(() -> ecrire(new ReglagesModifies("http://hote-autre.exemple.test:17170", null, null),
+                "admin")).isInstanceOf(IllegalArgumentException.class);
+        // Meme origine que l'environnement : permis.
+        ecrire(new ReglagesModifies("http://env.exemple.test:17170/autre", null, null), "admin");
+        assertThat(config.effectif().orElseThrow().motDePasse()).isEqualTo("mdp-env-factice");
+    }
+
+    @Test
+    void premiereSaisieSansAucunMotDePasse_estPermise() {
+        ecrire(new ReglagesModifies(URL, UTILISATEUR, null), "admin");
+        assertThat(config.lireReglagesEnBase().url()).isEqualTo(URL);
+    }
+
+    @Test
+    void effectif_urlEnBaseDAutreOrigine_etMotDePasseDeLEnvironnement_estVide() {
+        environnement();
+        jdbc.update("INSERT INTO public.reglages_lldap (id, url, service_user, version) "
+                + "VALUES (1, 'http://hote-autre.exemple.test:17170', 'svc', 1)");
+        config.invalider();
+        assertThat(config.effectif()).isEmpty();
+    }
+
+    @Test
+    void effectif_urlEnBaseDeMemeOrigineQueLEnvironnement_gardeLeMotDePasseDeLEnvironnement() {
+        environnement();
+        jdbc.update("INSERT INTO public.reglages_lldap (id, url, service_user, version) "
+                + "VALUES (1, 'http://env.exemple.test:17170/chemin', 'svc', 1)");
+        config.invalider();
+        assertThat(config.effectif().orElseThrow().motDePasse()).isEqualTo("mdp-env-factice");
     }
 
     @Test

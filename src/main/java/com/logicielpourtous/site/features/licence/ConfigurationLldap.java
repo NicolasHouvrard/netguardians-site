@@ -144,6 +144,11 @@ class ConfigurationLldap {
             }
         } else {
             motDePasse = propriete(P_MOT_DE_PASSE);
+            // Jamais le mot de passe de l'environnement avec une adresse en base d'une autre origine.
+            if (!motDePasse.isEmpty() && r != null && notBlank(r.getUrl())
+                    && !memeOrigine(origine(url), origine(propriete(P_URL)))) {
+                motDePasse = "";
+            }
         }
         return new Instantane(r == null ? 0L : r.getVersion(), url, utilisateur, motDePasse);
     }
@@ -196,6 +201,17 @@ class ConfigurationLldap {
         if (url != null) {
             LldapClient.validerUrl(url);
             refuserIdentifiantsEtSuite(url);
+        }
+
+        if (url != null && motDePasse == null) {
+            String ancienne = existante != null && notBlank(existante.getUrl()) ? existante.getUrl().trim()
+                    : propriete(P_URL);
+            boolean motDePasseExistant = existante != null && notBlank(existante.getServicePassword())
+                    || !propriete(P_MOT_DE_PASSE).isEmpty();
+            if (motDePasseExistant && !memeOrigine(origine(url), origine(ancienne))) {
+                throw new IllegalArgumentException(
+                        "Changer l'adresse de l'annuaire demande de saisir de nouveau le mot de passe.");
+            }
         }
 
         final String fUrl = url;
@@ -256,6 +272,28 @@ class ConfigurationLldap {
         if (v != null && v.length() > max) {
             throw new IllegalArgumentException(message);
         }
+    }
+
+    /** Origine (schema, hote en minuscules, port avec valeur par defaut) ; null si l'adresse est vide ou illisible. */
+    private static String origine(String adresse) {
+        if (!notBlank(adresse)) {
+            return null;
+        }
+        try {
+            URI u = new URI(adresse.trim());
+            if (u.getScheme() == null || u.getHost() == null) {
+                return null;
+            }
+            String schema = u.getScheme().toLowerCase(java.util.Locale.ROOT);
+            int port = u.getPort() >= 0 ? u.getPort() : "https".equals(schema) ? 443 : 80;
+            return schema + "://" + u.getHost().toLowerCase(java.util.Locale.ROOT) + ":" + port;
+        } catch (URISyntaxException e) {
+            return null;
+        }
+    }
+
+    private static boolean memeOrigine(String a, String b) {
+        return a != null && a.equals(b);
     }
 
     /** Refuse identifiants integres, fragment et requete (messages fixes, sans la valeur). */

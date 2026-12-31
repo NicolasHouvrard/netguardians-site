@@ -24,20 +24,20 @@ public class ReglagesLldap {
     @Id
     private Long id = ID_UNIQUE;
 
-    @Column(name = "url")
+    @Column(name = "url", length = 300)
     private String url;
 
-    @Column(name = "service_user")
+    @Column(name = "service_user", length = 200)
     private String serviceUser;
 
-    /** Chiffre (AES, cle de l'application). */
-    @Column(name = "service_password")
+    /** Chiffre (AES, cle de l'application). Longueurs declarees : hbm2ddl=update realigne sinon les colonnes en 255. */
+    @Column(name = "service_password", columnDefinition = "text")
     private String servicePassword;
 
     @Column(name = "version", nullable = false)
     private long version;
 
-    @Column(name = "modifie_par")
+    @Column(name = "modifie_par", length = 200)
     private String modifiePar;
 
     @Column(name = "modifie_a", nullable = false)

@@ -158,7 +158,7 @@ class LldapClientTest {
     void une_url_mal_formee_ou_au_schema_non_supporte_echoue_au_demarrage_sans_secret() {
         for (String url : new String[] { "pas une url", "ftp://h:21", "file:///etc/x", "http://", "/relatif", "" }) {
             assertThatThrownBy(() -> clientSur(url)).isInstanceOf(IllegalArgumentException.class)
-                    .hasMessageContaining("app.lldap.url").hasMessageNotContaining(MDP);
+                    .hasMessageContaining("L'adresse de l'annuaire").hasMessageNotContaining("app.lldap").hasMessageNotContaining(MDP);
         }
     }
 
