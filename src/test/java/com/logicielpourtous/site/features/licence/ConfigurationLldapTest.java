@@ -94,7 +94,8 @@ class ConfigurationLldapTest {
     @Test
     void champVideEnBase_retombeSurLEnvironnement() {
         environnement();
-        ecrire(new ReglagesModifies(URL, UTILISATEUR, MOT_DE_PASSE), "admin");
+        // Meme origine que l'environnement : effacer l'adresse (retour a l'environnement) reste permis.
+        ecrire(new ReglagesModifies("http://env.exemple.test:17170/x", UTILISATEUR, MOT_DE_PASSE), "admin");
         ecrire(new ReglagesModifies("", null, null), "admin");
         Effectif e = config.effectif().orElseThrow();
         assertThat(e.url()).isEqualTo("http://env.exemple.test:17170");
@@ -284,11 +285,34 @@ class ConfigurationLldapTest {
     }
 
     @Test
-    void urlEffacee_retourAEnvironnement_sansMotDePasse_estPermis() {
+    void urlEffacee_retourAEnvironnement_origineIdentique_estPermis() {
         environnement();
-        ecrire(new ReglagesModifies(URL, UTILISATEUR, MOT_DE_PASSE), "admin");
+        ecrire(new ReglagesModifies("http://env.exemple.test:17170/autre", UTILISATEUR, MOT_DE_PASSE), "admin");
         ecrire(new ReglagesModifies("", null, null), "admin");
         assertThat(config.effectif().orElseThrow().url()).isEqualTo("http://env.exemple.test:17170");
+    }
+
+    @Test
+    void urlEffacee_sansMotDePasseEnBase_estPermis() {
+        ecrire(new ReglagesModifies(URL, UTILISATEUR, null), "admin");
+        environnement();
+        config.invalider();
+        ecrire(new ReglagesModifies("", null, null), "admin");
+        assertThat(config.effectif().orElseThrow().url()).isEqualTo("http://env.exemple.test:17170");
+    }
+
+    @Test
+    void urlEffacee_motDePasseEnBase_etOrigineDeLEnvironnementDifferente_estRefusee() {
+        environnement();
+        ecrire(new ReglagesModifies(URL, UTILISATEUR, MOT_DE_PASSE), "admin");
+        assertThatThrownBy(() -> ecrire(new ReglagesModifies("", null, null), "admin"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Changer l'adresse de l'annuaire demande de saisir de nouveau le mot de passe.");
+        assertThat(config.version()).isEqualTo(1);
+        assertThat(config.lireReglagesEnBase().url()).isEqualTo(URL);
+        // Avec un nouveau mot de passe dans la meme requete : permis.
+        ecrire(new ReglagesModifies("", null, "nouveau-mdp-factice"), "admin");
+        assertThat(config.effectif().orElseThrow().motDePasse()).isEqualTo("nouveau-mdp-factice");
     }
 
     @Test

@@ -198,11 +198,44 @@ class LldapConfigControllerTest {
     // --- Droits et CSRF ---
 
     @Test
-    void sans_jeton_csrf_les_trois_post_sont_refuses() throws Exception {
+    void sans_jeton_csrf_les_trois_post_sont_refuses_et_rien_ne_change() throws Exception {
+        preparerReglages();
+        long avant = version();
         CustomUserDetails admin = adminServeur();
-        for (String chemin : new String[] { "/reglages", "/effacer-mot-de-passe", "/tester" }) {
-            mockMvc.perform(post(PAGE + chemin).param("url", URL).with(user(admin))).andExpect(status().isForbidden());
+        for (String chemin : new String[] { "/reglages", "/effacer-mot-de-passe", "/tester", "/reglages/",
+                "/effacer-mot-de-passe/" }) {
+            mockMvc.perform(post(PAGE + chemin).param("url", "https://x.example.org").param("nouveauMotDePasse", "x")
+                    .with(user(admin))).andExpect(status().isForbidden());
         }
+        assertThat(version()).isEqualTo(avant);
+        assertThat(config.lireReglagesEnBase().url()).isEqualTo(URL);
+        assertThat(config.lireReglagesEnBase().motDePasseDefini()).isTrue();
+    }
+
+    @Test
+    void le_reaffichage_apres_echec_interdit_le_cache() throws Exception {
+        MvcResult res = mockMvc.perform(post(PAGE + "/reglages").param("url", "ftp://x.example.org")
+                .param("utilisateur", "svc").param("nouveauMotDePasse", "m").with(user(adminServeur())).with(csrf()))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(res.getResponse().getHeader("Cache-Control")).contains("no-store");
+        assertThat(res.getResponse().getHeader("Pragma")).isEqualTo("no-cache");
+    }
+
+    @Test
+    void une_saisie_html_est_echappee_au_reaffichage() throws Exception {
+        String piege = "\"><script>alert(1)</script>";
+        String corps = mockMvc.perform(post(PAGE + "/reglages").param("url", "ftp://" + piege)
+                .param("utilisateur", piege).param("nouveauMotDePasse", "m").with(user(adminServeur())).with(csrf()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(corps).doesNotContain("<script>alert(1)").contains("&lt;script&gt;alert(1)");
+    }
+
+    @Test
+    void l_auteur_est_nettoye_avant_le_journal() throws Exception {
+        CustomUserDetails admin = adminServeur();
+        mockMvc.perform(post(PAGE + "/effacer-mot-de-passe").with(user(admin)).with(csrf()));
+        assertThat(journal.list).filteredOn(e -> e.getFormattedMessage().contains("mot de passe de service efface"))
+                .allSatisfy(e -> assertThat(e.getFormattedMessage()).doesNotContain("\n").doesNotContain("\r"));
     }
 
     @Test
@@ -215,10 +248,11 @@ class LldapConfigControllerTest {
     }
 
     @Test
-    void admin_sans_admin_serveur_ne_peut_pas_ecrire() throws Exception {
+    void admin_sans_admin_serveur_ne_peut_ni_lire_ni_ecrire() throws Exception {
         preparerReglages();
         long avant = version();
         CustomUserDetails admin = compte("ADMIN");
+        mockMvc.perform(get(PAGE).with(user(admin))).andExpect(status().isForbidden());
         mockMvc.perform(post(PAGE + "/reglages").param("url", "https://x.example.org").param("nouveauMotDePasse", "x")
                 .with(user(admin)).with(csrf())).andExpect(status().isForbidden());
         mockMvc.perform(post(PAGE + "/effacer-mot-de-passe").with(user(admin)).with(csrf()))

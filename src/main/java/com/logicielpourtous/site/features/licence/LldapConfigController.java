@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import com.logicielpourtous.site.features.commun.ServerRole;
 import com.logicielpourtous.site.features.commun.ServerRoleProperties;
 import com.logicielpourtous.site.features.commun.SurMaitre;
 import com.logicielpourtous.site.features.licence.ConfigurationLldap.ReglagesEnBase;
@@ -51,9 +52,10 @@ class LldapConfigController {
 
     @GetMapping
     public String index(Authentication auth, Model model, HttpServletResponse reponse) {
+        exigerDroitEcriture(auth);
         interdireCache(reponse);
         ReglagesEnBase base = configuration.lireReglagesEnBase();
-        return afficher(auth, model, base.url(), base.utilisateur(), base, null);
+        return afficher(model, base.url(), base.utilisateur(), base, null);
     }
 
     @PostMapping("/reglages")
@@ -85,7 +87,7 @@ class LldapConfigController {
             // Message fixe de la validation (jamais une valeur saisie) ; le mot de passe saisi n'est pas reaffiche.
             LOG.info("lldap : reglages refuses pour {}", auteur(auth));
             interdireCache(reponse);
-            return afficher(auth, model, nn(saisie.url()), nn(saisie.utilisateur()), avant, e.getMessage());
+            return afficher(model, nn(saisie.url()), nn(saisie.utilisateur()), avant, e.getMessage());
         }
         LOG.info("lldap : reglages modifies par {} (champs : {})", auteur(auth), String.join(", ", champs));
         flash.addFlashAttribute("message", "Réglages enregistrés : ils sont appliqués sans redémarrage.");
@@ -115,24 +117,21 @@ class LldapConfigController {
         return PAGE;
     }
 
-    private String afficher(Authentication auth, Model model, String url, String utilisateur, ReglagesEnBase base, String erreur) {
+    private String afficher(Model model, String url, String utilisateur, ReglagesEnBase base,
+            String erreur) {
         model.addAttribute("url", url);
         model.addAttribute("utilisateur", utilisateur);
-        model.addAttribute("motDePasseDefini", base.motDePasseDefini());
-        model.addAttribute("version", base.version());
+        model.addAttribute("etat", configuration.etatEffectif());
         model.addAttribute("modifiePar", base.modifiePar());
-        model.addAttribute("modifieA", base.modifieA());
-        model.addAttribute("peutEcrire", auth != null
-                && AdminServeur.peutEcrireLesReglagesDeConnexion(auth.getAuthorities(), serverRole.getRole()));
         if (erreur != null) {
             model.addAttribute("erreurGlobale", erreur);
         }
         return VUE;
     }
 
-    /** Ecriture : ADMIN Serveur sur le Maitre (la page n'existe pas ailleurs). */
+    /** Lecture et ecriture : Maitre ET role ADMIN Serveur (jamais un simple ROLE_ADMIN, meme si la condition tombait). */
     private void exigerDroitEcriture(Authentication auth) {
-        if (auth == null || !AdminServeur.peutEcrireLesReglagesDeConnexion(auth.getAuthorities(), serverRole.getRole())) {
+        if (auth == null || serverRole.getRole() != ServerRole.MASTER || !AdminServeur.detient(auth.getAuthorities())) {
             throw new AccessDeniedException("Reglages reserves au role ADMIN Serveur");
         }
     }
@@ -144,7 +143,8 @@ class LldapConfigController {
     }
 
     private static String auteur(Authentication auth) {
-        return auth == null ? null : auth.getName();
+        String nom = auth == null ? "inconnu" : auth.getName();
+        return nom == null ? "inconnu" : nom.replaceAll("[\\r\\n\\t]", "_");
     }
 
     private static String rogne(String v) {

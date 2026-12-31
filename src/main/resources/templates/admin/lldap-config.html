@@ -20,8 +20,8 @@
     <div class="card-header d-flex align-items-center gap-2">
       <i class="fas fa-plug text-primary"></i>
       <strong>Connexion à lldap</strong>
-      <span th:if="${motDePasseDefini}" class="badge bg-success ms-auto">Mot de passe défini</span>
-      <span th:unless="${motDePasseDefini}" class="badge bg-secondary ms-auto">Mot de passe non défini</span>
+      <span th:if="${etat.configure}" class="badge bg-success ms-auto" data-annuaire="configure">Configuré</span>
+      <span th:unless="${etat.configure}" class="badge bg-secondary ms-auto" data-annuaire="non-configure">Non configuré</span>
     </div>
     <div class="card-body">
 
@@ -38,35 +38,44 @@
         <div class="row g-3">
           <div class="col-md-6">
             <label class="form-label" for="url">Adresse de lldap</label>
-            <input type="text" class="form-control" id="url" name="url" placeholder="https://annuaire.exemple.org"
+            <input type="text" class="form-control" id="url" name="url" th:placeholder="${etat.urlDeEnvironnement} ? ${etat.url} : 'https://annuaire.exemple.org'"
                    th:value="${url}">
+            <div class="form-text" th:if="${etat.urlDeEnvironnement}" data-origine-url="environnement">
+              <i class="fas fa-circle-info me-1"></i>Champ vide : valeur de l'environnement utilisée.</div>
           </div>
           <div class="col-md-6">
             <label class="form-label" for="utilisateur">Identifiant de service</label>
-            <input type="text" class="form-control" id="utilisateur" name="utilisateur" th:value="${utilisateur}">
+            <input type="text" class="form-control" id="utilisateur" name="utilisateur"
+                   th:placeholder="${etat.utilisateurDeEnvironnement} ? ${etat.utilisateur}"
+                   th:value="${utilisateur}">
+            <div class="form-text" th:if="${etat.utilisateurDeEnvironnement}" data-origine-utilisateur="environnement">
+              <i class="fas fa-circle-info me-1"></i>Champ vide : valeur de l'environnement utilisée.</div>
           </div>
           <div class="col-md-6">
             <label class="form-label" for="nouveauMotDePasse">Mot de passe de service (écriture seule)</label>
             <input type="password" class="form-control" id="nouveauMotDePasse" name="nouveauMotDePasse"
                    autocomplete="new-password" placeholder="Laisser vide pour conserver le mot de passe actuel">
             <div class="form-text">
-              <span th:if="${motDePasseDefini}" data-mot-de-passe="defini"><i class="fas fa-circle-check text-success me-1"></i>Mot de passe : défini</span>
-              <span th:unless="${motDePasseDefini}" data-mot-de-passe="non-defini"><i class="fas fa-circle-xmark text-muted me-1"></i>Mot de passe : non défini</span>
+              <span th:if="${etat.motDePasseDefini}" data-mot-de-passe="defini">
+                <i class="fas fa-circle-check text-success me-1"></i>Mot de passe défini :
+                <span th:if="${etat.motDePasseDeEnvironnement}" data-origine-mot-de-passe="environnement">oui, valeur de l'environnement utilisée</span>
+                <span th:unless="${etat.motDePasseDeEnvironnement}" data-origine-mot-de-passe="base">oui, enregistré en base</span>
+              </span>
+              <span th:unless="${etat.motDePasseDefini}" data-mot-de-passe="non-defini"><i class="fas fa-circle-xmark text-muted me-1"></i>Mot de passe défini : non</span>
               (jamais affiché)
             </div>
           </div>
         </div>
-        <button type="submit" class="btn btn-primary mt-3" th:if="${peutEcrire}"><i class="fas fa-save me-1"></i>Enregistrer</button>
-        <div class="text-muted small mt-3" th:unless="${peutEcrire}">Lecture seule : l'écriture est réservée au rôle ADMIN Serveur.</div>
+        <button type="submit" class="btn btn-primary mt-3"><i class="fas fa-save me-1"></i>Enregistrer</button>
       </form>
 
       <div class="small text-muted mt-3" th:if="${modifiePar != null and !modifiePar.isEmpty()}">
         Dernière modification par <span th:text="${modifiePar}"></span>.
       </div>
 
-      <hr th:if="${peutEcrire}">
+      <hr>
 
-      <div class="d-flex flex-wrap gap-2" th:if="${peutEcrire}">
+      <div class="d-flex flex-wrap gap-2">
         <form method="post" th:action="@{/admin/lldap-config/tester}">
           <button type="submit" class="btn btn-outline-secondary"><i class="fas fa-plug me-1"></i>Tester la connexion</button>
         </form>
@@ -75,7 +84,7 @@
           <button type="submit" class="btn btn-outline-danger"><i class="fas fa-eraser me-1"></i>Effacer le mot de passe</button>
         </form>
       </div>
-      <div class="form-text mt-2" th:if="${peutEcrire}">
+      <div class="form-text mt-2">
         Le test se fait sur la configuration enregistrée, pas sur les champs en cours de saisie.
       </div>
 

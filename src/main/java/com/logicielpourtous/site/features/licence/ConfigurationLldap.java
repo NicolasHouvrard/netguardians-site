@@ -174,6 +174,23 @@ class ConfigurationLldap {
                 r.getVersion(), nn(r.getModifiePar()), r.getModifieA());
     }
 
+    /**
+     * Etat EFFECTIF pour l'ecran, avec la provenance de chaque valeur (base ou environnement). Aucun mot de passe : un
+     * simple booleen. L'adresse et l'identifiant ne sont pas des secrets.
+     */
+    record EtatEffectif(boolean configure, String url, boolean urlDeEnvironnement, String utilisateur,
+            boolean utilisateurDeEnvironnement, boolean motDePasseDefini, boolean motDePasseDeEnvironnement) {
+    }
+
+    EtatEffectif etatEffectif() {
+        Instantane i = instantane();
+        ReglagesEnBase b = lireReglagesEnBase();
+        boolean motDePasse = !i.motDePasse().isEmpty();
+        return new EtatEffectif(effectif().isPresent(), i.url(), b.url().isBlank() && !i.url().isEmpty(),
+                i.utilisateur(), b.utilisateur().isBlank() && !i.utilisateur().isEmpty(), motDePasse,
+                motDePasse && !b.motDePasseDefini());
+    }
+
     private static String nn(String v) {
         return v == null ? "" : v;
     }
@@ -203,6 +220,16 @@ class ConfigurationLldap {
             refuserIdentifiantsEtSuite(url);
         }
 
+        if (url == null && motDePasse == null && existante != null && notBlank(existante.getUrl())
+                && notBlank(existante.getServicePassword())) {
+            // Adresse effacee : on retombe sur celle de l'environnement ; le mot de passe en base ne doit pas
+            // la suivre si elle est d'une autre origine que celle qu'on efface.
+            String env = propriete(P_URL);
+            if (!env.isEmpty() && !memeOrigine(origine(env), origine(existante.getUrl()))) {
+                throw new IllegalArgumentException(
+                        "Changer l'adresse de l'annuaire demande de saisir de nouveau le mot de passe.");
+            }
+        }
         if (url != null && motDePasse == null) {
             String ancienne = existante != null && notBlank(existante.getUrl()) ? existante.getUrl().trim()
                     : propriete(P_URL);
