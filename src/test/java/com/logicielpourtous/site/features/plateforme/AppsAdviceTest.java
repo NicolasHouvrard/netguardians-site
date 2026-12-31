@@ -67,7 +67,7 @@ class AppsAdviceTest {
 		List<TuileApp> tuiles = apps(navigation).tuiles();
 
 		assertThat(tuiles).extracting(TuileApp::libelle).containsExactlyElementsOf(concat(List.of("Clients",
-				"Apparence", "Plugins", "Serveurs", "Comptes licence", "Fédération", "Doublons sociétés"), TUILES_INTRA));
+				"Apparence", "Plugins", "Serveurs", "Comptes licence", "Fédération", "Annuaire (lldap)", "Doublons sociétés"), TUILES_INTRA));
 		TuileApp apparence = tuiles.get(1);
 		assertThat(apparence.url()).isEqualTo("/admin/apparence");
 		assertThat(apparence.icone()).isEqualTo("bi-palette");
@@ -103,7 +103,7 @@ class AppsAdviceTest {
 		connecte("ROLE_ADMIN", "ROLE_ADMIN_SERVEUR");
 
 		assertThat(apps(navigation).tuiles()).extracting(TuileApp::libelle).containsExactlyElementsOf(concat(
-				List.of("Apparence", "Plugins", "Serveurs", "Comptes licence", "Fédération", "Doublons sociétés"),
+				List.of("Apparence", "Plugins", "Serveurs", "Comptes licence", "Fédération", "Annuaire (lldap)", "Doublons sociétés"),
 				TUILES_INTRA));
 	}
 
@@ -112,7 +112,7 @@ class AppsAdviceTest {
 		connecte("ROLE_ADMIN");
 
 		assertThat(apps(navigationVide()).tuiles()).extracting(TuileApp::libelle)
-			.contains("Serveurs", "Comptes licence", "Doublons sociétés").doesNotContain("Fédération");
+			.contains("Serveurs", "Comptes licence", "Doublons sociétés").doesNotContain("Fédération", "Annuaire (lldap)");
 	}
 
 	@Test
@@ -140,12 +140,12 @@ class AppsAdviceTest {
 
 		List<TuileApp> tuiles = apps(navigationVide()).tuiles();
 		assertThat(tuiles).extracting(TuileApp::url).contains("/intra/licence/serveurs", "/intra/licence/comptes",
-				"/intra/licence/federation", "/intra/societes/doublons");
+				"/intra/licence/federation", "/admin/lldap-config", "/intra/societes/doublons");
 		assertThat(tuiles).allSatisfy(t -> assertThat(t.icone()).startsWith("bi-"));
 
 		// serveur annexe : ni ces tuiles ni Plugins
 		assertThat(apps(navigationVide(), new MockEnvironment().withProperty("app.role", "PARTNER")).tuiles())
-			.extracting(TuileApp::url).doesNotContain("/intra/licence/serveurs", "/intra/societes/doublons");
+			.extracting(TuileApp::url).doesNotContain("/intra/licence/serveurs", "/intra/societes/doublons", "/admin/lldap-config");
 	}
 
 	@Test
@@ -201,7 +201,7 @@ class AppsAdviceTest {
 		List<TuileApp> tuiles = new AppsAdvice((NavigationService) null, new MockEnvironment()).apps().tuiles();
 
 		assertThat(tuiles).extracting(TuileApp::libelle).containsExactlyElementsOf(concat(List.of("Apparence",
-				"Serveurs", "Comptes licence", "Fédération", "Doublons sociétés"), TUILES_INTRA));
+				"Serveurs", "Comptes licence", "Fédération", "Annuaire (lldap)", "Doublons sociétés"), TUILES_INTRA));
 	}
 
 	@Test

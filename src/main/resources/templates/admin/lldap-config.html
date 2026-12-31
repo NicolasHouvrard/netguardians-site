@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{admin-layout}">
+<head><title>Annuaire (lldap)</title></head>
+<body>
+<div layout:fragment="content">
+<div class="container-fluid">
+
+  <div class="d-flex align-items-center justify-content-between mb-4">
+    <div>
+      <h4 class="mb-0"><i class="fas fa-address-book me-2 text-primary"></i>Annuaire (lldap)</h4>
+      <div class="text-muted small mt-1">
+        Annuaire des identités du Maître : adresse, identifiant et mot de passe du compte de service.
+      </div>
+    </div>
+  </div>
+
+  <div class="card mb-4">
+    <div class="card-header d-flex align-items-center gap-2">
+      <i class="fas fa-plug text-primary"></i>
+      <strong>Connexion à lldap</strong>
+      <span th:if="${motDePasseDefini}" class="badge bg-success ms-auto">Mot de passe défini</span>
+      <span th:unless="${motDePasseDefini}" class="badge bg-secondary ms-auto">Mot de passe non défini</span>
+    </div>
+    <div class="card-body">
+
+      <div class="alert alert-success small" th:if="${message}" th:text="${message}"></div>
+      <div class="alert alert-danger small" th:if="${erreurGlobale}" th:text="${erreurGlobale}"></div>
+
+      <p class="small text-muted">
+        Ces réglages sont enregistrés en base et appliqués sans redémarrage. Un champ laissé vide utilise la variable
+        d'environnement correspondante, le cas échéant. Pour une première saisie de l'adresse ou un changement d'origine
+        (schéma, hôte, port), le mot de passe doit être saisi dans la même requête.
+      </p>
+
+      <form method="post" th:action="@{/admin/lldap-config/reglages}" autocomplete="off">
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label" for="url">Adresse de lldap</label>
+            <input type="text" class="form-control" id="url" name="url" placeholder="https://annuaire.exemple.org"
+                   th:value="${url}">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="utilisateur">Identifiant de service</label>
+            <input type="text" class="form-control" id="utilisateur" name="utilisateur" th:value="${utilisateur}">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="nouveauMotDePasse">Mot de passe de service (écriture seule)</label>
+            <input type="password" class="form-control" id="nouveauMotDePasse" name="nouveauMotDePasse"
+                   autocomplete="new-password" placeholder="Laisser vide pour conserver le mot de passe actuel">
+            <div class="form-text">
+              <span th:if="${motDePasseDefini}" data-mot-de-passe="defini"><i class="fas fa-circle-check text-success me-1"></i>Mot de passe : défini</span>
+              <span th:unless="${motDePasseDefini}" data-mot-de-passe="non-defini"><i class="fas fa-circle-xmark text-muted me-1"></i>Mot de passe : non défini</span>
+              (jamais affiché)
+            </div>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary mt-3" th:if="${peutEcrire}"><i class="fas fa-save me-1"></i>Enregistrer</button>
+        <div class="text-muted small mt-3" th:unless="${peutEcrire}">Lecture seule : l'écriture est réservée au rôle ADMIN Serveur.</div>
+      </form>
+
+      <div class="small text-muted mt-3" th:if="${modifiePar != null and !modifiePar.isEmpty()}">
+        Dernière modification par <span th:text="${modifiePar}"></span>.
+      </div>
+
+      <hr th:if="${peutEcrire}">
+
+      <div class="d-flex flex-wrap gap-2" th:if="${peutEcrire}">
+        <form method="post" th:action="@{/admin/lldap-config/tester}">
+          <button type="submit" class="btn btn-outline-secondary"><i class="fas fa-plug me-1"></i>Tester la connexion</button>
+        </form>
+        <form method="post" th:action="@{/admin/lldap-config/effacer-mot-de-passe}"
+              onsubmit="return confirm('Effacer le mot de passe coupe la liaison avec l annuaire. Continuer ?');">
+          <button type="submit" class="btn btn-outline-danger"><i class="fas fa-eraser me-1"></i>Effacer le mot de passe</button>
+        </form>
+      </div>
+      <div class="form-text mt-2" th:if="${peutEcrire}">
+        Le test se fait sur la configuration enregistrée, pas sur les champs en cours de saisie.
+      </div>
+
+    </div>
+  </div>
+
+</div>
+</div>
+</body>
+</html>

@@ -346,6 +346,8 @@ public class SecurityConfig {
                 chemins.matcher("/admin/plugins/**"),
                 // Ecran du compte unique : reglages, test de connexion, generation du secret client.
                 chemins.matcher("/admin/sso-config/**"),
+                // Ecran de l'annuaire lldap (Maitre) : reglages, effacement du mot de passe, test de connexion.
+                chemins.matcher("/admin/lldap-config/**"),
                 // Reponse a une demande de rattachement (Maitre) : accepter ou refuser.
                 chemins.matcher("/compte/acceptation/**"),
                 // Reponse a une invitation de membre (Maitre) : accepter ou refuser.

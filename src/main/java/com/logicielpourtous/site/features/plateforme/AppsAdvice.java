@@ -115,10 +115,15 @@ public class AppsAdvice {
 		private static final TuileApp TUILE_FEDERATION = new TuileApp("Fédération", "bi-diagram-3", "primaire",
 				"/intra/licence/federation");
 
+		/** Réglage de l'annuaire lldap du Maître : écriture réservée au rôle ADMIN Serveur. */
+		private static final TuileApp TUILE_LLDAP = new TuileApp("Annuaire (lldap)", "bi-journal-bookmark", "primaire",
+				"/admin/lldap-config");
+
 		private static final List<TuileApp> TUILES_SERVEURS = List.of(
 				new TuileApp("Serveurs", "bi-hdd-network", "primaire", "/intra/licence/serveurs"),
 				new TuileApp("Comptes licence", "bi-key", "primaire", "/intra/licence/comptes"),
 				TUILE_FEDERATION,
+				TUILE_LLDAP,
 				new TuileApp("Doublons sociétés", "bi-files", "primaire", "/intra/societes/doublons"));
 
 		/** Écran des demandes de partenariat : administrateur ou gestionnaire du partenaire principal. */
@@ -202,7 +207,7 @@ public class AppsAdvice {
 						}
 						boolean adminServeur = rolesCourants().contains("ROLE_ADMIN_SERVEUR");
 							// La fédération est réservée au rôle ADMIN Serveur : pas de tuile menant à un refus.
-							TUILES_SERVEURS.stream().filter(t -> adminServeur || !TUILE_FEDERATION.equals(t))
+							TUILES_SERVEURS.stream().filter(t -> adminServeur || !(TUILE_FEDERATION.equals(t) || TUILE_LLDAP.equals(t)))
 									.forEach(liste::add);
 					}
 				}
