@@ -304,4 +304,33 @@ class LldapClientTest {
             logger.detachAppender(appender);
         }
     }
+
+    @Test
+    void une_redirection_307_n_est_jamais_suivie_et_le_second_serveur_ne_recoit_rien() throws Exception {
+        List<String> recues = new CopyOnWriteArrayList<>();
+        HttpServer autre = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        autre.createContext("/", ex -> {
+            recues.add(ex.getRequestMethod() + " " + ex.getRequestURI() + " "
+                    + new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            repondre(ex, 200, "{\"token\":\"jeton-2\"}");
+        });
+        autre.start();
+        try {
+            serveur.removeContext("/auth/simple/login");
+            serveur.createContext("/auth/simple/login", ex -> {
+                requetes.add("LOGIN-REDIRIGE");
+                ex.getRequestBody().readAllBytes();
+                ex.getResponseHeaders().add("Location",
+                        "http://127.0.0.1:" + autre.getAddress().getPort() + "/auth/simple/login");
+                ex.sendResponseHeaders(307, -1);
+                ex.close();
+            });
+            assertThat(client(2000).tester()).isEqualTo(ResultatTest.INJOIGNABLE);
+            assertThatThrownBy(() -> client(2000).chercher("a@example.test"))
+                    .isInstanceOf(AnnuaireIndisponibleException.class);
+            assertThat(recues).isEmpty();
+        } finally {
+            autre.stop(0);
+        }
+    }
 }

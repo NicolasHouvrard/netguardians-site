@@ -49,7 +49,9 @@ class LldapClient implements AnnuaireIdentites {
         this.utilisateur = utilisateur;
         this.motDePasse = motDePasse;
         this.delaiLecture = Duration.ofMillis(delaiLectureMs);
-        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(delaiConnexionMs)).build();
+        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(delaiConnexionMs))
+                // Jamais de redirection suivie : un 307 renverrait les identifiants de service vers un autre serveur.
+                .followRedirects(HttpClient.Redirect.NEVER).build();
     }
 
     private static String adresseDePropriete(String url) {
