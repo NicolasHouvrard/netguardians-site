@@ -369,7 +369,7 @@ Commencer avec UN utilisateur et UN serveur (le Maître), avant d'étendre.
 
 ## Annuaire lldap : creation et invitation des identites (Maitre)
 
-Le Maitre cree les identites dans lldap via son API GraphQL (client `LldapClient`, actif seulement si `app.lldap.url` est renseignee et si le serveur est le Maitre). Variables d'environnement : `LLDAP_URL`, `LLDAP_SERVICE_USER`, `LLDAP_SERVICE_PASSWORD` (jamais dans le depot ; compte de service lldap autorise a creer des utilisateurs).
+Le Maitre cree les identites dans lldap via son API GraphQL (client `LldapClient`, actif seulement si l'adresse de lldap, l'identifiant et le mot de passe de service sont renseignes, et si le serveur est le Maitre). Ces trois valeurs se reglent **depuis l'ecran d'administration** (voir plus bas) ou, par defaut, par les variables d'environnement `LLDAP_URL`, `LLDAP_SERVICE_USER`, `LLDAP_SERVICE_PASSWORD` (jamais dans le depot ; compte de service lldap autorise a creer des utilisateurs).
 
 Seul le Maître crée des identités : un serveur enrôlé demande la création d'un compte au Maître (`POST /api/licence/comptes`, authentifié
 par la clé de licence du serveur) puis relit l'état de sa demande (`GET /api/licence/comptes/{id}`). Une adresse inconnue de lldap y est
@@ -378,7 +378,8 @@ créée puis invitée ; une adresse déjà connue reçoit une demande d'acceptat
 ### Prérequis côté lldap
 
 1. **Compte de service** : créer dans lldap un utilisateur dédié au Maître, membre du groupe `lldap_admin` (c'est le seul groupe de lldap qui
-   peut créer des utilisateurs). Ne pas réutiliser un compte de personne. Mot de passe long et unique, conservé dans le gestionnaire de mots
+   peut créer des utilisateurs). Ne pas réutiliser un compte de personne, **ni le compte de service d'Authelia** : le compte du Maître est
+   **dédié au Maître** et distinct de celui d'Authelia (droits très différents). Mot de passe long et unique, conservé dans le gestionnaire de mots
    de passe, jamais dans le dépôt.
 2. **SMTP de lldap** : l'invitation envoyée à une nouvelle identité est le **lien de réinitialisation du mot de passe de lldap**, envoyé par
    lldap lui-même. Il faut donc, dans la configuration de lldap, le serveur SMTP (`LLDAP_SMTP_OPTIONS__SERVER`, `__PORT`, `__FROM`,
@@ -389,11 +390,33 @@ créée puis invitée ; une adresse déjà connue reçoit une demande d'acceptat
 3. **Envoi de mails du Maître** : le mail de demande d'acceptation (adresse déjà connue) est envoyé par le site lui-même, avec la
    configuration d'envoi de mails déjà utilisée par le Maître.
 
+### Réglage depuis l'écran d'administration (Maître uniquement)
+
+Page `/admin/lldap-config`, accessible par la tuile **« Annuaire (lldap) »** de la page d'accueil, réservée à l'**ADMIN Serveur** du Maître
+(absente sur un serveur enrôlé). Elle permet de régler l'adresse, l'identifiant et le mot de passe du compte de service, sans modifier le fichier
+d'environnement ni redémarrer le conteneur : la modification est prise en compte immédiatement.
+
+- **La base prime sur l'environnement.** Les variables `LLDAP_URL`, `LLDAP_SERVICE_USER` et `LLDAP_SERVICE_PASSWORD` restent de simples **valeurs par
+  défaut** : pour chaque champ, la valeur enregistrée en base est utilisée si elle existe, sinon celle de l'environnement. L'écran indique, champ par
+  champ, la provenance de la valeur utilisée.
+- **Champ vide = retour à l'environnement** : enregistrer un champ vide supprime la valeur de la base pour ce champ.
+- **Mot de passe en écriture seule** : il n'est jamais réaffiché. Il est enregistré **chiffré en base** avec la clé de chiffrement du serveur. Un
+  bouton permet de l'effacer.
+- **Changement d'origine** (schéma, hôte ou port de l'adresse) : un **nouveau mot de passe est exigé dans la même requête**, afin qu'un mot de passe
+  déjà enregistré ne soit jamais envoyé à une autre adresse. De même, si l'annuaire d'environnement a une autre origine que celle de la base, le
+  mot de passe d'environnement n'est pas utilisé avec l'adresse de la base. Effacer l'adresse enregistrée est refusé dans le cas où le mot de
+  passe en base serait alors présenté à l'origine de l'environnement, si celle-ci diffère.
+- **« Tester »** agit sur la **configuration enregistrée**, pas sur les champs en cours de saisie : enregistrer d'abord, tester ensuite.
+- **Clé de chiffrement changée** : le mot de passe enregistré devient illisible et doit être **ressaisi**. En attendant, l'annuaire est indisponible
+  (réponse `503` aux demandes de création de compte), sans autre effet sur le site.
+- **Confiance** : l'administrateur qui règle l'adresse de l'annuaire doit être de confiance, au même titre que la personne qui a accès au fichier
+  d'environnement du serveur.
+
 ### Variables d'environnement (Maître uniquement)
 
-À mettre **seulement sur le Maître**, dans le fichier d'environnement du conteneur du site (jamais dans `application.properties` ni dans le
-dépôt). Les trois lignes `app.lldap.*=${LLDAP_…:}` de `application.properties.example`, actives dans l'image publiée, lisent ces variables ;
-vides par défaut :
+Valeurs **par défaut**, utilisées pour les champs que l'écran ci-dessus n'a pas renseignés. À mettre **seulement sur le Maître**, dans le fichier
+d'environnement du conteneur du site (jamais dans `application.properties` ni dans le dépôt). Les trois lignes `app.lldap.*=${LLDAP_…:}` de
+`application.properties.example`, actives dans l'image publiée, lisent ces variables ; vides par défaut :
 
 | Variable | Propriété | Contenu |
 |---|---|---|
@@ -401,14 +424,15 @@ vides par défaut :
 | `LLDAP_SERVICE_USER` | `app.lldap.service-user` | identifiant du compte de service ci-dessus |
 | `LLDAP_SERVICE_PASSWORD` | `app.lldap.service-password` | son mot de passe |
 
-Redémarrer le conteneur après modification. Les serveurs enrôlés n'ont besoin d'aucune de ces variables.
+Une modification de ces variables demande de redémarrer le conteneur ; une modification faite à l'écran, non. Les serveurs enrôlés n'ont besoin
+d'aucune de ces variables.
 
-**Sans ces variables** (ou si l'une est vide), le client lldap n'est pas créé : toute demande **valide** de création de compte reçoit la
+**Sans configuration** (ni écran ni variables, ou si l'une des trois valeurs est vide), le client lldap n'est pas créé : toute demande **valide** de création de compte reçoit la
 réponse `503` (indisponible, à réessayer), et rien d'autre ne change (connexion, administrateurs fédérés, pages existantes fonctionnent comme
 avant). Même `503` si l'envoi de mails du Maître n'est pas configuré, ou si lldap ou l'envoi est injoignable. Une demande invalide reçoit
 toujours `400` (corps mal formé) ou `200` avec le statut `REFUSEE`, et un serveur qui dépasse sa limite horaire d'adresses reçoit `429`.
-Un `503` persistant alors que les variables semblent renseignées : vérifier d'abord qu'elles sont bien présentes dans l'environnement du
-conteneur (noms exacts) et que le site a été redémarré.
+Un `503` persistant alors que la configuration semble renseignée : vérifier d'abord l'écran `/admin/lldap-config` (valeurs et provenance, mot de
+passe défini, bouton « Tester »), puis, pour les variables, leur présence dans l'environnement du conteneur (noms exacts) et le redémarrage du site.
 
 ### Opérations lldap utilisées
 
