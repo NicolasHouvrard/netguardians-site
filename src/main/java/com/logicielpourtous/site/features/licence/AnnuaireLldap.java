@@ -6,6 +6,7 @@ import java.util.function.Function;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
@@ -37,13 +38,13 @@ class AnnuaireLldap implements AnnuaireIdentites {
     private final Function<Effectif, LldapClient> fabrique;
     private volatile Etat etat;
 
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     AnnuaireLldap(ConfigurationLldap configuration, LldapProperties proprietes) {
-        this(configuration, proprietes, e -> new LldapClient(e.url(), e.utilisateur(), e.motDePasse(),
+        this(configuration, e -> new LldapClient(e.url(), e.utilisateur(), e.motDePasse(),
                 proprietes.getDelaiConnexionMs(), proprietes.getDelaiLectureMs()));
     }
 
-    AnnuaireLldap(ConfigurationLldap configuration, LldapProperties proprietes, Function<Effectif, LldapClient> fabrique) {
+    AnnuaireLldap(ConfigurationLldap configuration, Function<Effectif, LldapClient> fabrique) {
         this.configuration = configuration;
         this.fabrique = fabrique;
     }
@@ -68,6 +69,12 @@ class AnnuaireLldap implements AnnuaireIdentites {
         return indispensable().envoyerInvitation(email);
     }
 
+    /** Test de connexion sur la configuration ENREGISTREE ; {@link ResultatTest#NON_CONFIGURE} si indisponible. */
+    ResultatTest tester() {
+        LldapClient client = courant();
+        return client == null ? ResultatTest.NON_CONFIGURE : client.tester();
+    }
+
     private LldapClient indispensable() throws AnnuaireIndisponibleException {
         LldapClient client = courant();
         if (client == null) {
@@ -76,10 +83,22 @@ class AnnuaireLldap implements AnnuaireIdentites {
         return client;
     }
 
-    /** Client a jour des reglages, {@code null} si indisponible. */
+    /**
+     * Client a jour des reglages, {@code null} si indisponible. Ne leve jamais : une erreur de lecture de la
+     * configuration (propriete non resolue, base indisponible...) rend l'annuaire indisponible, sans rien mettre en
+     * cache et sans journaliser de valeur.
+     */
     private LldapClient courant() {
-        Optional<Effectif> reglages = configuration.effectif();
-        long version = configuration.version();
+        Optional<Effectif> reglages;
+        long version;
+        try {
+            reglages = configuration.effectif();
+            version = configuration.version();
+        } catch (RuntimeException illisible) {
+            // Message volontairement omis : il peut citer une propriete ou une valeur.
+            LOG.warn("Annuaire lldap indisponible : lecture des reglages impossible");
+            return null;
+        }
         Etat e = etat;
         if (e != null && e.version() == version && Objects.equals(e.reglages(), reglages)) {
             return e.client();
@@ -93,9 +112,9 @@ class AnnuaireLldap implements AnnuaireIdentites {
             if (reglages.isPresent()) {
                 try {
                     client = fabrique.apply(reglages.get());
-                } catch (IllegalArgumentException invalide) {
+                } catch (RuntimeException invalide) {
                     // Message volontairement omis : l'adresse peut porter des identifiants.
-                    LOG.warn("Annuaire lldap indisponible : adresse invalide dans les reglages");
+                    LOG.warn("Annuaire lldap indisponible : reglages inutilisables (adresse invalide ?)");
                 }
             }
             etat = new Etat(version, reglages, client);

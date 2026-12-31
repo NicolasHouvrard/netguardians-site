@@ -76,7 +76,7 @@ class AnnuaireLldapTest {
     }
 
     private AnnuaireLldap annuaire() {
-        return new AnnuaireLldap(config, new LldapProperties(), e -> {
+        return new AnnuaireLldap(config, e -> {
             fabrications.incrementAndGet();
             return new LldapClient(e.url(), e.utilisateur(), e.motDePasse(), 2000, 2000);
         });
@@ -186,5 +186,45 @@ class AnnuaireLldapTest {
         assertThat(annuaire.disponible()).isTrue();
         annuaire.chercher("x@exemple.test");
         assertThat(appelsA).containsExactly("LOGIN", "GQL");
+    }
+
+    @Test
+    void lectureDeLaConfigurationQuiLeve_estIndisponibleSansExceptionNiValeur(CapturedOutput sortie) {
+        when(config.effectif()).thenThrow(new IllegalArgumentException("Could not resolve placeholder 'LLDAP_URL' " + MDP));
+        when(config.version()).thenReturn(1L);
+        AnnuaireLldap annuaire = annuaire();
+
+        assertThat(annuaire.disponible()).isFalse();
+        assertThatThrownBy(() -> annuaire.chercher("x@exemple.test")).isInstanceOf(AnnuaireIndisponibleException.class);
+        assertThatThrownBy(() -> annuaire.creer("x@exemple.test", "X")).isInstanceOf(AnnuaireIndisponibleException.class);
+        assertThatThrownBy(() -> annuaire.envoyerInvitation("x@exemple.test"))
+                .isInstanceOf(AnnuaireIndisponibleException.class);
+        assertThat(annuaire.tester()).isEqualTo(ResultatTest.NON_CONFIGURE);
+        assertThat(sortie.getAll()).doesNotContain(MDP).doesNotContain("LLDAP_URL");
+    }
+
+    @Test
+    void fabriqueQuiLeveUneExceptionQuelconque_estIndisponible() {
+        configurer(url(a), 1);
+        AnnuaireLldap annuaire = new AnnuaireLldap(config, e -> {
+            throw new IllegalStateException("boom " + MDP);
+        });
+        assertThat(annuaire.disponible()).isFalse();
+        assertThat(annuaire.tester()).isEqualTo(ResultatTest.NON_CONFIGURE);
+    }
+
+    @Test
+    void tester_nonConfigure_estNonConfigureSansRequete() {
+        when(config.effectif()).thenReturn(Optional.empty());
+        when(config.version()).thenReturn(0L);
+        assertThat(annuaire().tester()).isEqualTo(ResultatTest.NON_CONFIGURE);
+        assertThat(appelsA).isEmpty();
+    }
+
+    @Test
+    void tester_configure_ouvreUneSessionSeulement() {
+        configurer(url(a), 1);
+        assertThat(annuaire().tester()).isEqualTo(ResultatTest.OK);
+        assertThat(appelsA).containsExactly("LOGIN");
     }
 }

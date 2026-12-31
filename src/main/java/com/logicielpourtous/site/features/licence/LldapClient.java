@@ -150,6 +150,31 @@ class LldapClient implements AnnuaireIdentites {
         return true;
     }
 
+    /**
+     * Test de connexion : obtient un jeton avec les identifiants de service, rien d'autre. Un refus d'authentification
+     * (HTTP 4xx) se distingue d'une panne (reseau, delai, HTTP 5xx, reponse inattendue). Ne leve jamais, ne journalise
+     * rien et ne transporte aucune valeur.
+     */
+    ResultatTest tester() {
+        try {
+            String corps = JSON.writeValueAsString(Map.of("username", utilisateur, "password", motDePasse));
+            HttpResponse<String> reponse = envoyer(() -> HttpRequest.newBuilder(URI.create(base + "/auth/simple/login"))
+                    .timeout(delaiLecture).header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(corps)).build());
+            int code = reponse.statusCode();
+            if (code / 100 == 4) {
+                return ResultatTest.IDENTIFIANTS_REFUSES;
+            }
+            if (code / 100 != 2) {
+                return ResultatTest.INJOIGNABLE;
+            }
+            return JSON.readTree(reponse.body()).path("token").asText("").isEmpty() ? ResultatTest.INJOIGNABLE
+                    : ResultatTest.OK;
+        } catch (IOException | AnnuaireIndisponibleException | RuntimeException e) {
+            return ResultatTest.INJOIGNABLE;
+        }
+    }
+
     private String jeton() throws AnnuaireIndisponibleException {
         try {
             String corps = JSON.writeValueAsString(Map.of("username", utilisateur, "password", motDePasse));

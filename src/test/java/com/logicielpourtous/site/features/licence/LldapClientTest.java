@@ -30,13 +30,15 @@ class LldapClientTest {
     private final List<String> requetes = new CopyOnWriteArrayList<>();
     private volatile String reponseGraphql = "{\"data\":{\"users\":[]}}";
     private volatile int delaiMs = 0;
+    private volatile int codeLogin = 200;
+    private volatile String corpsLogin = "{\"token\":\"jeton-1\",\"refreshToken\":\"r\"}";
 
     @BeforeEach
     void demarrer() throws IOException {
         serveur = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         serveur.createContext("/auth/simple/login", ex -> {
             requetes.add("LOGIN " + new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-            repondre(ex, 200, "{\"token\":\"jeton-1\",\"refreshToken\":\"r\"}");
+            repondre(ex, codeLogin, corpsLogin);
         });
         serveur.createContext("/api/graphql", ex -> {
             requetes.add("GQL " + ex.getRequestHeaders().getFirst("Authorization") + " "
@@ -241,6 +243,65 @@ class LldapClientTest {
             assertThat(sortie.toString()).doesNotContain(MDP).doesNotContain("jeton-1");
         } finally {
             racine.detachAppender(appender);
+        }
+    }
+
+    @Test
+    void tester_jetonObtenu_estOk_sansAucuneRequeteGraphql() {
+        assertThat(client(2000).tester()).isEqualTo(ResultatTest.OK);
+        assertThat(requetes).hasSize(1);
+        assertThat(requetes.get(0)).startsWith("LOGIN");
+    }
+
+    @Test
+    void tester_refusDAuthentification_estIdentifiantsRefuses() {
+        codeLogin = 401;
+        corpsLogin = "{\"error\":\"" + MDP + "\"}";
+        assertThat(client(2000).tester()).isEqualTo(ResultatTest.IDENTIFIANTS_REFUSES);
+        codeLogin = 400;
+        assertThat(client(2000).tester()).isEqualTo(ResultatTest.IDENTIFIANTS_REFUSES);
+    }
+
+    @Test
+    void tester_panneOuReponseInattendue_estInjoignable() {
+        assertThat(clientSur("http://127.0.0.1:1").tester()).isEqualTo(ResultatTest.INJOIGNABLE);
+        codeLogin = 500;
+        assertThat(client(2000).tester()).isEqualTo(ResultatTest.INJOIGNABLE);
+        codeLogin = 200;
+        corpsLogin = "{\"refreshToken\":\"r\"}";
+        assertThat(client(2000).tester()).isEqualTo(ResultatTest.INJOIGNABLE);
+        corpsLogin = "pas du json";
+        assertThat(client(2000).tester()).isEqualTo(ResultatTest.INJOIGNABLE);
+    }
+
+    @Test
+    void tester_delaiDepasse_estInjoignable() {
+        serveur.removeContext("/auth/simple/login");
+        serveur.createContext("/auth/simple/login", ex -> {
+            try { Thread.sleep(1500); } catch (InterruptedException ignore) { }
+            repondre(ex, 200, corpsLogin);
+        });
+        assertThat(client(200).tester()).isEqualTo(ResultatTest.INJOIGNABLE);
+    }
+
+    @Test
+    void tester_neJournaliseRienEtNExposeAucuneValeur() {
+        Logger logger = (Logger) LoggerFactory.getLogger(LldapClient.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            codeLogin = 401;
+            corpsLogin = "{\"error\":\"" + MDP + "\"}";
+            LldapClient c = client(2000);
+            for (ResultatTest r : ResultatTest.values()) {
+                assertThat(r.toString()).doesNotContain(MDP);
+            }
+            assertThat(c.tester()).isEqualTo(ResultatTest.IDENTIFIANTS_REFUSES);
+            assertThat(clientSur("http://127.0.0.1:1").tester()).isEqualTo(ResultatTest.INJOIGNABLE);
+            assertThat(appender.list).allSatisfy(ev -> assertThat(ev.getFormattedMessage()).doesNotContain(MDP));
+        } finally {
+            logger.detachAppender(appender);
         }
     }
 }
